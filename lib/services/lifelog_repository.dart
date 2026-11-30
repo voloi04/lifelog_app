@@ -1,0 +1,2620 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../core/utils/date_utils.dart';
+import '../models/activity_model.dart';
+import '../models/calendar_model.dart';
+import '../models/daily_todo_model.dart';
+import '../models/day_counter_model.dart';
+import '../models/eisenhower_goal_model.dart';
+import '../models/future_letter_model.dart';
+import '../models/gamification_model.dart';
+import '../models/journal_entry_model.dart';
+import '../models/life_goal_model.dart';
+import '../models/metric_model.dart';
+import '../models/moment_model.dart';
+import '../models/permanent_note_model.dart';
+import '../models/quote_model.dart';
+import '../models/social_model.dart';
+import 'auth_service.dart';
+import 'local_media_store.dart';
+import 'moment_photo_cache.dart';
+
+/// Repository tập trung toàn bộ thao tác Cloud Firestore dưới không gian riêng `users/{uid}`.
+/// Mọi truy vấn đều gắn chặt vào `uid` của người dùng hiện tại để khớp 100% Firestore Rules
+/// và chỉ dùng single-field ordering để không đòi hỏi Composite Index thủ công trên Firebase.
+class LifeLogRepository {
+  LifeLogRepository({required this.uid});
+
+  final String uid;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  DocumentReference<Map<String, dynamic>> get _userDoc =>
+      _db.collection('users').doc(uid);
+
+  CollectionReference<Map<String, dynamic>> get _quotesCol =>
+      _userDoc.collection('quotes');
+
+  CollectionReference<Map<String, dynamic>> get _todosCol =>
+      _userDoc.collection('daily_todos');
+
+  CollectionReference<Map<String, dynamic>> get _activitiesCol =>
+      _userDoc.collection('activities');
+
+  CollectionReference<Map<String, dynamic>> get _activityLogsCol =>
+      _userDoc.collection('activity_logs');
+
+  CollectionReference<Map<String, dynamic>> get _goalsCol =>
+      _userDoc.collection('goals');
+
+  CollectionReference<Map<String, dynamic>> get _countersCol =>
+      _userDoc.collection('day_counters');
+
+  CollectionReference<Map<String, dynamic>> get _metricsCol =>
+      _userDoc.collection('metrics');
+
+  CollectionReference<Map<String, dynamic>> get _metricLogsCol =>
+      _userDoc.collection('metric_logs');
+
+  CollectionReference<Map<String, dynamic>> get _calendarEventsCol =>
+      _userDoc.collection('calendar_events');
+
+  CollectionReference<Map<String, dynamic>> get _starredDaysCol =>
+      _userDoc.collection('starred_days');
+
+  CollectionReference<Map<String, dynamic>> get _systemHolidayOverridesCol =>
+      _userDoc.collection('system_holiday_overrides');
+
+  CollectionReference<Map<String, dynamic>> get _journalEntriesCol =>
+      _userDoc.collection('journal_entries');
+
+  CollectionReference<Map<String, dynamic>> get _futureLettersCol =>
+      _userDoc.collection('future_letters');
+
+  CollectionReference<Map<String, dynamic>> get _lifeGoalsCol =>
+      _userDoc.collection('life_goals');
+
+  CollectionReference<Map<String, dynamic>> get _lifeGoalSectionsCol =>
+      _userDoc.collection('life_goal_sections');
+
+  CollectionReference<Map<String, dynamic>> get _permanentNotesCol =>
+      _userDoc.collection('permanent_notes');
+
+  CollectionReference<Map<String, dynamic>> get _permanentNoteSectionsCol =>
+      _userDoc.collection('permanent_note_sections');
+
+  CollectionReference<Map<String, dynamic>> get _momentsCol =>
+      _userDoc.collection('moments');
+
+  CollectionReference<Map<String, dynamic>> get _momentPhotosCol =>
+      _userDoc.collection('moment_photos');
+
+  CollectionReference<Map<String, dynamic>> get _momentPhotoChunksCol =>
+      _userDoc.collection('moment_photo_chunks');
+
+  CollectionReference<Map<String, dynamic>> get _readAnnouncementsCol =>
+      _userDoc.collection('read_announcements');
+
+  CollectionReference<Map<String, dynamic>> get _dismissedAnnouncementsCol =>
+      _userDoc.collection('dismissed_announcements');
+
+  CollectionReference<Map<String, dynamic>> get _userRolesCol =>
+      _db.collection('user_roles');
+
+  CollectionReference<Map<String, dynamic>> get _publicProfilesCol =>
+      _db.collection('public_profiles');
+
+  CollectionReference<Map<String, dynamic>> get _friendshipsCol =>
+      _db.collection('friendships');
+
+  CollectionReference<Map<String, dynamic>> get _friendMessagesCol =>
+      _db.collection('friend_messages');
+
+  CollectionReference<Map<String, dynamic>> get _disciplineGroupsCol =>
+      _db.collection('discipline_groups');
+
+  CollectionReference<Map<String, dynamic>> get _systemAnnouncementsCol =>
+      _db.collection('system_announcements');
+
+  CollectionReference<Map<String, dynamic>> get _adminSupportMessagesCol =>
+      _db.collection('admin_support_messages');
+
+  CollectionReference<Map<String, dynamic>> get _sharedMediaCol =>
+      _db.collection('shared_media');
+
+  String get _momentsNamespace => 'moments_$uid';
+  String get _noteMediaNamespace => 'note_media_$uid';
+  String get _futureLetterMediaNamespace => 'future_letter_media_$uid';
+  String get _sharedMediaNamespace => 'shared_media_cache';
+  String get _avatarNamespace => 'avatar_$uid';
+
+  /// Theo dõi username của tài khoản hiện tại (nếu đăng ký có username).
+  Stream<String?> watchUsername() {
+    return _userDoc.snapshots().map((snap) {
+      final raw = (snap.data()?['username'] as String? ?? '').trim();
+      return raw.isEmpty ? null : raw;
+    });
+  }
+
+  /// Theo dõi ảnh đại diện tùy chỉnh của người dùng (ưu tiên đồng bộ base64 trên hồ sơ).
+  Stream<Uint8List?> watchAvatarBytes() {
+    return _userDoc.snapshots().asyncMap((snap) async {
+      final b64 = (snap.data()?['avatarBase64'] as String? ?? '').trim();
+      if (b64.isNotEmpty) {
+        try {
+          final bytes = base64Decode(b64);
+          await LocalMediaStore.instance
+              .writeBytes(_avatarNamespace, 'avatar', bytes);
+          return bytes;
+        } catch (_) {}
+      }
+      return LocalMediaStore.instance.readBytes(_avatarNamespace, 'avatar');
+    });
+  }
+
+  /// Cập nhật ảnh đại diện cá nhân (lưu local + đồng bộ Firestore nếu <= 450 KB).
+  Future<void> updateAvatarBytes(Uint8List? bytes) async {
+    if (bytes == null || bytes.isEmpty) {
+      await LocalMediaStore.instance.deleteBytes(_avatarNamespace, 'avatar');
+      await _userDoc.set(
+        {
+          'avatarBase64': FieldValue.delete(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      return;
+    }
+
+    await LocalMediaStore.instance
+        .writeBytes(_avatarNamespace, 'avatar', bytes);
+
+    final b64 = base64Encode(bytes);
+    if (b64.length <= 650000) {
+      await _userDoc.set(
+        {
+          'avatarBase64': b64,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+  }
+
+  static const Set<String> _legacySeedQuotes = {
+    'Kỷ luật nhỏ mỗi ngày tạo nên sự thay đổi lớn trong một năm.',
+    'Mỗi ngày tiến bộ 1%, sau một năm bạn đã khác hoàn toàn.',
+  };
+  static const String _legacyStreakTodoTitle =
+      'Bấm +1 cho hoạt động hôm nay để tăng chuỗi Streak';
+  static const String _legacyLifeLogGoalTitle =
+      'Hoàn thiện dự án LifeLog đưa vào CV';
+
+  /// Khởi tạo hồ sơ người dùng & nạp dữ liệu mẫu ban đầu đúng 1 lần cho tài khoản mới
+  /// (đồng thời dọn 1 lần duy nhất các mục mẫu cũ không còn dùng cho tài khoản đã tạo trước đó).
+  Future<void> ensureUserInitialized(User user) async {
+    final snap = await _userDoc.get();
+    final now = FieldValue.serverTimestamp();
+    final alreadySeeded = (snap.data()?['seeded'] as bool?) ?? false;
+    final legacyCleaned = (snap.data()?['legacySeedCleaned'] as bool?) ?? false;
+
+    if (!snap.exists || !alreadySeeded) {
+      final isSuper = isSuperAdminEmail(user.email);
+      await _userDoc.set({
+        'displayName': user.displayName ??
+            snap.data()?['displayName'] ??
+            user.email?.split('@').first ??
+            'LifeLog User',
+        'email': user.email,
+        'photoUrl': user.photoURL,
+        'isAdmin': isSuper,
+        'role': isSuper ? UserRole.superAdmin.firestoreValue : UserRole.user.firestoreValue,
+        'seeded': true,
+        'legacySeedCleaned': true,
+        if (!snap.exists) 'createdAt': now,
+        'updatedAt': now,
+      }, SetOptions(merge: true));
+
+      final batch = _db.batch();
+      final today = AppDateUtils.todayIso();
+
+      // 1 việc cần làm mẫu cho hôm nay (đã bỏ nhiệm vụ mẫu +1 Streak)
+      batch.set(_todosCol.doc(), {
+        'title':
+            'Khám phá giao diện LifeLog Mobile & đánh dấu hoàn thành',
+        'isCompleted': false,
+        'targetDate': today,
+        'completedAt': null,
+        'createdAt': now,
+      });
+
+      // 2 hoạt động mẫu (mặc định Tháng + Năm + Tổng)
+      batch.set(_activitiesCol.doc(), {
+        'name': 'Đọc sách',
+        'color': '#F59E0B',
+        'showWeek': false,
+        'showMonth': true,
+        'showYear': true,
+        'showTotal': true,
+        'isArchived': false,
+        'createdAt': now,
+      });
+      batch.set(_activitiesCol.doc(), {
+        'name': 'Chạy bộ',
+        'color': '#10B981',
+        'showWeek': false,
+        'showMonth': true,
+        'showYear': true,
+        'showTotal': true,
+        'isArchived': false,
+        'createdAt': now,
+      });
+
+      final storedBirthDate = (snap.data()?['birthDate'] as String? ?? '').trim();
+      final pendingBirthDate =
+          (AuthService.instance.consumePendingBirthDate() ?? '').trim();
+      final effectiveBirthDate =
+          storedBirthDate.isNotEmpty ? storedBirthDate : pendingBirthDate;
+
+      if (effectiveBirthDate.isNotEmpty && storedBirthDate.isEmpty) {
+        await _userDoc.set(
+          {'birthDate': effectiveBirthDate},
+          SetOptions(merge: true),
+        );
+      }
+
+      // 1 mốc đếm ngày mặc định: tính số ngày trôi qua từ ngày sinh (gọn 1 dòng)
+      batch.set(_countersCol.doc(), {
+        'title': effectiveBirthDate.isNotEmpty
+            ? 'Số ngày đã sống'
+            : 'Chuỗi sống kỷ luật cùng LifeLog',
+        'referenceDate':
+            effectiveBirthDate.isNotEmpty ? effectiveBirthDate : today,
+        'mode': CounterMode.since.firestoreValue,
+        'color': effectiveBirthDate.isNotEmpty ? '#F43F5E' : '#6366F1',
+        'icon': effectiveBirthDate.isNotEmpty ? 'cake' : 'flag',
+        'isArchived': false,
+        'createdAt': now,
+      });
+
+      // 1 chỉ số mẫu hài hước thay vì tự bịa Cân nặng / Chiều cao gây nhầm lẫn
+      final balanceRef = _metricsCol.doc();
+      batch.set(balanceRef, {
+        'name': 'Số dư tài khoản',
+        'unit': 'VND',
+        'color': '#10B981',
+        'isArchived': false,
+        'createdAt': now,
+      });
+      batch.set(_metricLogsCol.doc(), {
+        'metricId': balanceRef.id,
+        'value': 0.0,
+        'recordedDate': today,
+        'note': 'Khởi nghiệp từ con số 0 tròn trĩnh 😅',
+        'createdAt': now,
+      });
+
+      await batch.commit();
+    } else {
+      await _userDoc.set({
+        'displayName': user.displayName ??
+            snap.data()?['displayName'] ??
+            'LifeLog User',
+        'email': user.email,
+        'photoUrl': user.photoURL,
+        'updatedAt': now,
+      }, SetOptions(merge: true));
+
+      // Rút gọn tiêu đề cũ "Số ngày đã sống từ ngày sinh" -> "Số ngày đã sống" cho tài khoản đã tạo
+      try {
+        final legacyCounters = await _countersCol
+            .where('title', isEqualTo: 'Số ngày đã sống từ ngày sinh')
+            .get();
+        for (final doc in legacyCounters.docs) {
+          await doc.reference.update({'title': 'Số ngày đã sống'});
+        }
+      } catch (_) {}
+
+      // Dọn 1 lần duy nhất 2 câu quote mẫu cũ + nhiệm vụ mẫu +1 Streak + mục tiêu mẫu LifeLog trong Ma trận
+      if (!legacyCleaned) {
+        try {
+          final cleanBatch = _db.batch();
+          int ops = 0;
+
+          final qSnap = await _quotesCol.get();
+          for (final doc in qSnap.docs) {
+            final text = (doc.data()['content'] as String? ?? '').trim();
+            if (_legacySeedQuotes.contains(text)) {
+              cleanBatch.delete(doc.reference);
+              ops += 1;
+            }
+          }
+
+          final tSnap = await _todosCol
+              .where('title', isEqualTo: _legacyStreakTodoTitle)
+              .get();
+          for (final doc in tSnap.docs) {
+            cleanBatch.delete(doc.reference);
+            ops += 1;
+          }
+
+          final gSnap = await _goalsCol
+              .where('title', isEqualTo: _legacyLifeLogGoalTitle)
+              .get();
+          for (final doc in gSnap.docs) {
+            cleanBatch.delete(doc.reference);
+            ops += 1;
+          }
+
+          cleanBatch.set(
+            _userDoc,
+            {'legacySeedCleaned': true},
+            SetOptions(merge: true),
+          );
+          if (ops >= 0) {
+            await cleanBatch.commit();
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  // ===========================================================================
+  // PHẦN 1: KHO CÂU TRUYỀN CẢM HỨNG CÁ NHÂN
+  // ===========================================================================
+
+  Stream<List<QuoteModel>> watchQuotes() {
+    return _quotesCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(QuoteModel.fromDoc).toList());
+  }
+
+  Future<void> addQuote({required String content, String? author}) async {
+    await _quotesCol.add({
+      'content': content.trim(),
+      'author': (author ?? '').trim().isEmpty ? null : author!.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteQuote(String quoteId) async {
+    await _quotesCol.doc(quoteId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 2: VIỆC CẦN LÀM HÔM NAY (DAILY TODOS)
+  // ===========================================================================
+
+  Stream<List<DailyTodoModel>> watchAllTodos() {
+    return _todosCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(DailyTodoModel.fromDoc).toList());
+  }
+
+  Future<void> addTodo({
+    required String title,
+    required String targetDate,
+  }) async {
+    await _todosCol.add({
+      'title': title.trim(),
+      'isCompleted': false,
+      'targetDate': targetDate,
+      'completedAt': null,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> toggleTodo(DailyTodoModel todo) async {
+    final nextDone = !todo.isCompleted;
+    await _todosCol.doc(todo.id).update({
+      'isCompleted': nextDone,
+      'completedAt': nextDone ? FieldValue.serverTimestamp() : null,
+    });
+  }
+
+  Future<void> deleteTodo(String todoId) async {
+    await _todosCol.doc(todoId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 3: HOẠT ĐỘNG (+1) & LỊCH SỬ TƯƠNG TÁC
+  // ===========================================================================
+
+  Stream<List<ActivityModel>> watchAllActivities() {
+    return _activitiesCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(ActivityModel.fromDoc).toList());
+  }
+
+  Stream<List<ActivityLogModel>> watchAllActivityLogs() {
+    return _activityLogsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(ActivityLogModel.fromDoc).toList());
+  }
+
+  Future<void> createActivity({
+    required String name,
+    required String colorHex,
+    String? iconKey,
+    required bool showWeek,
+    required bool showMonth,
+    required bool showYear,
+    required bool showTotal,
+  }) async {
+    final safeTotal =
+        (!showWeek && !showMonth && !showYear && !showTotal) ? true : showTotal;
+    await _activitiesCol.add({
+      'name': name.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'showWeek': showWeek,
+      'showMonth': showMonth,
+      'showYear': showYear,
+      'showTotal': safeTotal,
+      'isArchived': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> updateActivity({
+    required String activityId,
+    required String name,
+    required String colorHex,
+    String? iconKey,
+    required bool showWeek,
+    required bool showMonth,
+    required bool showYear,
+    required bool showTotal,
+  }) async {
+    final safeTotal =
+        (!showWeek && !showMonth && !showYear && !showTotal) ? true : showTotal;
+    await _activitiesCol.doc(activityId).update({
+      'name': name.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'showWeek': showWeek,
+      'showMonth': showMonth,
+      'showYear': showYear,
+      'showTotal': safeTotal,
+    });
+  }
+
+  Future<void> setActivityArchived(String activityId, bool archived) async {
+    await _activitiesCol.doc(activityId).update({'isArchived': archived});
+  }
+
+  /// Xóa theo lô tối đa 400 document/batch để không vượt giới hạn 500 ops của Firestore.
+  Future<void> _deleteRefsInBatches(
+    List<DocumentReference<Map<String, dynamic>>> refs,
+  ) async {
+    for (int start = 0; start < refs.length; start += 400) {
+      final end = (start + 400 > refs.length) ? refs.length : start + 400;
+      final batch = _db.batch();
+      for (int i = start; i < end; i++) {
+        batch.delete(refs[i]);
+      }
+      await batch.commit();
+    }
+  }
+
+  Future<void> deleteActivityPermanent(String activityId) async {
+    final logsSnap = await _activityLogsCol
+        .where('activityId', isEqualTo: activityId)
+        .get();
+    final refs = <DocumentReference<Map<String, dynamic>>>[
+      for (final doc in logsSnap.docs) doc.reference,
+      _activitiesCol.doc(activityId),
+    ];
+    await _deleteRefsInBatches(refs);
+  }
+
+  Future<void> logActivity({
+    required String activityId,
+    required String loggedDate,
+    String? loggedTime,
+    String? note,
+    int count = 1,
+  }) async {
+    final cleanNote = (note ?? '').trim();
+    final cleanTime = (loggedTime ?? '').trim();
+    await _activityLogsCol.add({
+      'activityId': activityId,
+      'loggedDate': loggedDate,
+      'loggedTime': cleanTime.isEmpty ? null : cleanTime,
+      'count': count,
+      'note': cleanNote.isEmpty ? null : cleanNote,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteActivityLog(String logId) async {
+    await _activityLogsCol.doc(logId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 4: MA TRẬN EISENHOWER 4 MÀU
+  // ===========================================================================
+
+  Stream<List<EisenhowerGoalModel>> watchAllGoals() {
+    return _goalsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(EisenhowerGoalModel.fromDoc).toList());
+  }
+
+  Future<void> createGoal({
+    required String title,
+    String? note,
+    required EisenhowerQuadrant quadrant,
+    DateTime? dueDate,
+  }) async {
+    final cleanNote = (note ?? '').trim();
+    await _goalsCol.add({
+      'title': title.trim(),
+      'note': cleanNote.isEmpty ? null : cleanNote,
+      'quadrant': quadrant.firestoreValue,
+      'isCompleted': false,
+      'dueDate': dueDate != null ? Timestamp.fromDate(dueDate) : null,
+      'completedAt': null,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> updateGoal({
+    required String goalId,
+    required String title,
+    String? note,
+    required EisenhowerQuadrant quadrant,
+    DateTime? dueDate,
+  }) async {
+    final cleanNote = (note ?? '').trim();
+    await _goalsCol.doc(goalId).update({
+      'title': title.trim(),
+      'note': cleanNote.isEmpty ? null : cleanNote,
+      'quadrant': quadrant.firestoreValue,
+      'dueDate': dueDate != null ? Timestamp.fromDate(dueDate) : null,
+    });
+  }
+
+  Future<void> toggleGoalCompleted(EisenhowerGoalModel goal) async {
+    final nextDone = !goal.isCompleted;
+    await _goalsCol.doc(goal.id).update({
+      'isCompleted': nextDone,
+      'completedAt': nextDone ? FieldValue.serverTimestamp() : null,
+    });
+  }
+
+  Future<void> deleteGoal(String goalId) async {
+    await _goalsCol.doc(goalId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 5: ĐẾM NGƯỢC & ĐẾM NGÀY TRÔI QUA
+  // ===========================================================================
+
+  Stream<List<DayCounterModel>> watchAllCounters() {
+    return _countersCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(DayCounterModel.fromDoc).toList());
+  }
+
+  Future<void> createCounter({
+    required String title,
+    required String referenceDate,
+    required CounterMode mode,
+    required String colorHex,
+    String? iconKey,
+  }) async {
+    await _countersCol.add({
+      'title': title.trim(),
+      'referenceDate': referenceDate,
+      'mode': mode.firestoreValue,
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'isArchived': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> setCounterArchived(String counterId, bool archived) async {
+    await _countersCol.doc(counterId).update({'isArchived': archived});
+  }
+
+  Future<void> deleteCounterPermanent(String counterId) async {
+    await _countersCol.doc(counterId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 6: HỒ SƠ CHỈ SỐ & LỊCH SỬ THAY ĐỔI (NHỊP 3)
+  // ===========================================================================
+
+  Stream<List<MetricModel>> watchAllMetrics() {
+    return _metricsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(MetricModel.fromDoc).toList());
+  }
+
+  Stream<List<MetricLogModel>> watchAllMetricLogs() {
+    return _metricLogsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(MetricLogModel.fromDoc).toList());
+  }
+
+  Future<void> createMetric({
+    required String name,
+    required String unit,
+    required String colorHex,
+    double? initialValue,
+    required String recordedDate,
+    String? initialNote,
+  }) async {
+    final now = FieldValue.serverTimestamp();
+    final batch = _db.batch();
+    final metricRef = _metricsCol.doc();
+    batch.set(metricRef, {
+      'name': name.trim(),
+      'unit': unit.trim(),
+      'color': colorHex,
+      'isArchived': false,
+      'createdAt': now,
+    });
+
+    if (initialValue != null) {
+      final cleanNote = (initialNote ?? '').trim();
+      batch.set(_metricLogsCol.doc(), {
+        'metricId': metricRef.id,
+        'value': initialValue,
+        'recordedDate': recordedDate,
+        'note': cleanNote.isEmpty ? null : cleanNote,
+        'createdAt': now,
+      });
+    }
+    await batch.commit();
+  }
+
+  Future<void> addMetricLog({
+    required String metricId,
+    required double value,
+    required String recordedDate,
+    String? note,
+  }) async {
+    final cleanNote = (note ?? '').trim();
+    await _metricLogsCol.add({
+      'metricId': metricId,
+      'value': value,
+      'recordedDate': recordedDate,
+      'note': cleanNote.isEmpty ? null : cleanNote,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteMetricLog(String logId) async {
+    await _metricLogsCol.doc(logId).delete();
+  }
+
+  Future<void> setMetricArchived(String metricId, bool archived) async {
+    await _metricsCol.doc(metricId).update({'isArchived': archived});
+  }
+
+  Future<void> deleteMetricPermanent(String metricId) async {
+    final logsSnap =
+        await _metricLogsCol.where('metricId', isEqualTo: metricId).get();
+    final refs = <DocumentReference<Map<String, dynamic>>>[
+      for (final doc in logsSnap.docs) doc.reference,
+      _metricsCol.doc(metricId),
+    ];
+    await _deleteRefsInBatches(refs);
+  }
+
+  // ===========================================================================
+  // PHẦN 7: LỊCH LIFELOG & NGÀY ĐÁNH DẤU SAO ⭐ (NHỊP 4)
+  // ===========================================================================
+
+  Stream<List<CalendarEventModel>> watchAllCalendarEvents() {
+    return _calendarEventsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(CalendarEventModel.fromDoc).toList());
+  }
+
+  Future<void> createCalendarEvent({
+    required String title,
+    required String eventDate,
+    required bool isRecurringYearly,
+    String? note,
+  }) async {
+    final cleanNote = (note ?? '').trim();
+    await _calendarEventsCol.add({
+      'title': title.trim(),
+      'eventDate': eventDate,
+      'isRecurringYearly': isRecurringYearly,
+      'note': cleanNote.isEmpty ? null : cleanNote,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> updateCalendarEvent({
+    required String eventId,
+    required String title,
+    required bool isRecurringYearly,
+    String? note,
+  }) async {
+    final cleanNote = (note ?? '').trim();
+    await _calendarEventsCol.doc(eventId).update({
+      'title': title.trim(),
+      'isRecurringYearly': isRecurringYearly,
+      'note': cleanNote.isEmpty ? null : cleanNote,
+    });
+  }
+
+  Future<void> deleteCalendarEvent(String eventId) async {
+    await _calendarEventsCol.doc(eventId).delete();
+  }
+
+  Stream<List<StarredDayModel>> watchAllStarredDays() {
+    return _starredDaysCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(StarredDayModel.fromDoc).toList());
+  }
+
+  Future<bool> toggleStarredDay(String dateIso) async {
+    final docRef = _starredDaysCol.doc(dateIso);
+    final snap = await docRef.get();
+    if (snap.exists) {
+      await docRef.delete();
+      return false;
+    } else {
+      await docRef.set({
+        'date': dateIso,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return true;
+    }
+  }
+
+  // ===========================================================================
+  // ADMIN: PHÂN QUYỀN 3 CẤP (SUPER_ADMIN / ADMIN / USER) & NGÀY LỄ HỆ THỐNG
+  // ===========================================================================
+
+  /// Khởi tạo & đồng bộ bản ghi vai trò cá nhân trong `user_roles/{uid}`.
+  /// - Duy nhất `17vovanloi@gmail.com` tự động mang `super_admin`.
+  /// - Các tài khoản khác giữ nguyên `role` hiện tại (hoặc `user` nếu mới tạo).
+  Future<void> syncOwnRoleRecord({
+    required String? email,
+    required String displayName,
+    String? username,
+  }) async {
+    final cleanEmail = (email ?? '').trim().toLowerCase();
+    final cleanName =
+        displayName.trim().isNotEmpty ? displayName.trim() : 'LifeLog User';
+    final cleanUser = (username ?? '').trim().toLowerCase();
+    final isSuper = isSuperAdminEmail(cleanEmail);
+    final ref = _userRolesCol.doc(uid);
+
+    try {
+      final snap = await ref.get();
+      if (!snap.exists) {
+        await ref.set({
+          'uid': uid,
+          'email': cleanEmail,
+          'displayName': cleanName,
+          if (cleanUser.isNotEmpty) 'username': cleanUser,
+          'role': isSuper
+              ? UserRole.superAdmin.firestoreValue
+              : UserRole.user.firestoreValue,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        final existingRole = snap.data()?['role'] as String?;
+        final safeRole = isSuper
+            ? UserRole.superAdmin.firestoreValue
+            : (existingRole ?? UserRole.user.firestoreValue);
+        await ref.update({
+          'email': cleanEmail,
+          'displayName': cleanName,
+          if (cleanUser.isNotEmpty) 'username': cleanUser,
+          'role': safeRole,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Theo dõi vai trò thực tế của người dùng hiện tại (`super_admin` | `admin` | `user`).
+  Stream<UserRole> watchUserRole(String? currentEmail) {
+    if (isSuperAdminEmail(currentEmail)) {
+      return Stream<UserRole>.value(UserRole.superAdmin);
+    }
+    return _userRolesCol.doc(uid).snapshots().map((snap) {
+      final data = snap.data();
+      return UserRole.fromFirestore(
+        data?['role'] as String?,
+        email: currentEmail ?? (data?['email'] as String?),
+      );
+    });
+  }
+
+  /// Dành riêng cho Admin / Super Admin: theo dõi danh sách toàn bộ tài khoản để phân quyền.
+  Stream<List<ManagedAccountModel>> watchAllManagedAccounts() {
+    return _userRolesCol.snapshots().map((snap) {
+      final list = snap.docs.map(ManagedAccountModel.fromDoc).toList();
+      list.sort((a, b) {
+        final rankDiff =
+            a.effectiveRole.index.compareTo(b.effectiveRole.index);
+        if (rankDiff != 0) return rankDiff;
+        return a.displayName
+            .toLowerCase()
+            .compareTo(b.displayName.toLowerCase());
+      });
+      return list;
+    });
+  }
+
+  /// Cấp hoặc gỡ quyền Admin cho tài khoản mục tiêu theo đúng quy tắc 3 cấp:
+  /// - `super_admin` (`17vovanloi@gmail.com`): nâng `user -> admin` và gỡ `admin -> user`.
+  /// - `admin` thường: CHỈ được nâng `user -> admin`, TUYỆT ĐỐI không thể gỡ lẫn nhau.
+  Future<void> updateAccountRole({
+    required ManagedAccountModel target,
+    required UserRole actorRole,
+    required UserRole newRole,
+    required String actorUid,
+  }) async {
+    if (isSuperAdminEmail(target.email) || newRole == UserRole.superAdmin) {
+      throw const FormatException(
+        'Quyền Admin của Admin chỉ dành duy nhất cho tài khoản 17vovanloi@gmail.com.',
+      );
+    }
+    if (newRole == UserRole.admin) {
+      if (!UserRole.canGrantAdmin(
+        actorRole: actorRole,
+        targetRole: target.effectiveRole,
+      )) {
+        throw const FormatException(
+          'Bạn không có quyền cấp Admin cho tài khoản này.',
+        );
+      }
+    } else if (newRole == UserRole.user) {
+      if (!UserRole.canRevokeAdmin(
+        actorRole: actorRole,
+        targetRole: target.effectiveRole,
+        targetEmail: target.email,
+      )) {
+        throw const FormatException(
+          'Chỉ duy nhất Admin của Admin (17vovanloi@gmail.com) mới có thể gỡ quyền Admin khác!',
+        );
+      }
+    }
+    await _userRolesCol.doc(target.uid).update({
+      'role': newRole.firestoreValue,
+      'updatedBy': actorUid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Stream<bool> watchIsAdmin([String? currentEmail]) {
+    return watchUserRole(currentEmail).map((role) => role.isAdmin);
+  }
+
+  Stream<List<SystemHolidayOverrideModel>> watchSystemHolidayOverrides() {
+    return _systemHolidayOverridesCol.snapshots().map(
+          (snap) => snap.docs.map(SystemHolidayOverrideModel.fromDoc).toList(),
+        );
+  }
+
+  Future<void> upsertSystemHolidayOverride({
+    required String holidayKey,
+    required String title,
+    required String note,
+    required int month,
+    required int day,
+    required bool isLunar,
+    bool isDeleted = false,
+    bool isCustomSystem = false,
+  }) async {
+    await _systemHolidayOverridesCol.doc(holidayKey).set({
+      'title': title.trim(),
+      'note': note.trim(),
+      'month': month,
+      'day': day,
+      'isLunar': isLunar,
+      'isDeleted': isDeleted,
+      'isCustomSystem': isCustomSystem,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> createAdminSystemHoliday({
+    required String title,
+    required String note,
+    required int month,
+    required int day,
+    required bool isLunar,
+  }) async {
+    final ref = _systemHolidayOverridesCol.doc();
+    await ref.set({
+      'title': title.trim(),
+      'note': note.trim(),
+      'month': month,
+      'day': day,
+      'isLunar': isLunar,
+      'isDeleted': false,
+      'isCustomSystem': true,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteCustomAdminSystemHoliday(String holidayKey) async {
+    await _systemHolidayOverridesCol.doc(holidayKey).delete();
+  }
+
+  Future<void> resetAllSystemHolidayOverrides() async {
+    final snap = await _systemHolidayOverridesCol.get();
+    if (snap.docs.isEmpty) return;
+    final batch = _db.batch();
+    for (final doc in snap.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
+  }
+
+  // ===========================================================================
+  // PHẦN 8: NHẬT KÝ HẰNG NGÀY, THƯ GỬI TƯƠNG LAI & MỤC TIÊU CUỘC ĐỜI
+  // ===========================================================================
+
+  Stream<List<JournalEntryModel>> watchAllJournalEntries() {
+    return _journalEntriesCol
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map((snap) => snap.docs.map(JournalEntryModel.fromDoc).toList());
+  }
+
+  Future<void> addJournalEntry({
+    required String content,
+    required String entryDate,
+  }) async {
+    await _journalEntriesCol.add({
+      'content': content.trim(),
+      'entryDate': entryDate,
+      'writtenTime': AppDateUtils.nowTimeHm(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteJournalEntry(String entryId) async {
+    await _journalEntriesCol.doc(entryId).delete();
+  }
+
+  Stream<List<FutureLetterModel>> watchAllFutureLetters() {
+    return _futureLettersCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(FutureLetterModel.fromDoc).toList());
+  }
+
+  Future<Uint8List?> loadFutureLetterMediaBytes(String mediaId) async {
+    if (mediaId.isEmpty) return null;
+    final cacheKey = 'fl_$mediaId';
+    final cached = MomentPhotoCache.instance.getCached(cacheKey);
+    if (cached != null && cached.isNotEmpty) return cached;
+    try {
+      final bytes = await LocalMediaStore.instance
+          .readBytes(_futureLetterMediaNamespace, mediaId);
+      if (bytes != null && bytes.isNotEmpty) {
+        if (bytes.length <= 6 * 1024 * 1024) {
+          MomentPhotoCache.instance.put(cacheKey, bytes);
+        }
+        return bytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> createFutureLetter({
+    required String title,
+    required String content,
+    required String deliverDate,
+    List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+  }) async {
+    for (final entry in mediaBytesToSave.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      await LocalMediaStore.instance
+          .writeBytes(_futureLetterMediaNamespace, entry.key, entry.value);
+      if (entry.value.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put('fl_${entry.key}', entry.value);
+      }
+    }
+    final now = FieldValue.serverTimestamp();
+    await _futureLettersCol.add({
+      'title': title.trim(),
+      'content': content.trim(),
+      'writtenDate': AppDateUtils.todayIso(),
+      'writtenTime': AppDateUtils.nowTimeHm(),
+      'deliverDate': deliverDate,
+      'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'isRead': false,
+      'isArchived': false,
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  Future<void> updateFutureLetter({
+    required FutureLetterModel existing,
+    required String title,
+    required String content,
+    required String deliverDate,
+    List<NoteMediaAttachment>? mediaItems,
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+    List<String> removedMediaIds = const <String>[],
+  }) async {
+    // Bảo vệ quy tắc niêm phong ngay cả ở tầng repository:
+    // 1) Chỉ cho sửa khi còn hạn sửa
+    // 2) KHÔNG cho rút ngắn ngày nhận thư sớm hơn ngày nhận ban đầu!
+    if (!existing.canEdit()) return;
+    for (final entry in mediaBytesToSave.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      await LocalMediaStore.instance
+          .writeBytes(_futureLetterMediaNamespace, entry.key, entry.value);
+      if (entry.value.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put('fl_${entry.key}', entry.value);
+      }
+    }
+    for (final removedId in removedMediaIds) {
+      if (removedId.isEmpty) continue;
+      try {
+        await LocalMediaStore.instance
+            .deleteBytes(_futureLetterMediaNamespace, removedId);
+      } catch (_) {}
+      MomentPhotoCache.instance.evict(['fl_$removedId']);
+    }
+    final safeDeliverDate = deliverDate.compareTo(existing.deliverDate) < 0
+        ? existing.deliverDate
+        : deliverDate;
+    await _futureLettersCol.doc(existing.id).update({
+      'title': title.trim(),
+      'content': content.trim(),
+      'deliverDate': safeDeliverDate,
+      if (mediaItems != null)
+        'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> markFutureLetterRead(String letterId) async {
+    await _futureLettersCol.doc(letterId).update({'isRead': true});
+  }
+
+  Future<void> setFutureLetterArchived(
+    FutureLetterModel letter,
+    bool archived,
+  ) async {
+    if (!letter.canArchive()) return;
+    await _futureLettersCol.doc(letter.id).update({
+      'isArchived': archived,
+      if (archived && !letter.isRead) 'isRead': true,
+    });
+  }
+
+  Future<void> deleteFutureLetter(FutureLetterModel letter) async {
+    if (!letter.canDelete()) return;
+    for (final media in letter.mediaItems) {
+      if (media.id.isEmpty) continue;
+      try {
+        await LocalMediaStore.instance
+            .deleteBytes(_futureLetterMediaNamespace, media.id);
+      } catch (_) {}
+      MomentPhotoCache.instance.evict(['fl_${media.id}']);
+    }
+    await _futureLettersCol.doc(letter.id).delete();
+  }
+
+  Stream<List<LifeGoalSectionModel>> watchAllLifeGoalSections() {
+    return _lifeGoalSectionsCol
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map((snap) => snap.docs.map(LifeGoalSectionModel.fromDoc).toList());
+  }
+
+  Future<String> createLifeGoalSection({
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  }) async {
+    final now = FieldValue.serverTimestamp();
+    final ref = _lifeGoalSectionsCol.doc();
+    await ref.set({
+      'title': title.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'createdAt': now,
+      'updatedAt': now,
+    });
+    return ref.id;
+  }
+
+  Future<void> updateLifeGoalSection({
+    required String sectionId,
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  }) async {
+    await _lifeGoalSectionsCol.doc(sectionId).update({
+      'title': title.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Xóa Phần mục tiêu cuộc đời và giữ an toàn mọi mục tiêu bên trong (chuyển `sectionId: null`).
+  Future<void> deleteLifeGoalSection(String sectionId) async {
+    final goalsSnap = await _lifeGoalsCol
+        .where('sectionId', isEqualTo: sectionId)
+        .get();
+    final goalDocs = goalsSnap.docs;
+    for (int start = 0; start < goalDocs.length; start += 400) {
+      final end =
+          (start + 400 > goalDocs.length) ? goalDocs.length : start + 400;
+      final batch = _db.batch();
+      for (int i = start; i < end; i++) {
+        batch.update(goalDocs[i].reference, {'sectionId': null});
+      }
+      await batch.commit();
+    }
+    await _lifeGoalSectionsCol.doc(sectionId).delete();
+  }
+
+  Stream<List<LifeGoalModel>> watchAllLifeGoals() {
+    return _lifeGoalsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(LifeGoalModel.fromDoc).toList());
+  }
+
+  Future<void> createLifeGoal({
+    required String title,
+    String? note,
+    String? targetMilestone,
+    LifeGoalCategory category = LifeGoalCategory.lifetime,
+    String? sectionId,
+    List<LifeGoalStep> steps = const <LifeGoalStep>[],
+  }) async {
+    final cleanSection = (sectionId ?? '').trim();
+    final validSteps =
+        steps.where((s) => s.title.trim().isNotEmpty).toList();
+    final allStepsDone =
+        validSteps.isNotEmpty && validSteps.every((s) => s.isDone);
+    await _lifeGoalsCol.add({
+      'title': title.trim(),
+      'note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+      'targetMilestone': (targetMilestone ?? '').trim().isEmpty
+          ? null
+          : targetMilestone!.trim(),
+      'category': category.firestoreValue,
+      'sectionId': cleanSection.isEmpty ? null : cleanSection,
+      'steps': validSteps.map((s) => s.toMap()).toList(),
+      'isCompleted': allStepsDone,
+      'isArchived': false,
+      'completedAt': allStepsDone ? FieldValue.serverTimestamp() : null,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> updateLifeGoal({
+    required String goalId,
+    required String title,
+    String? note,
+    String? targetMilestone,
+    LifeGoalCategory category = LifeGoalCategory.lifetime,
+    String? sectionId,
+    List<LifeGoalStep>? steps,
+  }) async {
+    final cleanSection = (sectionId ?? '').trim();
+    final validSteps = steps
+        ?.where((s) => s.title.trim().isNotEmpty)
+        .toList();
+    final hasSteps = validSteps != null && validSteps.isNotEmpty;
+    final allStepsDone = hasSteps && validSteps.every((s) => s.isDone);
+    await _lifeGoalsCol.doc(goalId).update({
+      'title': title.trim(),
+      'note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+      'targetMilestone': (targetMilestone ?? '').trim().isEmpty
+          ? null
+          : targetMilestone!.trim(),
+      'category': category.firestoreValue,
+      'sectionId': cleanSection.isEmpty ? null : cleanSection,
+      if (validSteps != null)
+        'steps': validSteps.map((s) => s.toMap()).toList(),
+      if (hasSteps) 'isCompleted': allStepsDone,
+      if (hasSteps)
+        'completedAt': allStepsDone ? FieldValue.serverTimestamp() : null,
+    });
+  }
+
+  /// Cập nhật checklist lộ trình & đồng bộ 2 chiều trạng thái hoàn thành mục tiêu:
+  /// - Tick hết tất cả bước -> tự động đánh dấu hoàn thành mục tiêu.
+  /// - Bỏ tick bất kỳ bước nào -> tự động bỏ hoàn thành (và bỏ lưu trữ nếu đang lưu).
+  Future<void> updateLifeGoalSteps(
+    String goalId,
+    List<LifeGoalStep> steps,
+  ) async {
+    final validSteps =
+        steps.where((s) => s.title.trim().isNotEmpty).toList();
+    final hasSteps = validSteps.isNotEmpty;
+    final allStepsDone = hasSteps && validSteps.every((s) => s.isDone);
+    await _lifeGoalsCol.doc(goalId).update({
+      'steps': validSteps.map((s) => s.toMap()).toList(),
+      if (hasSteps) 'isCompleted': allStepsDone,
+      if (hasSteps)
+        'completedAt': allStepsDone ? FieldValue.serverTimestamp() : null,
+      if (hasSteps && !allStepsDone) 'isArchived': false,
+    });
+  }
+
+  /// Bật / tắt trạng thái hoàn thành mục tiêu & đồng bộ ngược toàn bộ bước lộ trình:
+  /// - Tick hoàn thành -> tick hết mọi bước lộ trình (`isDone = true`).
+  /// - Bỏ hoàn thành -> bỏ tick mọi bước (`isDone = false`) & bỏ lưu trữ.
+  Future<void> toggleLifeGoalCompleted(LifeGoalModel goal) async {
+    final nextDone = !goal.isCompleted;
+    await _lifeGoalsCol.doc(goal.id).update({
+      'isCompleted': nextDone,
+      'completedAt': nextDone ? FieldValue.serverTimestamp() : null,
+      if (!nextDone) 'isArchived': false,
+      if (goal.steps.isNotEmpty)
+        'steps': goal.steps
+            .map((s) => s.copyWith(isDone: nextDone).toMap())
+            .toList(),
+    });
+  }
+
+  Future<void> setLifeGoalArchived(String goalId, bool archived) async {
+    await _lifeGoalsCol.doc(goalId).update({'isArchived': archived});
+  }
+
+  Future<void> deleteLifeGoal(String goalId) async {
+    await _lifeGoalsCol.doc(goalId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 8B: GHI CHÚ VĨNH VIỄN (CHIA PHẦN / THƯ MỤC + ĐÍNH KÈM ẢNH & VIDEO)
+  // ===========================================================================
+
+  Stream<List<PermanentNoteSectionModel>> watchAllPermanentNoteSections() {
+    return _permanentNoteSectionsCol
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(PermanentNoteSectionModel.fromDoc).toList(),
+        );
+  }
+
+  Future<String> createPermanentNoteSection({
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  }) async {
+    final now = FieldValue.serverTimestamp();
+    final ref = _permanentNoteSectionsCol.doc();
+    await ref.set({
+      'title': title.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'createdAt': now,
+      'updatedAt': now,
+    });
+    return ref.id;
+  }
+
+  Future<void> updatePermanentNoteSection({
+    required String sectionId,
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  }) async {
+    await _permanentNoteSectionsCol.doc(sectionId).update({
+      'title': title.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Xóa Phần ghi chú và chuyển an toàn mọi ghi chú bên trong về "Ghi chú chung" (`sectionId: null`).
+  Future<void> deletePermanentNoteSection(String sectionId) async {
+    final notesSnap = await _permanentNotesCol
+        .where('sectionId', isEqualTo: sectionId)
+        .get();
+    final noteDocs = notesSnap.docs;
+    for (int start = 0; start < noteDocs.length; start += 400) {
+      final end =
+          (start + 400 > noteDocs.length) ? noteDocs.length : start + 400;
+      final batch = _db.batch();
+      for (int i = start; i < end; i++) {
+        batch.update(noteDocs[i].reference, {
+          'sectionId': null,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    await _permanentNoteSectionsCol.doc(sectionId).delete();
+  }
+
+  Stream<List<PermanentNoteModel>> watchAllPermanentNotes() {
+    return _permanentNotesCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(PermanentNoteModel.fromDoc).toList());
+  }
+
+  Future<Uint8List?> loadNoteMediaBytes(String mediaId) async {
+    if (mediaId.isEmpty) return null;
+    final cacheKey = 'note_$mediaId';
+    final cached = MomentPhotoCache.instance.getCached(cacheKey);
+    if (cached != null && cached.isNotEmpty) return cached;
+    try {
+      final bytes = await LocalMediaStore.instance
+          .readBytes(_noteMediaNamespace, mediaId);
+      if (bytes != null && bytes.isNotEmpty) {
+        if (bytes.length <= 6 * 1024 * 1024) {
+          MomentPhotoCache.instance.put(cacheKey, bytes);
+        }
+        return bytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> createPermanentNote({
+    String? title,
+    required String content,
+    required String colorHex,
+    String? iconKey,
+    String? sectionId,
+    List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+  }) async {
+    for (final entry in mediaBytesToSave.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      await LocalMediaStore.instance
+          .writeBytes(_noteMediaNamespace, entry.key, entry.value);
+      if (entry.value.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put('note_${entry.key}', entry.value);
+      }
+    }
+
+    final cleanSection = (sectionId ?? '').trim();
+    final now = FieldValue.serverTimestamp();
+    await _permanentNotesCol.add({
+      'title': (title ?? '').trim(),
+      'content': content.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'sectionId': cleanSection.isEmpty ? null : cleanSection,
+      'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  Future<void> updatePermanentNote({
+    required String noteId,
+    String? title,
+    required String content,
+    required String colorHex,
+    String? iconKey,
+    String? sectionId,
+    List<NoteMediaAttachment>? mediaItems,
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+    List<String> removedMediaIds = const <String>[],
+  }) async {
+    for (final entry in mediaBytesToSave.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      await LocalMediaStore.instance
+          .writeBytes(_noteMediaNamespace, entry.key, entry.value);
+      if (entry.value.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put('note_${entry.key}', entry.value);
+      }
+    }
+    for (final removedId in removedMediaIds) {
+      if (removedId.isEmpty) continue;
+      try {
+        await LocalMediaStore.instance
+            .deleteBytes(_noteMediaNamespace, removedId);
+      } catch (_) {}
+      MomentPhotoCache.instance.evict(['note_$removedId']);
+    }
+
+    final cleanSection = (sectionId ?? '').trim();
+    await _permanentNotesCol.doc(noteId).update({
+      'title': (title ?? '').trim(),
+      'content': content.trim(),
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'sectionId': cleanSection.isEmpty ? null : cleanSection,
+      if (mediaItems != null)
+        'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deletePermanentNote(
+    String noteId, {
+    List<String> mediaIds = const <String>[],
+  }) async {
+    for (final mediaId in mediaIds) {
+      if (mediaId.isEmpty) continue;
+      try {
+        await LocalMediaStore.instance
+            .deleteBytes(_noteMediaNamespace, mediaId);
+      } catch (_) {}
+      MomentPhotoCache.instance.evict(['note_$mediaId']);
+    }
+    await _permanentNotesCol.doc(noteId).delete();
+  }
+
+  // ===========================================================================
+  // PHẦN 9: KHOẢNH KHẮC (LƯU 100% ẢNH GỐC HD TRỰC TIẾP TRÊN LOCAL THIẾT BỊ)
+  // - Ảnh mới lưu nguyên bản 100% HD trên bộ nhớ máy (0 tốn dung lượng Cloud, tốc độ tức thì).
+  // - Vẫn tương thích ngược đọc lại ảnh cũ từng lưu trên Firestore nếu local chưa có.
+  // ===========================================================================
+
+  Future<LocalMediaStats> getLocalMomentsMediaStats() {
+    return LocalMediaStore.instance.getStats(_momentsNamespace);
+  }
+
+  Stream<List<MomentModel>> watchAllMoments() {
+    return _momentsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(MomentModel.fromDoc).toList());
+  }
+
+  Future<Uint8List?> loadMomentPhotoBytes(String photoId) async {
+    if (photoId.isEmpty) return null;
+
+    // 1. Đọc trực tiếp bản HD gốc 100% trên local thiết bị (0ms)
+    try {
+      final localBytes = await LocalMediaStore.instance
+          .readBytes(_momentsNamespace, photoId);
+      if (localBytes != null && localBytes.isNotEmpty) {
+        return localBytes;
+      }
+    } catch (_) {}
+
+    // 2. Dự phòng tương thích ngược: nếu là ảnh cũ từng tải lên Firestore -> đọc về & cache local
+    try {
+      final doc = await _momentPhotosCol.doc(photoId).get();
+      final data = doc.data();
+      if (data == null) return null;
+
+      Uint8List? decoded;
+      final chunkCount = (data['chunkCount'] as num?)?.toInt() ?? 1;
+      if (chunkCount <= 1) {
+        final b64 = data['data'] as String?;
+        if (b64 != null && b64.isNotEmpty) {
+          decoded = base64Decode(b64);
+        }
+      } else {
+        final chunkDocs = await Future.wait(
+          List.generate(
+            chunkCount,
+            (c) => _momentPhotoChunksCol.doc('${photoId}_$c').get(),
+          ),
+        );
+        final buffer = StringBuffer();
+        for (final chunkDoc in chunkDocs) {
+          final part = chunkDoc.data()?['data'] as String?;
+          if (part == null) return null;
+          buffer.write(part);
+        }
+        decoded = base64Decode(buffer.toString());
+      }
+
+      if (decoded != null && decoded.isNotEmpty) {
+        await LocalMediaStore.instance
+            .writeBytes(_momentsNamespace, photoId, decoded);
+      }
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lưu Khoảnh khắc mới: ảnh gốc HD 100% lưu thẳng vào local máy, metadata đồng bộ nhẹ lên Firestore.
+  Future<void> createMoment({
+    required List<Uint8List> photoBytesList,
+    required String caption,
+    required String momentDate,
+    required String momentTime,
+  }) async {
+    if (photoBytesList.isEmpty) return;
+
+    final now = FieldValue.serverTimestamp();
+    final momentRef = _momentsCol.doc();
+    final photoIds = <String>[];
+
+    for (int i = 0; i < photoBytesList.length; i++) {
+      final bytes = photoBytesList[i];
+      if (bytes.isEmpty) continue;
+
+      final photoId = '${momentRef.id}_$i';
+      photoIds.add(photoId);
+
+      // Lưu 100% ảnh gốc HD vào LocalMediaStore + RAM cache (không nén, không tốn Cloud Spark!)
+      MomentPhotoCache.instance.put(photoId, bytes);
+      await LocalMediaStore.instance
+          .writeBytes(_momentsNamespace, photoId, bytes);
+    }
+
+    if (photoIds.isEmpty) return;
+
+    await momentRef.set({
+      'caption': caption.trim(),
+      'momentDate': momentDate,
+      'momentTime': momentTime,
+      'photoIds': photoIds,
+      'photoCount': photoIds.length,
+      'isHdOriginal': true,
+      'storageMode': 'local',
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  Future<void> updateMoment({
+    required String momentId,
+    required String caption,
+    required String momentDate,
+    required String momentTime,
+  }) async {
+    await _momentsCol.doc(momentId).update({
+      'caption': caption.trim(),
+      'momentDate': momentDate,
+      'momentTime': momentTime,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteMoment(MomentModel moment) async {
+    final refsToDelete = <DocumentReference<Map<String, dynamic>>>[
+      _momentsCol.doc(moment.id),
+    ];
+
+    for (final pid in moment.photoIds) {
+      // Xóa bản local trên máy
+      try {
+        await LocalMediaStore.instance.deleteBytes(_momentsNamespace, pid);
+      } catch (_) {}
+
+      // Dọn thêm dữ liệu Cloud cũ nếu khoảnh khắc này từng lưu trên Firestore
+      try {
+        final photoDoc = await _momentPhotosCol.doc(pid).get();
+        if (photoDoc.exists) {
+          refsToDelete.add(_momentPhotosCol.doc(pid));
+          final chunkCount =
+              (photoDoc.data()?['chunkCount'] as num?)?.toInt() ?? 1;
+          if (chunkCount > 1) {
+            for (int c = 0; c < chunkCount; c++) {
+              refsToDelete.add(_momentPhotoChunksCol.doc('${pid}_$c'));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    await _deleteRefsInBatches(refsToDelete);
+    MomentPhotoCache.instance.evict(moment.photoIds);
+  }
+
+  // ===========================================================================
+  // PHẦN 10: XUẤT / NHẬP SAO LƯU TOÀN BỘ DỮ LIỆU & ẢNH LOCAL
+  // ===========================================================================
+
+  static const List<String> backupCollectionNames = [
+    'quotes',
+    'daily_todos',
+    'activities',
+    'activity_logs',
+    'goals',
+    'day_counters',
+    'metrics',
+    'metric_logs',
+    'calendar_events',
+    'starred_days',
+    'system_holiday_overrides',
+    'journal_entries',
+    'future_letters',
+    'permanent_note_sections',
+    'permanent_notes',
+    'life_goal_sections',
+    'life_goals',
+    'moments',
+  ];
+
+  /// Chuyển đổi Firestore value (`Timestamp`, `Map`, `List`) thành JSON an toàn.
+  static dynamic _toJsonSafe(dynamic value) {
+    if (value is Timestamp) {
+      return {'__ts__': value.millisecondsSinceEpoch};
+    }
+    if (value is DateTime) {
+      return {'__ts__': value.millisecondsSinceEpoch};
+    }
+    if (value is Map) {
+      return value.map(
+        (k, v) => MapEntry(k.toString(), _toJsonSafe(v)),
+      );
+    }
+    if (value is List) {
+      return value.map(_toJsonSafe).toList();
+    }
+    return value;
+  }
+
+  /// Phục hồi giá trị từ JSON sao lưu về định dạng Firestore (`Timestamp`).
+  static dynamic _fromJsonSafe(dynamic value) {
+    if (value is Map) {
+      if (value.length == 1 && value.containsKey('__ts__')) {
+        final ms = (value['__ts__'] as num?)?.toInt();
+        if (ms != null) {
+          return Timestamp.fromMillisecondsSinceEpoch(ms);
+        }
+      }
+      return value.map(
+        (k, v) => MapEntry(k.toString(), _fromJsonSafe(v)),
+      );
+    }
+    if (value is List) {
+      return value.map(_fromJsonSafe).toList();
+    }
+    return value;
+  }
+
+  /// Đọc toàn bộ 16 collection cá nhân ra Map phục vụ Xuất sao lưu JSON.
+  Future<Map<String, List<Map<String, dynamic>>>> exportAllCollectionsRaw() async {
+    final result = <String, List<Map<String, dynamic>>>{};
+    for (final colName in backupCollectionNames) {
+      final snap = await _userDoc.collection(colName).get();
+      result[colName] = snap.docs
+          .map(
+            (doc) => <String, dynamic>{
+              'id': doc.id,
+              'data': _toJsonSafe(doc.data()),
+            },
+          )
+          .toList();
+    }
+    return result;
+  }
+
+  /// Đọc toàn bộ ảnh Khoảnh khắc đang lưu cục bộ (hoặc dự phòng cũ) thành base64 để đóng gói sao lưu.
+  Future<Map<String, String>> exportMomentPhotosBase64() async {
+    final momentsSnap = await _momentsCol.get();
+    final photosMap = <String, String>{};
+    for (final doc in momentsSnap.docs) {
+      final rawIds = doc.data()['photoIds'];
+      if (rawIds is List) {
+        for (final id in rawIds.map((e) => e.toString())) {
+          if (id.isEmpty || photosMap.containsKey(id)) continue;
+          final bytes = await loadMomentPhotoBytes(id);
+          if (bytes != null && bytes.isNotEmpty) {
+            photosMap[id] = base64Encode(bytes);
+          }
+        }
+      }
+    }
+    return photosMap;
+  }
+
+  /// Khôi phục lại dữ liệu từ Map sao lưu vào Firestore (gộp an toàn `merge: true`, chia lô 400 doc).
+  Future<int> importCollectionsRaw(
+    Map<String, List<Map<String, dynamic>>> collections,
+  ) async {
+    final writes = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data})>[];
+
+    for (final entry in collections.entries) {
+      if (!backupCollectionNames.contains(entry.key)) continue;
+      final colRef = _userDoc.collection(entry.key);
+      for (final item in entry.value) {
+        final id = (item['id'] as String? ?? '').trim();
+        final rawData = item['data'];
+        if (id.isEmpty || rawData is! Map) continue;
+        final converted = _fromJsonSafe(rawData) as Map<String, dynamic>;
+        writes.add((ref: colRef.doc(id), data: converted));
+      }
+    }
+
+    for (int start = 0; start < writes.length; start += 400) {
+      final end = (start + 400 > writes.length) ? writes.length : start + 400;
+      final batch = _db.batch();
+      for (int i = start; i < end; i++) {
+        batch.set(writes[i].ref, writes[i].data, SetOptions(merge: true));
+      }
+      await batch.commit();
+    }
+    return writes.length;
+  }
+
+  /// Khôi phục lại ảnh Khoảnh khắc từ bản sao lưu vào LocalMediaStore trên thiết bị.
+  Future<int> importMomentPhotosBase64(Map<String, String> photosMap) async {
+    int count = 0;
+    for (final entry in photosMap.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      try {
+        final bytes = base64Decode(entry.value);
+        if (bytes.isNotEmpty) {
+          await LocalMediaStore.instance
+              .writeBytes(_momentsNamespace, entry.key, bytes);
+          MomentPhotoCache.instance.put(entry.key, bytes);
+          count += 1;
+        }
+      } catch (_) {}
+    }
+    return count;
+  }
+
+  // ===========================================================================
+  // TÍNH TOÁN XP & STREAK RPG TỔNG HỢP REAL-TIME (TỐI ĐA CẤP 100)
+  // Todo (+10), Hoạt động (+8), Ma trận (+15), Chỉ số (+5),
+  // Nhật ký (+12), Khoảnh khắc (+20), Mục tiêu cuộc đời (+50)
+  // ===========================================================================
+
+  GamificationSummary computeGamification({
+    required List<DailyTodoModel> allTodos,
+    required List<QuoteModel> personalQuotes,
+    List<ActivityLogModel> allActivityLogs = const <ActivityLogModel>[],
+    List<EisenhowerGoalModel> allGoals = const <EisenhowerGoalModel>[],
+    List<MetricLogModel> allMetricLogs = const <MetricLogModel>[],
+    List<JournalEntryModel> allJournalEntries = const <JournalEntryModel>[],
+    List<MomentModel> allMoments = const <MomentModel>[],
+    List<LifeGoalModel> allLifeGoals = const <LifeGoalModel>[],
+  }) {
+    final completedTodos = allTodos.where((t) => t.isCompleted).toList();
+    final completedGoals = allGoals.where((g) => g.isCompleted).toList();
+    final completedLifeGoals =
+        allLifeGoals.where((g) => g.isCompleted).toList();
+    final totalActivityUnits = allActivityLogs.fold<int>(
+      0,
+      (acc, log) => acc + (log.count > 0 ? log.count : 1),
+    );
+
+    final totalXp = completedTodos.length * GamificationSummary.kXpPerTodo +
+        totalActivityUnits * GamificationSummary.kXpPerActivity +
+        completedGoals.length * GamificationSummary.kXpPerGoal +
+        allMetricLogs.length * GamificationSummary.kXpPerMetricLog +
+        allJournalEntries.length * GamificationSummary.kXpPerJournal +
+        allMoments.length * GamificationSummary.kXpPerMoment +
+        completedLifeGoals.length * GamificationSummary.kXpPerLifeGoal;
+
+    final activeDates = <String>{};
+    for (final todo in completedTodos) {
+      if (todo.targetDate.isNotEmpty) {
+        activeDates.add(todo.targetDate);
+      }
+    }
+    for (final log in allActivityLogs) {
+      if (log.loggedDate.isNotEmpty) {
+        activeDates.add(log.loggedDate);
+      }
+    }
+    for (final goal in completedGoals) {
+      if (goal.completedAt != null) {
+        activeDates.add(AppDateUtils.toIsoDate(goal.completedAt!));
+      }
+    }
+    for (final mLog in allMetricLogs) {
+      if (mLog.recordedDate.isNotEmpty) {
+        activeDates.add(mLog.recordedDate);
+      }
+    }
+    for (final j in allJournalEntries) {
+      if (j.entryDate.isNotEmpty) {
+        activeDates.add(j.entryDate);
+      }
+    }
+    for (final m in allMoments) {
+      if (m.momentDate.isNotEmpty) {
+        activeDates.add(m.momentDate);
+      }
+    }
+    for (final lg in completedLifeGoals) {
+      if (lg.completedAt != null) {
+        activeDates.add(AppDateUtils.toIsoDate(lg.completedAt!));
+      }
+    }
+
+    return GamificationSummary.compute(
+      totalXp: totalXp,
+      activeDateSet: activeDates,
+    );
+  }
+
+  // ===========================================================================
+  // PHẦN 11: BẠN BÈ, THƯ BẠN BÈ, NHẮC NHỞ HOẠT ĐỘNG & ADMIN THÔNG BÁO HỆ THỐNG
+  // ===========================================================================
+
+  /// Đồng bộ hồ sơ công khai tối giản (không lộ email/ngày sinh) để bạn bè tìm thấy theo @username.
+  Future<void> syncPublicProfile({
+    required String displayName,
+    String? username,
+    Uint8List? avatarBytes,
+    String? photoUrl,
+    required int level,
+    required String rankTitle,
+    required int currentStreak,
+  }) async {
+    final cleanUser = (username ?? '').trim().toLowerCase();
+    String? b64;
+    if (avatarBytes != null && avatarBytes.isNotEmpty) {
+      final encoded = base64Encode(avatarBytes);
+      if (encoded.length <= 350000) b64 = encoded;
+    }
+    try {
+      await _publicProfilesCol.doc(uid).set(
+        {
+          'uid': uid,
+          'displayName':
+              displayName.trim().isNotEmpty ? displayName.trim() : 'LifeLog User',
+          if (cleanUser.isNotEmpty) 'username': cleanUser,
+          'avatarBase64': ?b64,
+          if (photoUrl != null && photoUrl.trim().isNotEmpty)
+            'photoUrl': photoUrl.trim(),
+          'level': level,
+          'rankTitle': rankTitle,
+          'currentStreak': currentStreak,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {}
+  }
+
+  /// Tìm người dùng khác bằng `@username` để gửi lời mời kết bạn.
+  Future<PublicProfileModel?> findUserByUsername(String rawUsername) async {
+    final normalized = AuthService.normalizeUsername(rawUsername);
+    if (normalized.isEmpty) return null;
+
+    final uDoc = await _db.collection('usernames').doc(normalized).get();
+    if (!uDoc.exists) return null;
+    final uData = uDoc.data() ?? const <String, dynamic>{};
+    final targetUid = (uData['uid'] as String? ?? '').trim();
+    if (targetUid.isEmpty) return null;
+
+    try {
+      final pDoc = await _publicProfilesCol.doc(targetUid).get();
+      if (pDoc.exists) {
+        final profile = PublicProfileModel.fromDoc(pDoc);
+        if ((profile.username ?? '').isEmpty) {
+          return PublicProfileModel(
+            uid: profile.uid,
+            displayName: profile.displayName,
+            username: normalized,
+            avatarBase64: profile.avatarBase64,
+            photoUrl: profile.photoUrl,
+            level: profile.level,
+            rankTitle: profile.rankTitle,
+            currentStreak: profile.currentStreak,
+            updatedAt: profile.updatedAt,
+          );
+        }
+        return profile;
+      }
+    } catch (_) {}
+
+    return PublicProfileModel(
+      uid: targetUid,
+      displayName: '@$normalized',
+      username: normalized,
+    );
+  }
+
+  Stream<List<FriendshipModel>> watchFriendships() {
+    return _friendshipsCol
+        .where('users', arrayContains: uid)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map(FriendshipModel.fromDoc).toList();
+      list.sort((a, b) {
+        final ta = a.updatedAt ?? a.createdAt ?? DateTime(2000);
+        final tb = b.updatedAt ?? b.createdAt ?? DateTime(2000);
+        return tb.compareTo(ta);
+      });
+      return list;
+    });
+  }
+
+  Future<void> sendFriendRequest({
+    required PublicProfileModel target,
+    required String myDisplayName,
+    String? myUsername,
+  }) async {
+    if (target.uid == uid) {
+      throw const FormatException('Bạn không thể tự kết bạn với chính mình.');
+    }
+    final pairId = FriendshipModel.pairId(uid, target.uid);
+    final ref = _friendshipsCol.doc(pairId);
+    final existing = await ref.get();
+    if (existing.exists) {
+      final status = (existing.data()?['status'] as String? ?? '').trim();
+      if (status == 'accepted') {
+        throw const FormatException('Hai bạn đã là bạn bè trên LifeLog rồi!');
+      }
+      throw const FormatException('Đã có lời mời kết bạn đang chờ xác nhận.');
+    }
+    final now = FieldValue.serverTimestamp();
+    await ref.set({
+      'users': [uid, target.uid],
+      'requesterUid': uid,
+      'requesterName':
+          myDisplayName.trim().isNotEmpty ? myDisplayName.trim() : 'LifeLog User',
+      'requesterUsername':
+          (myUsername ?? '').trim().isEmpty ? null : myUsername!.trim(),
+      'recipientUid': target.uid,
+      'recipientName': target.displayName,
+      'recipientUsername': target.username,
+      'status': 'pending',
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  Future<void> acceptFriendRequest(String friendshipId) async {
+    await _friendshipsCol.doc(friendshipId).update({
+      'status': 'accepted',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> removeFriendship(String friendshipId) async {
+    await _friendshipsCol.doc(friendshipId).delete();
+  }
+
+  Stream<List<FriendMessageModel>> watchFriendMessages() {
+    return _friendMessagesCol
+        .where('participants', arrayContains: uid)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map(FriendMessageModel.fromDoc).toList();
+      list.sort((a, b) {
+        final ta = a.createdAt ?? DateTime(2000);
+        final tb = b.createdAt ?? DateTime(2000);
+        return tb.compareTo(ta);
+      });
+      return list;
+    });
+  }
+
+  // ===========================================================================
+  // KHO ẢNH / VIDEO CHIA SẺ LIÊN-TÀI-KHOẢN (`shared_media` + CACHE CỤC BỘ)
+  // Dùng cho: Thư gửi Bạn bè, Minh chứng Nhóm Kỷ luật, Thư gửi toàn bộ Admin.
+  // ===========================================================================
+
+  static const int _sharedChunkRawBytes = 450 * 1024; // ~600 KB base64 (<1 MB Firestore)
+
+  Future<void> uploadSharedMediaBytes({
+    required String mediaId,
+    required Uint8List bytes,
+    required String type,
+    String? fileName,
+  }) async {
+    if (mediaId.isEmpty || bytes.isEmpty) return;
+
+    // 1. Lưu cache cục bộ ngay lập tức để người gửi xem/phát tức thì
+    try {
+      await LocalMediaStore.instance
+          .writeBytes(_sharedMediaNamespace, mediaId, bytes);
+      if (bytes.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put('sm_$mediaId', bytes);
+      }
+    } catch (_) {}
+
+    // 2. Đồng bộ lên Firestore `shared_media/{mediaId}` (inline nếu <=450KB, chia chunk nếu lớn hơn)
+    final docRef = _sharedMediaCol.doc(mediaId);
+    if (bytes.length <= _sharedChunkRawBytes) {
+      await docRef.set({
+        'ownerUid': uid,
+        'type': type,
+        if (fileName != null && fileName.trim().isNotEmpty)
+          'fileName': fileName.trim(),
+        'sizeBytes': bytes.length,
+        'chunkCount': 0,
+        'inlineBase64': base64Encode(bytes),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return;
+    }
+
+    final chunkCount =
+        (bytes.length + _sharedChunkRawBytes - 1) ~/ _sharedChunkRawBytes;
+    await docRef.set({
+      'ownerUid': uid,
+      'type': type,
+      if (fileName != null && fileName.trim().isNotEmpty)
+        'fileName': fileName.trim(),
+      'sizeBytes': bytes.length,
+      'chunkCount': chunkCount,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    final chunksCol = docRef.collection('chunks');
+    for (int start = 0; start < chunkCount; start += 6) {
+      final end = (start + 6 > chunkCount) ? chunkCount : start + 6;
+      await Future.wait([
+        for (int i = start; i < end; i++)
+          chunksCol.doc(i.toString().padLeft(4, '0')).set({
+            'index': i,
+            'data': base64Encode(
+              bytes.sublist(
+                i * _sharedChunkRawBytes,
+                ((i + 1) * _sharedChunkRawBytes > bytes.length)
+                    ? bytes.length
+                    : (i + 1) * _sharedChunkRawBytes,
+              ),
+            ),
+          }),
+      ]);
+    }
+  }
+
+  Future<Uint8List?> loadSharedMediaBytes(String mediaId) async {
+    if (mediaId.isEmpty) return null;
+    final cacheKey = 'sm_$mediaId';
+    final cached = MomentPhotoCache.instance.getCached(cacheKey);
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    try {
+      final local = await LocalMediaStore.instance
+          .readBytes(_sharedMediaNamespace, mediaId);
+      if (local != null && local.isNotEmpty) {
+        if (local.length <= 6 * 1024 * 1024) {
+          MomentPhotoCache.instance.put(cacheKey, local);
+        }
+        return local;
+      }
+    } catch (_) {}
+
+    try {
+      final doc = await _sharedMediaCol.doc(mediaId).get();
+      final data = doc.data();
+      if (data == null) return null;
+
+      Uint8List? decoded;
+      final inline = (data['inlineBase64'] as String? ?? '').trim();
+      if (inline.isNotEmpty) {
+        decoded = base64Decode(inline);
+      } else {
+        final chunkCount = (data['chunkCount'] as num?)?.toInt() ?? 0;
+        if (chunkCount > 0) {
+          final chunksCol = _sharedMediaCol.doc(mediaId).collection('chunks');
+          final chunkSnaps = await Future.wait([
+            for (int i = 0; i < chunkCount; i++)
+              chunksCol.doc(i.toString().padLeft(4, '0')).get(),
+          ]);
+          final builder = BytesBuilder(copy: false);
+          for (final cDoc in chunkSnaps) {
+            final b64 = (cDoc.data()?['data'] as String? ?? '').trim();
+            if (b64.isEmpty) return null;
+            builder.add(base64Decode(b64));
+          }
+          decoded = builder.takeBytes();
+        }
+      }
+
+      if (decoded != null && decoded.isNotEmpty) {
+        try {
+          await LocalMediaStore.instance
+              .writeBytes(_sharedMediaNamespace, mediaId, decoded);
+        } catch (_) {}
+        if (decoded.length <= 6 * 1024 * 1024) {
+          MomentPhotoCache.instance.put(cacheKey, decoded);
+        }
+      }
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> sendFriendMessage({
+    required String toUid,
+    required String toName,
+    String? toUsername,
+    required String myDisplayName,
+    String? myUsername,
+    required FriendMessageType type,
+    required String title,
+    required String content,
+    String? deliverDate,
+    String? suggestedActivityName,
+    String? suggestedActivityColor,
+    String? suggestedActivityIcon,
+    List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+  }) async {
+    for (final item in mediaItems) {
+      final bytes = mediaBytesToSave[item.id];
+      if (bytes != null && bytes.isNotEmpty) {
+        await uploadSharedMediaBytes(
+          mediaId: item.id,
+          bytes: bytes,
+          type: item.type,
+          fileName: item.fileName,
+        );
+      }
+    }
+    final cleanAct = (suggestedActivityName ?? '').trim();
+    final cleanDeliver = (deliverDate ?? '').trim();
+    await _friendMessagesCol.add({
+      'fromUid': uid,
+      'fromName':
+          myDisplayName.trim().isNotEmpty ? myDisplayName.trim() : 'LifeLog User',
+      'fromUsername':
+          (myUsername ?? '').trim().isEmpty ? null : myUsername!.trim(),
+      'toUid': toUid,
+      'toName': toName.trim().isNotEmpty ? toName.trim() : 'Bạn bè',
+      'toUsername':
+          (toUsername ?? '').trim().isEmpty ? null : toUsername!.trim(),
+      'participants': [uid, toUid],
+      'type': type.firestoreValue,
+      'title': title.trim(),
+      'content': content.trim(),
+      if (cleanDeliver.isNotEmpty) 'deliverDate': cleanDeliver,
+      if (cleanAct.isNotEmpty) 'suggestedActivityName': cleanAct,
+      if ((suggestedActivityColor ?? '').trim().isNotEmpty)
+        'suggestedActivityColor': suggestedActivityColor!.trim(),
+      if ((suggestedActivityIcon ?? '').trim().isNotEmpty)
+        'suggestedActivityIcon': suggestedActivityIcon!.trim(),
+      if (mediaItems.isNotEmpty)
+        'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'archivedByUids': <String>[],
+      'isRead': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> markFriendMessageRead(String messageId) async {
+    await _friendMessagesCol.doc(messageId).update({'isRead': true});
+  }
+
+  /// Lưu trữ / Khôi phục thư & lời nhắc bạn bè theo từng tài khoản riêng biệt (`archivedByUids`).
+  Future<void> setFriendMessageArchived(
+    String messageId,
+    bool archived,
+  ) async {
+    await _friendMessagesCol.doc(messageId).update({
+      'archivedByUids': archived
+          ? FieldValue.arrayUnion([uid])
+          : FieldValue.arrayRemove([uid]),
+      if (archived) 'isRead': true,
+    });
+  }
+
+  Future<void> deleteFriendMessage(String messageId) async {
+    await _friendMessagesCol.doc(messageId).delete();
+  }
+
+  // ===========================================================================
+  // NHÓM THỬ THÁCH KỶ LUẬT (ACCOUNTABILITY SQUADS — `discipline_groups`)
+  // ===========================================================================
+
+  Stream<List<DisciplineGroupModel>> watchDisciplineGroups() {
+    return _disciplineGroupsCol
+        .where('memberUids', arrayContains: uid)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map(DisciplineGroupModel.fromDoc).toList();
+      list.sort((a, b) {
+        final ta = a.updatedAt ?? a.createdAt ?? DateTime(2000);
+        final tb = b.updatedAt ?? b.createdAt ?? DateTime(2000);
+        return tb.compareTo(ta);
+      });
+      return list;
+    });
+  }
+
+  /// Danh sách lời mời tham gia Nhóm Thử thách Kỷ luật đang chờ người dùng hiện tại chấp nhận.
+  Stream<List<DisciplineGroupModel>> watchInvitedDisciplineGroups() {
+    return _disciplineGroupsCol
+        .where('invitedUids', arrayContains: uid)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs
+          .map(DisciplineGroupModel.fromDoc)
+          .where((g) => !g.memberUids.contains(uid))
+          .toList();
+      list.sort((a, b) {
+        final ta = a.updatedAt ?? a.createdAt ?? DateTime(2000);
+        final tb = b.updatedAt ?? b.createdAt ?? DateTime(2000);
+        return tb.compareTo(ta);
+      });
+      return list;
+    });
+  }
+
+  Future<void> createDisciplineGroup({
+    required String title,
+    required String activityName,
+    String? description,
+    required String colorHex,
+    String? iconKey,
+    required int targetDays,
+    required String creatorName,
+    Map<String, String> invitedMembers = const <String, String>{},
+  }) async {
+    final safeName =
+        creatorName.trim().isNotEmpty ? creatorName.trim() : 'Trưởng nhóm';
+    // Chỉ trưởng nhóm ở sẵn trong memberUids; bạn bè được chọn sẽ nhận lời mời chờ chấp nhận!
+    final pendingInvites = <String, String>{
+      for (final entry in invitedMembers.entries)
+        if (entry.key.trim().isNotEmpty && entry.key != uid)
+          entry.key: entry.value.trim().isNotEmpty ? entry.value.trim() : 'Bạn bè',
+    };
+    final now = FieldValue.serverTimestamp();
+    await _disciplineGroupsCol.add({
+      'title': title.trim(),
+      'activityName': activityName.trim(),
+      if ((description ?? '').trim().isNotEmpty)
+        'description': description!.trim(),
+      'color': colorHex,
+      if ((iconKey ?? '').trim().isNotEmpty) 'icon': iconKey!.trim(),
+      'targetDays': targetDays.clamp(3, 365),
+      'creatorUid': uid,
+      'creatorName': safeName,
+      'memberUids': <String>[uid],
+      'memberNames': <String, String>{uid: safeName},
+      'memberCheckIns': <String, List<String>>{uid: <String>[]},
+      'invitedUids': pendingInvites.keys.toList(),
+      'invitedNames': pendingInvites,
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
+
+  /// Bật / tắt Check-in hôm nay của chính mình trong Nhóm Thử thách Kỷ luật.
+  /// Tự động lưu kèm thời gian hoàn thành (`completedAt`) trong `memberProofs`.
+  Future<bool> toggleDisciplineGroupCheckIn({
+    required DisciplineGroupModel group,
+    String? dateIso,
+  }) async {
+    final day = dateIso ?? AppDateUtils.todayIso();
+    final already = group.hasCheckedInOn(uid, day);
+    if (already) {
+      await _disciplineGroupsCol.doc(group.id).update({
+        'memberCheckIns.$uid': FieldValue.arrayRemove([day]),
+        'memberProofs.$uid.$day': FieldValue.delete(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return false;
+    }
+    await _disciplineGroupsCol.doc(group.id).update({
+      'memberCheckIns.$uid': FieldValue.arrayUnion([day]),
+      'memberProofs.$uid.$day': {
+        'dateIso': day,
+        'completedAt': FieldValue.serverTimestamp(),
+        'mediaItems': <Map<String, dynamic>>[],
+      },
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return true;
+  }
+
+  /// Tải minh chứng Ảnh/Video (tùy chọn) cho ngày đã Check-in trong Nhóm Thử thách Kỷ luật.
+  Future<void> saveDisciplineCheckInProof({
+    required DisciplineGroupModel group,
+    String? dateIso,
+    required List<NoteMediaAttachment> mediaItems,
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+    String? note,
+  }) async {
+    final day = dateIso ?? AppDateUtils.todayIso();
+    for (final item in mediaItems) {
+      final bytes = mediaBytesToSave[item.id];
+      if (bytes != null && bytes.isNotEmpty) {
+        await uploadSharedMediaBytes(
+          mediaId: item.id,
+          bytes: bytes,
+          type: item.type,
+          fileName: item.fileName,
+        );
+      }
+    }
+    final existingProof = group.proofOf(uid, day);
+    final cleanNote = (note ?? '').trim();
+    await _disciplineGroupsCol.doc(group.id).update({
+      'memberCheckIns.$uid': FieldValue.arrayUnion([day]),
+      'memberProofs.$uid.$day': {
+        'dateIso': day,
+        'completedAt': existingProof?.completedAt != null
+            ? Timestamp.fromDate(existingProof!.completedAt!)
+            : FieldValue.serverTimestamp(),
+        'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+        if (cleanNote.isNotEmpty) 'note': cleanNote,
+      },
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Gửi lời mời tham gia Nhóm Thử thách Kỷ luật (chờ đối phương chấp nhận mới vào nhóm).
+  Future<void> addMemberToDisciplineGroup({
+    required String groupId,
+    required String friendUid,
+    required String friendName,
+  }) async {
+    await _disciplineGroupsCol.doc(groupId).update({
+      'invitedUids': FieldValue.arrayUnion([friendUid]),
+      'invitedNames.$friendUid':
+          friendName.trim().isNotEmpty ? friendName.trim() : 'Bạn bè',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Chấp nhận lời mời tham gia Nhóm Thử thách Kỷ luật.
+  Future<void> acceptDisciplineGroupInvite({
+    required DisciplineGroupModel group,
+    required String myDisplayName,
+  }) async {
+    final safeName =
+        myDisplayName.trim().isNotEmpty ? myDisplayName.trim() : 'Thành viên';
+    await _disciplineGroupsCol.doc(group.id).update({
+      'invitedUids': FieldValue.arrayRemove([uid]),
+      'invitedNames.$uid': FieldValue.delete(),
+      'memberUids': FieldValue.arrayUnion([uid]),
+      'memberNames.$uid': safeName,
+      if (!group.memberCheckIns.containsKey(uid))
+        'memberCheckIns.$uid': <String>[],
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Từ chối lời mời tham gia Nhóm Thử thách Kỷ luật.
+  Future<void> declineDisciplineGroupInvite(String groupId) async {
+    await _disciplineGroupsCol.doc(groupId).update({
+      'invitedUids': FieldValue.arrayRemove([uid]),
+      'invitedNames.$uid': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Rời nhóm (nếu là người cuối cùng thì tự xóa nhóm).
+  Future<void> leaveDisciplineGroup(DisciplineGroupModel group) async {
+    final remaining = group.memberUids.where((m) => m != uid).toList();
+    if (remaining.isEmpty) {
+      await _disciplineGroupsCol.doc(group.id).delete();
+      return;
+    }
+    await _disciplineGroupsCol.doc(group.id).update({
+      'memberUids': FieldValue.arrayRemove([uid]),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteDisciplineGroup(String groupId) async {
+    await _disciplineGroupsCol.doc(groupId).delete();
+  }
+
+  Stream<List<SystemAnnouncementModel>> watchSystemAnnouncements() {
+    return _systemAnnouncementsCol
+        .orderBy('createdAt', descending: true)
+        .limit(50)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(SystemAnnouncementModel.fromDoc).toList(),
+        );
+  }
+
+  Stream<Set<String>> watchReadAnnouncementIds() {
+    return _readAnnouncementsCol
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.id).toSet());
+  }
+
+  Stream<Set<String>> watchDismissedAnnouncementIds() {
+    return _dismissedAnnouncementsCol
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.id).toSet());
+  }
+
+  Future<void> markSystemAnnouncementRead(String announcementId) async {
+    await _readAnnouncementsCol.doc(announcementId).set({
+      'readAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Xóa / Ẩn một Thông báo Hệ thống khỏi Hộp thư cá nhân của người dùng hiện tại
+  /// (không ảnh hưởng tới các người dùng khác).
+  Future<void> dismissSystemAnnouncementForMe(String announcementId) async {
+    final batch = _db.batch();
+    batch.set(_dismissedAnnouncementsCol.doc(announcementId), {
+      'dismissedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_readAnnouncementsCol.doc(announcementId), {
+      'readAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  }
+
+  /// Đánh dấu ĐÃ XEM toàn bộ thư tương lai đã đến, tin nhắn bạn bè đã đến và thông báo hệ thống.
+  Future<void> markAllMailboxRead({
+    required List<FutureLetterModel> deliveredFutureLetters,
+    required List<FriendMessageModel> deliveredIncomingMessages,
+    required List<SystemAnnouncementModel> visibleAnnouncements,
+    required Set<String> alreadyReadAnnouncementIds,
+  }) async {
+    final batch = _db.batch();
+    int ops = 0;
+    for (final l in deliveredFutureLetters) {
+      if (!l.isRead && ops < 400) {
+        batch.update(_futureLettersCol.doc(l.id), {'isRead': true});
+        ops += 1;
+      }
+    }
+    for (final m in deliveredIncomingMessages) {
+      if (!m.isRead && ops < 400) {
+        batch.update(_friendMessagesCol.doc(m.id), {'isRead': true});
+        ops += 1;
+      }
+    }
+    for (final a in visibleAnnouncements) {
+      if (!alreadyReadAnnouncementIds.contains(a.id) && ops < 400) {
+        batch.set(_readAnnouncementsCol.doc(a.id), {
+          'readAt': FieldValue.serverTimestamp(),
+        });
+        ops += 1;
+      }
+    }
+    if (ops > 0) {
+      await batch.commit();
+    }
+  }
+
+  /// Admin phát Thông báo Hệ thống (màu đỏ) tới toàn bộ người dùng LifeLog.
+  Future<void> publishSystemAnnouncement({
+    required String title,
+    required String content,
+    required String senderName,
+  }) async {
+    await _systemAnnouncementsCol.add({
+      'title': title.trim(),
+      'content': content.trim(),
+      'senderUid': uid,
+      'senderName':
+          senderName.trim().isNotEmpty ? senderName.trim() : 'Admin LifeLog',
+      'severity': 'red',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteSystemAnnouncement(String announcementId) async {
+    await _systemAnnouncementsCol.doc(announcementId).delete();
+  }
+
+  // ===========================================================================
+  // HỘP THƯ NGƯỜI DÙNG GỬI TỚI TOÀN BỘ ADMIN (`admin_support_messages`)
+  // ===========================================================================
+
+  /// Admin theo dõi toàn bộ thư người dùng gửi lên hệ thống (mới nhất trên đầu).
+  Stream<List<AdminSupportMessageModel>> watchAllAdminSupportMessages() {
+    return _adminSupportMessagesCol
+        .orderBy('createdAt', descending: true)
+        .limit(100)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(AdminSupportMessageModel.fromDoc).toList(),
+        );
+  }
+
+  /// Người dùng theo dõi các thư mình đã gửi tới Admin (xem trạng thái Đã đọc / Đã Done).
+  Stream<List<AdminSupportMessageModel>> watchMyAdminSupportMessages() {
+    return _adminSupportMessagesCol
+        .where('senderUid', isEqualTo: uid)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map(AdminSupportMessageModel.fromDoc).toList();
+      list.sort((a, b) {
+        final ta = a.createdAt ?? DateTime(2000);
+        final tb = b.createdAt ?? DateTime(2000);
+        return tb.compareTo(ta);
+      });
+      return list;
+    });
+  }
+
+  /// Người dùng gửi thư / góp ý / báo lỗi tới toàn bộ Admin (tùy chọn kèm ảnh/video).
+  Future<void> sendMessageToAdmins({
+    required String senderName,
+    String? senderUsername,
+    String? senderEmail,
+    required String title,
+    required String content,
+    List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+  }) async {
+    for (final item in mediaItems) {
+      final bytes = mediaBytesToSave[item.id];
+      if (bytes != null && bytes.isNotEmpty) {
+        await uploadSharedMediaBytes(
+          mediaId: item.id,
+          bytes: bytes,
+          type: item.type,
+          fileName: item.fileName,
+        );
+      }
+    }
+    await _adminSupportMessagesCol.add({
+      'senderUid': uid,
+      'senderName':
+          senderName.trim().isNotEmpty ? senderName.trim() : 'Thành viên',
+      if ((senderUsername ?? '').trim().isNotEmpty)
+        'senderUsername': senderUsername!.trim(),
+      if ((senderEmail ?? '').trim().isNotEmpty)
+        'senderEmail': senderEmail!.trim().toLowerCase(),
+      'title': title.trim(),
+      'content': content.trim(),
+      if (mediaItems.isNotEmpty)
+        'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'readBy': <String, dynamic>{},
+      'isDone': false,
+      'doneByUid': null,
+      'doneByName': null,
+      'doneByEmail': null,
+      'doneAt': null,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Ghi nhận Admin hiện tại đã đọc thư từ người dùng (mọi Admin khác đều thấy).
+  Future<void> markAdminSupportMessageRead({
+    required String messageId,
+    required String adminName,
+    String? adminEmail,
+  }) async {
+    await _adminSupportMessagesCol.doc(messageId).update({
+      'readBy.$uid': {
+        'name': adminName.trim().isNotEmpty ? adminName.trim() : 'Admin',
+        if ((adminEmail ?? '').trim().isNotEmpty)
+          'email': adminEmail!.trim().toLowerCase(),
+        'at': FieldValue.serverTimestamp(),
+      },
+    });
+  }
+
+  /// Admin tick Done (hoặc Mở lại) thư từ người dùng — hiển thị rõ Admin nào đã đọc và đã Done.
+  Future<void> toggleAdminSupportMessageDone({
+    required AdminSupportMessageModel message,
+    required String adminName,
+    String? adminEmail,
+  }) async {
+    final nextDone = !message.isDone;
+    final cleanName = adminName.trim().isNotEmpty ? adminName.trim() : 'Admin';
+    final cleanEmail = (adminEmail ?? '').trim().toLowerCase();
+    await _adminSupportMessagesCol.doc(message.id).update({
+      'isDone': nextDone,
+      'doneByUid': nextDone ? uid : null,
+      'doneByName': nextDone ? cleanName : null,
+      'doneByEmail': nextDone && cleanEmail.isNotEmpty ? cleanEmail : null,
+      'doneAt': nextDone ? FieldValue.serverTimestamp() : null,
+      if (!message.hasReadBy(uid))
+        'readBy.$uid': {
+          'name': cleanName,
+          if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+          'at': FieldValue.serverTimestamp(),
+        },
+    });
+  }
+
+  Future<void> deleteAdminSupportMessage(String messageId) async {
+    await _adminSupportMessagesCol.doc(messageId).delete();
+  }
+}

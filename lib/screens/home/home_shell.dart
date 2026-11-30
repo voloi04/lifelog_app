@@ -1,0 +1,2304 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/theme_controller.dart';
+import '../../core/theme/wallpaper_controller.dart';
+import '../../core/utils/date_utils.dart';
+import '../../models/activity_model.dart';
+import '../../models/calendar_model.dart';
+import '../../models/daily_todo_model.dart';
+import '../../models/day_counter_model.dart';
+import '../../models/eisenhower_goal_model.dart';
+import '../../models/future_letter_model.dart';
+import '../../models/gamification_model.dart';
+import '../../models/journal_entry_model.dart';
+import '../../models/life_goal_model.dart';
+import '../../models/metric_model.dart';
+import '../../models/moment_model.dart';
+import '../../models/permanent_note_model.dart';
+import '../../models/quote_model.dart';
+import '../../models/social_model.dart';
+import '../../services/auth_service.dart';
+import '../../services/lifelog_repository.dart';
+import '../../widgets/premium_ui.dart';
+import '../admin/admin_tab.dart';
+import '../calendar/calendar_tab.dart';
+import '../dashboard/dashboard_tab.dart';
+import '../eisenhower/eisenhower_tab.dart';
+import '../friends/friends_tab.dart';
+import '../journal/future_mailbox_sheet.dart';
+import '../journal/journal_tab.dart';
+import '../metrics/metrics_tab.dart';
+import '../moments/moments_tab.dart';
+import '../settings/settings_screen.dart';
+import '../stats/stats_tab.dart';
+
+/// Khung chính của ứng dụng LifeLog Mobile (Baby Blue đa sắc):
+/// Thứ tự Taskbar: Tổng quan → Ma trận → Nhật ký → Chỉ số → Khoảnh khắc → Lịch → Thống kê (cuối cùng),
+/// kèm nút Hộp thư & Thông báo trên Header và Trung tâm tính năng (`Apps`).
+class HomeShell extends StatefulWidget {
+  const HomeShell({
+    super.key,
+    required this.user,
+    required this.themeController,
+    this.wallpaperController,
+  });
+
+  final User user;
+  final ThemeController themeController;
+  final WallpaperController? wallpaperController;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final LifeLogRepository _repo;
+  final List<StreamSubscription<dynamic>> _subs = [];
+  StreamSubscription<List<ManagedAccountModel>>? _accountsSub;
+  StreamSubscription<List<AdminSupportMessageModel>>? _adminSupportSub;
+
+  late final Stream<List<QuoteModel>> _quotesBroadcast;
+  late final Stream<List<ActivityModel>> _activitiesBroadcast;
+  late final Stream<List<ActivityLogModel>> _activityLogsBroadcast;
+  late final Stream<List<DayCounterModel>> _countersBroadcast;
+  late final Stream<List<FutureLetterModel>> _futureLettersBroadcast;
+
+  late final AnimationController _tabAnimCtrl;
+  late final Animation<double> _tabFade;
+
+  int _tabIndex = 0;
+  String _lastObservedToday = AppDateUtils.todayIso();
+  String _selectedDate = AppDateUtils.todayIso();
+  bool _initFailed = false;
+  late UserRole _userRole;
+  bool get _isAdmin => _userRole.isAdmin;
+  String? _username;
+  Uint8List? _avatarBytes;
+
+  List<QuoteModel> _quotes = const [];
+  List<DailyTodoModel> _todos = const [];
+  List<ActivityModel> _activities = const [];
+  List<ActivityLogModel> _activityLogs = const [];
+  List<EisenhowerGoalModel> _goals = const [];
+  List<DayCounterModel> _counters = const [];
+  List<MetricModel> _metrics = const [];
+  List<MetricLogModel> _metricLogs = const [];
+  List<CalendarEventModel> _calendarEvents = const [];
+  List<StarredDayModel> _starredDays = const [];
+  List<SystemHolidayOverrideModel> _systemHolidayOverrides = const [];
+  List<JournalEntryModel> _journalEntries = const [];
+  List<FutureLetterModel> _futureLetters = const [];
+  List<PermanentNoteSectionModel> _permanentNoteSections = const [];
+  List<PermanentNoteModel> _permanentNotes = const [];
+  List<LifeGoalSectionModel> _lifeGoalSections = const [];
+  List<LifeGoalModel> _lifeGoals = const [];
+  List<MomentModel> _moments = const [];
+  List<FriendshipModel> _friendships = const [];
+  List<FriendMessageModel> _friendMessages = const [];
+  List<DisciplineGroupModel> _disciplineGroups = const [];
+  List<DisciplineGroupModel> _invitedDisciplineGroups = const [];
+  List<SystemAnnouncementModel> _systemAnnouncements = const [];
+  Set<String> _readAnnouncementIds = const {};
+  Set<String> _dismissedAnnouncementIds = const {};
+  List<ManagedAccountModel> _managedAccounts = const [];
+  List<AdminSupportMessageModel> _adminSupportMessages = const [];
+  List<AdminSupportMessageModel> _mySentAdminMessages = const [];
+  String _lastPublicProfileSig = '';
+
+  List<_LifeLogModuleSpec> get _visibleModules =>
+      _kLifeLogModules.where((m) => !m.adminOnly || _isAdmin).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    _userRole = isSuperAdminEmail(widget.user.email)
+        ? UserRole.superAdmin
+        : UserRole.user;
+    WidgetsBinding.instance.addObserver(this);
+    _tabAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 110),
+      value: 1.0,
+    );
+    _tabFade = Tween<double>(begin: 0.96, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _tabAnimCtrl,
+        curve: Curves.easeOut,
+      ),
+    );
+
+    _repo = LifeLogRepository(uid: widget.user.uid);
+    _quotesBroadcast = _repo.watchQuotes().asBroadcastStream();
+    _activitiesBroadcast = _repo.watchAllActivities().asBroadcastStream();
+    _activityLogsBroadcast = _repo.watchAllActivityLogs().asBroadcastStream();
+    _countersBroadcast = _repo.watchAllCounters().asBroadcastStream();
+    _futureLettersBroadcast = _repo.watchAllFutureLetters().asBroadcastStream();
+    _bootstrapUser();
+    _subscribeStreams();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final nowToday = AppDateUtils.todayIso();
+      if (nowToday != _lastObservedToday) {
+        final wasViewingOldToday = _selectedDate == _lastObservedToday;
+        _lastObservedToday = nowToday;
+        if (mounted) {
+          setState(() {
+            if (wasViewingOldToday) {
+              _selectedDate = nowToday;
+            }
+          });
+        }
+      }
+      AuthService.instance.reloadAndSyncVerification(widget.user);
+    }
+  }
+
+  void _syncAccountsSubscription(bool isAdmin) {
+    if (isAdmin) {
+      _accountsSub ??= _repo.watchAllManagedAccounts().listen((items) {
+        if (mounted) setState(() => _managedAccounts = items);
+      }, onError: (_) {});
+      _adminSupportSub ??= _repo.watchAllAdminSupportMessages().listen((items) {
+        if (mounted) setState(() => _adminSupportMessages = items);
+      }, onError: (_) {});
+    } else {
+      _accountsSub?.cancel();
+      _accountsSub = null;
+      _adminSupportSub?.cancel();
+      _adminSupportSub = null;
+      if ((_managedAccounts.isNotEmpty || _adminSupportMessages.isNotEmpty) &&
+          mounted) {
+        setState(() {
+          _managedAccounts = const [];
+          _adminSupportMessages = const [];
+        });
+      }
+    }
+  }
+
+  void _subscribeStreams() {
+    _syncAccountsSubscription(_isAdmin);
+    _subs.add(
+      _repo.watchUserRole(widget.user.email).listen((role) {
+        if (!mounted) return;
+        setState(() {
+          _userRole = role;
+          final maxIndex = _visibleModules.length - 1;
+          if (_tabIndex > maxIndex) _tabIndex = maxIndex;
+        });
+        _syncAccountsSubscription(role.isAdmin);
+      }),
+    );
+    _subs.add(
+      _repo.watchUsername().listen((val) {
+        if (mounted) setState(() => _username = val);
+      }),
+    );
+    _subs.add(
+      _repo.watchAvatarBytes().listen((bytes) {
+        if (mounted) setState(() => _avatarBytes = bytes);
+      }),
+    );
+    _subs.add(
+      _repo.watchSystemHolidayOverrides().listen((items) {
+        if (mounted) setState(() => _systemHolidayOverrides = items);
+      }),
+    );
+    _subs.add(
+      _quotesBroadcast.listen((items) {
+        if (mounted) setState(() => _quotes = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllTodos().listen((items) {
+        if (mounted) setState(() => _todos = items);
+      }),
+    );
+    _subs.add(
+      _activitiesBroadcast.listen((items) {
+        if (mounted) setState(() => _activities = items);
+      }),
+    );
+    _subs.add(
+      _activityLogsBroadcast.listen((items) {
+        if (mounted) setState(() => _activityLogs = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllGoals().listen((items) {
+        if (mounted) setState(() => _goals = items);
+      }),
+    );
+    _subs.add(
+      _countersBroadcast.listen((items) {
+        if (mounted) setState(() => _counters = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllMetrics().listen((items) {
+        if (mounted) setState(() => _metrics = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllMetricLogs().listen((items) {
+        if (mounted) setState(() => _metricLogs = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllCalendarEvents().listen((items) {
+        if (mounted) setState(() => _calendarEvents = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllStarredDays().listen((items) {
+        if (mounted) setState(() => _starredDays = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllJournalEntries().listen((items) {
+        if (mounted) setState(() => _journalEntries = items);
+      }),
+    );
+    _subs.add(
+      _futureLettersBroadcast.listen((items) {
+        if (mounted) setState(() => _futureLetters = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllLifeGoalSections().listen((items) {
+        if (mounted) setState(() => _lifeGoalSections = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllLifeGoals().listen((items) {
+        if (mounted) setState(() => _lifeGoals = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllPermanentNoteSections().listen((items) {
+        if (mounted) setState(() => _permanentNoteSections = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllPermanentNotes().listen((items) {
+        if (mounted) setState(() => _permanentNotes = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchAllMoments().listen((items) {
+        if (mounted) setState(() => _moments = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchFriendships().listen((items) {
+        if (mounted) setState(() => _friendships = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchFriendMessages().listen((items) {
+        if (mounted) setState(() => _friendMessages = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchDisciplineGroups().listen((items) {
+        if (mounted) setState(() => _disciplineGroups = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchInvitedDisciplineGroups().listen((items) {
+        if (mounted) setState(() => _invitedDisciplineGroups = items);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchSystemAnnouncements().listen((items) {
+        if (mounted) setState(() => _systemAnnouncements = items);
+      }),
+    );
+    _subs.add(
+      _repo.watchReadAnnouncementIds().listen((ids) {
+        if (mounted) setState(() => _readAnnouncementIds = ids);
+      }),
+    );
+    _subs.add(
+      _repo.watchDismissedAnnouncementIds().listen((ids) {
+        if (mounted) setState(() => _dismissedAnnouncementIds = ids);
+      }),
+    );
+    _subs.add(
+      _repo.watchMyAdminSupportMessages().listen((items) {
+        if (mounted) setState(() => _mySentAdminMessages = items);
+      }, onError: (_) {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tabAnimCtrl.dispose();
+    _accountsSub?.cancel();
+    _adminSupportSub?.cancel();
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> _bootstrapUser() async {
+    try {
+      await _repo.ensureUserInitialized(widget.user);
+      await AuthService.instance.reloadAndSyncVerification(widget.user);
+    } catch (_) {
+      if (mounted) setState(() => _initFailed = true);
+    }
+  }
+
+  void _switchTab(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_tabIndex == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _tabIndex = index);
+    _tabAnimCtrl.forward(from: 0.0);
+  }
+
+  void _showNotice(String text, {Color color = AppTheme.primaryDeep}) {
+    if (!mounted) return;
+    XpCelebrationOverlay.show(
+      context,
+      message: text,
+      accent: color,
+    );
+  }
+
+  Future<void> _pickDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    final current =
+        DateTime.tryParse('${_selectedDate}T00:00:00') ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      setState(() => _selectedDate = AppDateUtils.toIsoDate(picked));
+    }
+  }
+
+  void _syncPublicProfileIfNeeded(GamificationSummary gamification) {
+    final displayName = (AuthService.instance.currentUser?.displayName ??
+            widget.user.displayName ??
+            widget.user.email?.split('@').first ??
+            'LifeLog User')
+        .trim();
+    final sig =
+        '$displayName|${_username ?? ''}|${gamification.level}|${gamification.currentStreak}|${_avatarBytes?.length ?? 0}';
+    if (sig == _lastPublicProfileSig) return;
+    _lastPublicProfileSig = sig;
+    _repo.syncPublicProfile(
+      displayName: displayName,
+      username: _username,
+      avatarBytes: _avatarBytes,
+      photoUrl: widget.user.photoURL,
+      level: gamification.level,
+      rankTitle: gamification.rankTitle,
+      currentStreak: gamification.currentStreak,
+    );
+    _repo.syncOwnRoleRecord(
+      email: widget.user.email,
+      displayName: displayName,
+      username: _username,
+    );
+  }
+
+  String _normalizeActivityTitle(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  Future<void> _adoptSuggestedActivity({
+    required String name,
+    required String colorHex,
+    String? iconKey,
+  }) async {
+    final normalized = _normalizeActivityTitle(name);
+    final alreadyExists = _activities.any(
+      (a) => !a.isArchived && _normalizeActivityTitle(a.name) == normalized,
+    );
+    if (alreadyExists) {
+      _showNotice(
+        'Bạn đã có hoạt động này rồi',
+        color: AppTheme.accentWarm,
+      );
+      return;
+    }
+    await _repo.createActivity(
+      name: name,
+      colorHex: colorHex,
+      iconKey: iconKey,
+      showWeek: false,
+      showMonth: true,
+      showYear: true,
+      showTotal: true,
+    );
+    _showNotice(
+      'Đã thêm "$name" vào danh sách Hoạt động của bạn!',
+      color: AppTheme.accentEmerald,
+    );
+  }
+
+  Future<void> _sendMessageToAdmins({
+    required String title,
+    required String content,
+    List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
+    Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
+  }) async {
+    final senderName = (AuthService.instance.currentUser?.displayName ??
+            widget.user.displayName ??
+            widget.user.email?.split('@').first ??
+            'LifeLog User')
+        .trim();
+    await _repo.sendMessageToAdmins(
+      senderName: senderName,
+      senderUsername: _username,
+      senderEmail: widget.user.email,
+      title: title,
+      content: content,
+      mediaItems: mediaItems,
+      mediaBytesToSave: mediaBytesToSave,
+    );
+    _showNotice(
+      'Đã gửi thư tới toàn bộ đội ngũ Admin!',
+      color: kAdminRed,
+    );
+  }
+
+  void _openMailboxSheet() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    final pendingReqCount = _friendships
+        .where((f) => f.isIncomingFor(widget.user.uid))
+        .length;
+    showFutureMailboxSheet(
+      context,
+      lettersStream: _futureLettersBroadcast,
+      initialLetters: _futureLetters,
+      loadFutureLetterMediaBytes: _repo.loadFutureLetterMediaBytes,
+      loadSharedMediaBytes: _repo.loadSharedMediaBytes,
+      systemAnnouncements: _systemAnnouncements,
+      readAnnouncementIds: _readAnnouncementIds,
+      dismissedAnnouncementIds: _dismissedAnnouncementIds,
+      onMarkSystemAnnouncementRead: _repo.markSystemAnnouncementRead,
+      onDismissSystemAnnouncement: (id) async {
+        await _repo.dismissSystemAnnouncementForMe(id);
+        _showNotice('Đã xóa thông báo khỏi hộp thư của bạn');
+      },
+      friendMessages: _friendMessages,
+      currentUid: widget.user.uid,
+      onMarkFriendMessageRead: _repo.markFriendMessageRead,
+      onArchiveFriendMessage: (msgId, archived) async {
+        await _repo.setFriendMessageArchived(msgId, archived);
+        _showNotice(
+          archived ? 'Đã lưu trữ tin nhắn bạn bè' : 'Đã khôi phục tin nhắn bạn bè',
+          color: AppTheme.accentWarm,
+        );
+      },
+      onDeleteFriendMessage: _repo.deleteFriendMessage,
+      onAdoptSuggestedActivity: _adoptSuggestedActivity,
+      onSendMessageToAdmins: _sendMessageToAdmins,
+      mySentAdminMessages: _mySentAdminMessages,
+      onMarkAllRead: () async {
+        final deliveredFuture = _futureLetters
+            .where((l) => l.isDelivered() && !l.isArchived && !l.isRead)
+            .toList();
+        final deliveredMsgs = _friendMessages
+            .where(
+              (m) =>
+                  m.isIncomingFor(widget.user.uid) &&
+                  m.isDelivered() &&
+                  !m.isArchivedFor(widget.user.uid) &&
+                  !m.isRead,
+            )
+            .toList();
+        final visibleAnns = _systemAnnouncements
+            .where((a) => !_dismissedAnnouncementIds.contains(a.id))
+            .toList();
+        await _repo.markAllMailboxRead(
+          deliveredFutureLetters: deliveredFuture,
+          deliveredIncomingMessages: deliveredMsgs,
+          visibleAnnouncements: visibleAnns,
+          alreadyReadAnnouncementIds: _readAnnouncementIds,
+        );
+        _showNotice(
+          'Đã đánh dấu đã xem toàn bộ hộp thư',
+          color: AppTheme.accentEmerald,
+        );
+      },
+      pendingFriendRequestCount: pendingReqCount,
+      pendingGroupInviteCount: _invitedDisciplineGroups.length,
+      onOpenFriendsTab: () => _switchTab(6),
+      onCreateLetter: ({
+        required title,
+        required content,
+        required deliverDate,
+        mediaItems = const <NoteMediaAttachment>[],
+        mediaBytesToSave = const <String, Uint8List>{},
+      }) async {
+        await _repo.createFutureLetter(
+          title: title,
+          content: content,
+          deliverDate: deliverDate,
+          mediaItems: mediaItems,
+          mediaBytesToSave: mediaBytesToSave,
+        );
+        _showNotice(
+          'Đã niêm phong & gửi thư tới ngày ${AppDateUtils.formatVn(deliverDate)}',
+          color: AppTheme.primaryDeep,
+        );
+      },
+      onUpdateLetter: ({
+        required existing,
+        required title,
+        required content,
+        required deliverDate,
+        mediaItems,
+        mediaBytesToSave = const <String, Uint8List>{},
+        removedMediaIds = const <String>[],
+      }) async {
+        await _repo.updateFutureLetter(
+          existing: existing,
+          title: title,
+          content: content,
+          deliverDate: deliverDate,
+          mediaItems: mediaItems,
+          mediaBytesToSave: mediaBytesToSave,
+          removedMediaIds: removedMediaIds,
+        );
+        _showNotice(
+          'Đã cập nhật nội dung thư tương lai',
+          color: AppTheme.primaryDeep,
+        );
+      },
+      onMarkRead: _repo.markFutureLetterRead,
+      onArchiveLetter: (letter, archived) async {
+        await _repo.setFutureLetterArchived(letter, archived);
+        _showNotice(
+          archived ? 'Đã lưu trữ bức thư' : 'Đã khôi phục bức thư',
+          color: AppTheme.accentWarm,
+        );
+      },
+      onDeleteLetter: (letter) async {
+        await _repo.deleteFutureLetter(letter);
+        _showNotice('Đã xóa bức thư', color: AppTheme.accentWarm);
+      },
+    );
+  }
+
+  void _openModuleHubSheet() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+
+    final todayTodoCount = _todos
+        .where((t) => t.targetDate == _selectedDate && !t.isCompleted)
+        .length;
+    final pendingGoals = _goals.where((g) => !g.isCompleted).length;
+    final todayJournalCount = _journalEntries
+        .where((j) => j.entryDate == AppDateUtils.todayIso())
+        .length;
+    final activeMetricCount = _metrics.where((m) => !m.isArchived).length;
+    final activeActCount = _activities.where((a) => !a.isArchived).length;
+    final acceptedFriendCount = _friendships.where((f) => f.isAccepted).length;
+    final modules = _visibleModules;
+
+    // Khớp đúng thứ tự: Tổng quan, Ma trận, Nhật ký, Chỉ số, Khoảnh khắc, Lịch, Bạn bè, [Admin nếu là Admin], Thống kê (cuối cùng)
+    final liveBadges = <String>[
+      '$todayTodoCount việc chờ',
+      '$pendingGoals mục tiêu',
+      '$todayJournalCount dòng nay',
+      '$activeMetricCount chỉ số',
+      '${_moments.length} kỷ niệm',
+      '${_starredDays.length} ngày sao',
+      '$acceptedFriendCount bạn bè',
+      if (_isAdmin) '${_managedAccounts.length} tài khoản',
+      '$activeActCount hoạt động',
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  const LifeLogBrandLogo(size: 36, showShadow: false),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Trung tâm tính năng LifeLog',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Chạm để mở nhanh bất kỳ phân khu nào',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: modules.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 1.55,
+                  ),
+                  itemBuilder: (ctx, i) {
+                    final mod = modules[i];
+                    final selected = i == _tabIndex;
+                    return BouncyTap(
+                      scaleDown: 0.96,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _switchTab(i);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(13),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          color: selected
+                              ? mod.accent
+                                  .withValues(alpha: isDark ? 0.22 : 0.12)
+                              : (isDark
+                                  ? AppTheme.darkSubtleSurface
+                                  : AppTheme.lightSubtleSurface),
+                          border: Border.all(
+                            color: selected
+                                ? mod.accent
+                                : (isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder),
+                            width: selected ? 1.6 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? mod.accent
+                                        : mod.accent.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: Icon(
+                                    selected ? mod.activeIcon : mod.icon,
+                                    size: 18,
+                                    color: selected ? Colors.white : mod.accent,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.06)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    liveBadges[i],
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: selected
+                                          ? mod.accent
+                                          : Colors.grey.shade500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  mod.fullTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  mod.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _openAccountSheet(GamificationSummary gamification) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          user: AuthService.instance.currentUser ?? widget.user,
+          repo: _repo,
+          gamification: gamification,
+          isAdmin: _isAdmin,
+          themeController: widget.themeController,
+          wallpaperController: widget.wallpaperController,
+          initialUsername: _username,
+          initialAvatarBytes: _avatarBytes,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final todosForSelectedDay =
+        _todos.where((t) => t.targetDate == _selectedDate).toList();
+
+    final gamification = _repo.computeGamification(
+      allTodos: _todos,
+      personalQuotes: _quotes,
+      allActivityLogs: _activityLogs,
+      allGoals: _goals,
+      allMetricLogs: _metricLogs,
+      allJournalEntries: _journalEntries,
+      allMoments: _moments,
+      allLifeGoals: _lifeGoals,
+    );
+    _syncPublicProfileIfNeeded(gamification);
+
+    final unreadFutureLetters = _futureLetters
+        .where((l) => l.isDelivered() && !l.isArchived && !l.isRead)
+        .length;
+    final visibleAnnouncements = _systemAnnouncements
+        .where((a) => !_dismissedAnnouncementIds.contains(a.id))
+        .toList();
+    final unreadSystemCount = visibleAnnouncements
+        .where((a) => !_readAnnouncementIds.contains(a.id))
+        .length;
+    final unreadFriendMsgs = _friendMessages
+        .where(
+          (m) =>
+              m.isIncomingFor(widget.user.uid) &&
+              m.isDelivered() &&
+              !m.isArchivedFor(widget.user.uid) &&
+              !m.isRead,
+        )
+        .length;
+    final incomingFriendReqs = _friendships
+        .where((f) => f.isIncomingFor(widget.user.uid))
+        .length;
+    final unreadDeliveredLetters = unreadFutureLetters +
+        unreadSystemCount +
+        unreadFriendMsgs +
+        incomingFriendReqs +
+        _invitedDisciplineGroups.length;
+    final deliveredActiveLetters = _futureLetters
+            .where((l) => l.isDelivered() && !l.isArchived)
+            .length +
+        visibleAnnouncements.length +
+        _friendMessages
+            .where((m) => m.isIncomingFor(widget.user.uid) && m.isDelivered())
+            .length;
+    final currentDisplayName =
+        (AuthService.instance.currentUser?.displayName ??
+                widget.user.displayName ??
+                widget.user.email?.split('@').first ??
+                'LifeLog User')
+            .trim();
+    final modules = _visibleModules;
+    final safeTabIndex = _tabIndex.clamp(0, modules.length - 1);
+
+    // Thứ tự chuẩn theo yêu cầu:
+    // 0: Tổng quan, 1: Ma trận, 2: Nhật ký, 3: Chỉ số, 4: Khoảnh khắc, 5: Lịch, 6: Bạn bè, [7: Admin (chỉ Admin)], Cuối: Thống kê
+    final screens = <Widget>[
+      DashboardTab(
+        selectedDate: _selectedDate,
+        gamification: gamification,
+        personalQuotes: _quotes,
+        todosForDay: todosForSelectedDay,
+        activities: _activities,
+        allActivityLogs: _activityLogs,
+        counters: _counters,
+        activitiesStream: _activitiesBroadcast,
+        activityLogsStream: _activityLogsBroadcast,
+        countersStream: _countersBroadcast,
+        quotesStream: _quotesBroadcast,
+        onAddQuote: (content, author) async {
+          await _repo.addQuote(content: content, author: author);
+          _showNotice('Đã thêm câu truyền cảm hứng');
+        },
+        onDeleteQuote: _repo.deleteQuote,
+        onAddTodo: (title) =>
+            _repo.addTodo(title: title, targetDate: _selectedDate),
+        onToggleTodo: (todo) async {
+          final becomingDone = !todo.isCompleted;
+          await _repo.toggleTodo(todo);
+          if (becomingDone) {
+            _showNotice(
+              'Đã hoàn thành việc hôm nay!',
+              color: AppTheme.accentEmerald,
+            );
+          }
+        },
+        onDeleteTodo: _repo.deleteTodo,
+        onCreateActivity: ({
+          required name,
+          required colorHex,
+          iconKey,
+          required showWeek,
+          required showMonth,
+          required showYear,
+          required showTotal,
+        }) =>
+            _repo.createActivity(
+              name: name,
+              colorHex: colorHex,
+              iconKey: iconKey,
+              showWeek: showWeek,
+              showMonth: showMonth,
+              showYear: showYear,
+              showTotal: showTotal,
+            ),
+        onUpdateActivity: ({
+          required activityId,
+          required name,
+          required colorHex,
+          iconKey,
+          required showWeek,
+          required showMonth,
+          required showYear,
+          required showTotal,
+        }) =>
+            _repo.updateActivity(
+              activityId: activityId,
+              name: name,
+              colorHex: colorHex,
+              iconKey: iconKey,
+              showWeek: showWeek,
+              showMonth: showMonth,
+              showYear: showYear,
+              showTotal: showTotal,
+            ),
+        onArchiveActivity: (activityId, archived) async {
+          await _repo.setActivityArchived(activityId, archived);
+          _showNotice(
+            archived
+                ? 'Đã chuyển hoạt động vào Kho lưu trữ'
+                : 'Đã khôi phục hoạt động lên Tổng quan',
+            color: archived ? AppTheme.accentWarm : AppTheme.accentEmerald,
+          );
+        },
+        onDeleteActivity: _repo.deleteActivityPermanent,
+        onLogActivity: ({
+          required activityId,
+          required activityName,
+          required loggedDate,
+          loggedTime,
+          note,
+        }) async {
+          await _repo.logActivity(
+            activityId: activityId,
+            loggedDate: loggedDate,
+            loggedTime: loggedTime,
+            note: note,
+          );
+          _showNotice(
+            'Đã ghi nhận $activityName (+1)',
+            color: AppTheme.accentEmerald,
+          );
+        },
+        onDeleteActivityLog: _repo.deleteActivityLog,
+        onCreateCounter: ({
+          required title,
+          required referenceDate,
+          required mode,
+          required colorHex,
+          iconKey,
+        }) =>
+            _repo.createCounter(
+              title: title,
+              referenceDate: referenceDate,
+              mode: mode,
+              colorHex: colorHex,
+              iconKey: iconKey,
+            ),
+        onArchiveCounter: (counterId, archived) async {
+          await _repo.setCounterArchived(counterId, archived);
+          _showNotice(
+            archived ? 'Đã lưu trữ mốc đếm ngày' : 'Đã khôi phục mốc đếm ngày',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onDeleteCounter: _repo.deleteCounterPermanent,
+      ),
+      EisenhowerTab(
+        goals: _goals,
+        onCreateGoal: ({
+          required title,
+          note,
+          required quadrant,
+          dueDate,
+        }) =>
+            _repo.createGoal(
+              title: title,
+              note: note,
+              quadrant: quadrant,
+              dueDate: dueDate,
+            ),
+        onUpdateGoal: ({
+          required goalId,
+          required title,
+          note,
+          required quadrant,
+          dueDate,
+        }) =>
+            _repo.updateGoal(
+              goalId: goalId,
+              title: title,
+              note: note,
+              quadrant: quadrant,
+              dueDate: dueDate,
+            ),
+        onToggleComplete: (goal) async {
+          final becomingDone = !goal.isCompleted;
+          await _repo.toggleGoalCompleted(goal);
+          if (becomingDone) {
+            _showNotice(
+              'Đã hoàn thành mục tiêu Ma Trận!',
+              color: AppTheme.primaryDeep,
+            );
+          }
+        },
+        onDeleteGoal: _repo.deleteGoal,
+      ),
+      JournalTab(
+        selectedDate: _selectedDate,
+        journalEntries: _journalEntries,
+        futureLetters: _futureLetters,
+        permanentNoteSections: _permanentNoteSections,
+        permanentNotes: _permanentNotes,
+        lifeGoalSections: _lifeGoalSections,
+        lifeGoals: _lifeGoals,
+        onAddJournalEntry: ({
+          required content,
+          required entryDate,
+        }) async {
+          await _repo.addJournalEntry(
+            content: content,
+            entryDate: entryDate,
+          );
+          _showNotice(
+            'Đã lưu dòng nhật ký mới!',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onDeleteJournalEntry: _repo.deleteJournalEntry,
+        onCreatePermanentNoteSection: ({
+          required title,
+          required colorHex,
+          iconKey,
+        }) async {
+          final id = await _repo.createPermanentNoteSection(
+            title: title,
+            colorHex: colorHex,
+            iconKey: iconKey,
+          );
+          _showNotice(
+            'Đã tạo phần ghi chú "$title"!',
+            color: AppTheme.accentTeal,
+          );
+          return id;
+        },
+        onUpdatePermanentNoteSection: ({
+          required sectionId,
+          required title,
+          required colorHex,
+          iconKey,
+        }) async {
+          await _repo.updatePermanentNoteSection(
+            sectionId: sectionId,
+            title: title,
+            colorHex: colorHex,
+            iconKey: iconKey,
+          );
+          _showNotice(
+            'Đã cập nhật phần "$title"',
+            color: AppTheme.accentTeal,
+          );
+        },
+        onDeletePermanentNoteSection: (sectionId) async {
+          await _repo.deletePermanentNoteSection(sectionId);
+          _showNotice(
+            'Đã xóa phần ghi chú (ghi chú bên trong chuyển về Ghi chú chung)',
+            color: AppTheme.accentWarm,
+          );
+        },
+        loadNoteMediaBytes: _repo.loadNoteMediaBytes,
+        onCreatePermanentNote: ({
+          title,
+          required content,
+          required colorHex,
+          iconKey,
+          sectionId,
+          mediaItems = const <NoteMediaAttachment>[],
+          mediaBytesToSave = const <String, Uint8List>{},
+        }) async {
+          await _repo.createPermanentNote(
+            title: title,
+            content: content,
+            colorHex: colorHex,
+            iconKey: iconKey,
+            sectionId: sectionId,
+            mediaItems: mediaItems,
+            mediaBytesToSave: mediaBytesToSave,
+          );
+          _showNotice(
+            'Đã ghim ghi chú vĩnh viễn!',
+            color: AppTheme.accentTeal,
+          );
+        },
+        onUpdatePermanentNote: ({
+          required noteId,
+          title,
+          required content,
+          required colorHex,
+          iconKey,
+          sectionId,
+          mediaItems,
+          mediaBytesToSave = const <String, Uint8List>{},
+          removedMediaIds = const <String>[],
+        }) async {
+          await _repo.updatePermanentNote(
+            noteId: noteId,
+            title: title,
+            content: content,
+            colorHex: colorHex,
+            iconKey: iconKey,
+            sectionId: sectionId,
+            mediaItems: mediaItems,
+            mediaBytesToSave: mediaBytesToSave,
+            removedMediaIds: removedMediaIds,
+          );
+          _showNotice(
+            'Đã cập nhật ghi chú vĩnh viễn',
+            color: AppTheme.accentTeal,
+          );
+        },
+        onDeletePermanentNote: (note) async {
+          await _repo.deletePermanentNote(
+            note.id,
+            mediaIds: note.mediaItems.map((m) => m.id).toList(),
+          );
+          _showNotice('Đã xóa ghi chú vĩnh viễn', color: AppTheme.accentWarm);
+        },
+        loadFutureLetterMediaBytes: _repo.loadFutureLetterMediaBytes,
+        onCreateFutureLetter: ({
+          required title,
+          required content,
+          required deliverDate,
+          mediaItems = const <NoteMediaAttachment>[],
+          mediaBytesToSave = const <String, Uint8List>{},
+        }) async {
+          await _repo.createFutureLetter(
+            title: title,
+            content: content,
+            deliverDate: deliverDate,
+            mediaItems: mediaItems,
+            mediaBytesToSave: mediaBytesToSave,
+          );
+          _showNotice(
+            'Đã niêm phong & gửi thư tới ngày ${AppDateUtils.formatVn(deliverDate)}',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onUpdateFutureLetter: ({
+          required existing,
+          required title,
+          required content,
+          required deliverDate,
+          mediaItems,
+          mediaBytesToSave = const <String, Uint8List>{},
+          removedMediaIds = const <String>[],
+        }) async {
+          await _repo.updateFutureLetter(
+            existing: existing,
+            title: title,
+            content: content,
+            deliverDate: deliverDate,
+            mediaItems: mediaItems,
+            mediaBytesToSave: mediaBytesToSave,
+            removedMediaIds: removedMediaIds,
+          );
+          _showNotice(
+            'Đã cập nhật nội dung thư tương lai',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onMarkFutureLetterRead: _repo.markFutureLetterRead,
+        onArchiveFutureLetter: (letter, archived) async {
+          await _repo.setFutureLetterArchived(letter, archived);
+          _showNotice(
+            archived ? 'Đã lưu trữ bức thư' : 'Đã khôi phục bức thư',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onDeleteFutureLetter: (letter) async {
+          await _repo.deleteFutureLetter(letter);
+          _showNotice('Đã xóa bức thư', color: AppTheme.accentWarm);
+        },
+        onOpenMailbox: _openMailboxSheet,
+        onCreateLifeGoalSection: ({
+          required title,
+          required colorHex,
+          iconKey,
+        }) async {
+          final id = await _repo.createLifeGoalSection(
+            title: title,
+            colorHex: colorHex,
+            iconKey: iconKey,
+          );
+          _showNotice(
+            'Đã tạo phần mục tiêu "$title"!',
+            color: AppTheme.primaryDeep,
+          );
+          return id;
+        },
+        onUpdateLifeGoalSection: ({
+          required sectionId,
+          required title,
+          required colorHex,
+          iconKey,
+        }) async {
+          await _repo.updateLifeGoalSection(
+            sectionId: sectionId,
+            title: title,
+            colorHex: colorHex,
+            iconKey: iconKey,
+          );
+          _showNotice(
+            'Đã cập nhật phần mục tiêu "$title"',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onDeleteLifeGoalSection: (sectionId) async {
+          await _repo.deleteLifeGoalSection(sectionId);
+          _showNotice(
+            'Đã xóa phần mục tiêu (các mục tiêu bên trong vẫn được giữ nguyên)',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onCreateLifeGoal: ({
+          required title,
+          note,
+          targetMilestone,
+          category = LifeGoalCategory.lifetime,
+          sectionId,
+          steps = const <LifeGoalStep>[],
+        }) async {
+          await _repo.createLifeGoal(
+            title: title,
+            note: note,
+            targetMilestone: targetMilestone,
+            category: category,
+            sectionId: sectionId,
+            steps: steps,
+          );
+          _showNotice(
+            'Đã thêm Mục tiêu Cuộc đời mới!',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onUpdateLifeGoal: ({
+          required goalId,
+          required title,
+          note,
+          targetMilestone,
+          category = LifeGoalCategory.lifetime,
+          sectionId,
+          steps,
+        }) =>
+            _repo.updateLifeGoal(
+          goalId: goalId,
+          title: title,
+          note: note,
+          targetMilestone: targetMilestone,
+          category: category,
+          sectionId: sectionId,
+          steps: steps,
+        ),
+        onUpdateLifeGoalSteps: (goalId, steps) async {
+          await _repo.updateLifeGoalSteps(goalId, steps);
+          if (steps.isNotEmpty && steps.every((s) => s.isDone)) {
+            _showNotice(
+              '🏆 Đã hoàn thành toàn bộ lộ trình Mục tiêu Cuộc đời!',
+              color: AppTheme.accentEmerald,
+            );
+          }
+        },
+        onArchiveLifeGoal: (goalId, archived) async {
+          await _repo.setLifeGoalArchived(goalId, archived);
+          _showNotice(
+            archived
+                ? 'Đã lưu trữ Mục tiêu Cuộc đời hoàn thành'
+                : 'Đã khôi phục Mục tiêu Cuộc đời',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onToggleLifeGoal: (goal) async {
+          final becomingDone = !goal.isCompleted;
+          await _repo.toggleLifeGoalCompleted(goal);
+          if (becomingDone) {
+            _showNotice(
+              '🏆 Chúc mừng chinh phục Mục tiêu Cuộc đời!',
+              color: AppTheme.accentEmerald,
+            );
+          }
+        },
+        onDeleteLifeGoal: _repo.deleteLifeGoal,
+      ),
+      MetricsTab(
+        selectedDate: _selectedDate,
+        metrics: _metrics,
+        allMetricLogs: _metricLogs,
+        onCreateMetric: ({
+          required name,
+          required unit,
+          required colorHex,
+          initialValue,
+          required recordedDate,
+          initialNote,
+        }) async {
+          await _repo.createMetric(
+            name: name,
+            unit: unit,
+            colorHex: colorHex,
+            initialValue: initialValue,
+            recordedDate: recordedDate,
+            initialNote: initialNote,
+          );
+          _showNotice('Đã tạo chỉ số $name', color: AppTheme.primaryDeep);
+        },
+        onAddMetricLog: ({
+          required metricId,
+          required metricName,
+          required value,
+          required recordedDate,
+          note,
+        }) async {
+          await _repo.addMetricLog(
+            metricId: metricId,
+            value: value,
+            recordedDate: recordedDate,
+            note: note,
+          );
+          _showNotice(
+            'Đã cập nhật $metricName',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onDeleteMetricLog: _repo.deleteMetricLog,
+        onArchiveMetric: (metricId, archived) async {
+          await _repo.setMetricArchived(metricId, archived);
+          _showNotice(
+            archived ? 'Đã lưu trữ chỉ số' : 'Đã khôi phục chỉ số',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onDeleteMetric: _repo.deleteMetricPermanent,
+      ),
+      MomentsTab(
+        moments: _moments,
+        loadPhotoBytes: _repo.loadMomentPhotoBytes,
+        onCreateMoment: ({
+          required photoBytesList,
+          required caption,
+          required momentDate,
+          required momentTime,
+        }) async {
+          await _repo.createMoment(
+            photoBytesList: photoBytesList,
+            caption: caption,
+            momentDate: momentDate,
+            momentTime: momentTime,
+          );
+          _showNotice(
+            'Đã lưu khoảnh khắc (${photoBytesList.length} ảnh)!',
+            color: AppTheme.accentPink,
+          );
+        },
+        onUpdateMoment: ({
+          required momentId,
+          required caption,
+          required momentDate,
+          required momentTime,
+        }) async {
+          await _repo.updateMoment(
+            momentId: momentId,
+            caption: caption,
+            momentDate: momentDate,
+            momentTime: momentTime,
+          );
+          _showNotice(
+            'Đã cập nhật khoảnh khắc',
+            color: AppTheme.accentPink,
+          );
+        },
+        onDeleteMoment: (moment) async {
+          await _repo.deleteMoment(moment);
+          _showNotice('Đã xóa khoảnh khắc', color: AppTheme.accentWarm);
+        },
+      ),
+      CalendarTab(
+        initialDate: _selectedDate,
+        isAdmin: _isAdmin,
+        systemHolidayOverrides: _systemHolidayOverrides,
+        customEvents: _calendarEvents,
+        starredDays: _starredDays,
+        allTodos: _todos,
+        activities: _activities,
+        allActivityLogs: _activityLogs,
+        allGoals: _goals,
+        onCreateEvent: _repo.createCalendarEvent,
+        onUpdateEvent: _repo.updateCalendarEvent,
+        onDeleteEvent: _repo.deleteCalendarEvent,
+        onUpsertSystemHolidayOverride: ({
+          required holidayKey,
+          required title,
+          required note,
+          required month,
+          required day,
+          required isLunar,
+          isDeleted = false,
+          isCustomSystem = false,
+        }) async {
+          await _repo.upsertSystemHolidayOverride(
+            holidayKey: holidayKey,
+            title: title,
+            note: note,
+            month: month,
+            day: day,
+            isLunar: isLunar,
+            isDeleted: isDeleted,
+            isCustomSystem: isCustomSystem,
+          );
+          _showNotice(
+            isDeleted ? 'Đã ẩn ngày lễ hệ thống' : 'Đã cập nhật ngày lễ hệ thống',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onCreateAdminSystemHoliday: ({
+          required title,
+          required note,
+          required month,
+          required day,
+          required isLunar,
+        }) async {
+          await _repo.createAdminSystemHoliday(
+            title: title,
+            note: note,
+            month: month,
+            day: day,
+            isLunar: isLunar,
+          );
+          _showNotice(
+            'Đã thêm ngày lễ hệ thống mới',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onDeleteCustomAdminSystemHoliday: (holidayKey) async {
+          await _repo.deleteCustomAdminSystemHoliday(holidayKey);
+          _showNotice('Đã xóa ngày lễ hệ thống', color: AppTheme.accentWarm);
+        },
+        onResetSystemHolidayOverrides: () async {
+          await _repo.resetAllSystemHolidayOverrides();
+          _showNotice(
+            'Đã khôi phục toàn bộ ngày lễ gốc',
+            color: AppTheme.accentEmerald,
+          );
+        },
+        onToggleStar: (dateIso) async {
+          final starred = await _repo.toggleStarredDay(dateIso);
+          _showNotice(
+            starred
+                ? '⭐ Đã đánh dấu sao ngày ${AppDateUtils.formatVn(dateIso)}'
+                : 'Đã bỏ sao ngày ${AppDateUtils.formatVn(dateIso)}',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onAddTodo: _repo.addTodo,
+        onToggleTodo: (todo) async {
+          final becomingDone = !todo.isCompleted;
+          await _repo.toggleTodo(todo);
+          if (becomingDone) {
+            _showNotice(
+              'Đã hoàn thành việc trong Lịch!',
+              color: AppTheme.accentEmerald,
+            );
+          }
+        },
+        onDeleteTodo: _repo.deleteTodo,
+        onToggleGoal: (goal) async {
+          final becomingDone = !goal.isCompleted;
+          await _repo.toggleGoalCompleted(goal);
+          if (becomingDone) {
+            _showNotice(
+              'Đã hoàn thành mục tiêu Ma Trận!',
+              color: AppTheme.primaryDeep,
+            );
+          }
+        },
+      ),
+      FriendsTab(
+        currentUid: widget.user.uid,
+        currentDisplayName: currentDisplayName,
+        currentUsername: _username,
+        friendships: _friendships,
+        friendMessages: _friendMessages,
+        disciplineGroups: _disciplineGroups,
+        invitedDisciplineGroups: _invitedDisciplineGroups,
+        myActivities: _activities,
+        onFindUserByUsername: _repo.findUserByUsername,
+        onSendFriendRequest: (target) async {
+          await _repo.sendFriendRequest(
+            target: target,
+            myDisplayName: currentDisplayName,
+            myUsername: _username,
+          );
+          _showNotice(
+            'Đã gửi lời mời kết bạn tới ${target.displayName}!',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onAcceptFriendRequest: (friendshipId) async {
+          await _repo.acceptFriendRequest(friendshipId);
+          _showNotice(
+            'Hai bạn đã trở thành bạn bè trên LifeLog!',
+            color: AppTheme.accentEmerald,
+          );
+        },
+        onRemoveFriendship: (friendshipId) async {
+          await _repo.removeFriendship(friendshipId);
+          _showNotice('Đã cập nhật danh sách bạn bè', color: AppTheme.accentWarm);
+        },
+        onSendFriendMessage: ({
+          required toUid,
+          required toName,
+          toUsername,
+          required type,
+          required title,
+          required content,
+          deliverDate,
+          suggestedActivityName,
+          suggestedActivityColor,
+          suggestedActivityIcon,
+          mediaItems = const <NoteMediaAttachment>[],
+          mediaBytesToSave = const <String, Uint8List>{},
+        }) async {
+          await _repo.sendFriendMessage(
+            toUid: toUid,
+            toName: toName,
+            toUsername: toUsername,
+            myDisplayName: currentDisplayName,
+            myUsername: _username,
+            type: type,
+            title: title,
+            content: content,
+            deliverDate: deliverDate,
+            suggestedActivityName: suggestedActivityName,
+            suggestedActivityColor: suggestedActivityColor,
+            suggestedActivityIcon: suggestedActivityIcon,
+            mediaItems: mediaItems,
+            mediaBytesToSave: mediaBytesToSave,
+          );
+          _showNotice(
+            type == FriendMessageType.activityNudge
+                ? 'Đã gửi gợi ý hoạt động tới $toName!'
+                : (deliverDate != null
+                    ? 'Đã niêm phong Thư Hẹn Ngày mở ${AppDateUtils.formatVn(deliverDate)} tới $toName!'
+                    : 'Đã gửi thư tới $toName!'),
+            color: deliverDate != null
+                ? AppTheme.accentLavender
+                : AppTheme.accentPink,
+          );
+        },
+        onMarkFriendMessageRead: _repo.markFriendMessageRead,
+        onArchiveFriendMessage: (msgId, archived) async {
+          await _repo.setFriendMessageArchived(msgId, archived);
+          _showNotice(
+            archived
+                ? 'Đã lưu trữ thư & gợi ý bạn bè'
+                : 'Đã khôi phục thư & gợi ý bạn bè',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onDeleteFriendMessage: (msgId) async {
+          await _repo.deleteFriendMessage(msgId);
+          _showNotice('Đã xóa tin nhắn', color: AppTheme.accentWarm);
+        },
+        onAdoptSuggestedActivity: _adoptSuggestedActivity,
+        loadSharedMediaBytes: _repo.loadSharedMediaBytes,
+        onCreateDisciplineGroup: ({
+          required title,
+          required activityName,
+          description,
+          required colorHex,
+          iconKey,
+          required targetDays,
+          required invitedMembers,
+        }) async {
+          await _repo.createDisciplineGroup(
+            title: title,
+            activityName: activityName,
+            description: description,
+            colorHex: colorHex,
+            iconKey: iconKey,
+            targetDays: targetDays,
+            creatorName: currentDisplayName,
+            invitedMembers: invitedMembers,
+          );
+          _showNotice(
+            invitedMembers.isNotEmpty
+                ? 'Đã tạo Nhóm "$title" & gửi lời mời tới ${invitedMembers.length} bạn!'
+                : 'Đã tạo Nhóm Thử thách "$title"!',
+            color: AppTheme.accentLavender,
+          );
+        },
+        onToggleDisciplineGroupCheckIn: (group) async {
+          final checked = await _repo.toggleDisciplineGroupCheckIn(group: group);
+          _showNotice(
+            checked
+                ? 'Đã Check-in "${group.title}" hôm nay! 🔥'
+                : 'Đã bỏ Check-in hôm nay',
+            color: checked ? AppTheme.accentEmerald : AppTheme.accentWarm,
+          );
+        },
+        onSaveDisciplineCheckInProof: ({
+          required group,
+          required mediaItems,
+          required mediaBytesToSave,
+          note,
+        }) async {
+          await _repo.saveDisciplineCheckInProof(
+            group: group,
+            mediaItems: mediaItems,
+            mediaBytesToSave: mediaBytesToSave,
+            note: note,
+          );
+          _showNotice(
+            'Đã lưu minh chứng hoàn thành cho "${group.title}"!',
+            color: AppTheme.accentEmerald,
+          );
+        },
+        onAddMemberToDisciplineGroup: ({
+          required groupId,
+          required friendUid,
+          required friendName,
+        }) async {
+          await _repo.addMemberToDisciplineGroup(
+            groupId: groupId,
+            friendUid: friendUid,
+            friendName: friendName,
+          );
+          _showNotice(
+            'Đã gửi lời mời tới $friendName — đang chờ chấp nhận!',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onAcceptDisciplineGroupInvite: (group) async {
+          await _repo.acceptDisciplineGroupInvite(
+            group: group,
+            myDisplayName: currentDisplayName,
+          );
+          _showNotice(
+            'Đã tham gia Nhóm Kỷ luật "${group.title}"!',
+            color: AppTheme.accentEmerald,
+          );
+        },
+        onDeclineDisciplineGroupInvite: (groupId) async {
+          await _repo.declineDisciplineGroupInvite(groupId);
+          _showNotice(
+            'Đã từ chối lời mời tham gia nhóm',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onLeaveDisciplineGroup: (group) async {
+          await _repo.leaveDisciplineGroup(group);
+          _showNotice('Đã rời nhóm "${group.title}"', color: AppTheme.accentWarm);
+        },
+        onDeleteDisciplineGroup: (groupId) async {
+          await _repo.deleteDisciplineGroup(groupId);
+          _showNotice('Đã giải tán nhóm thử thách', color: AppTheme.accentCoral);
+        },
+        onSendMessageToAdmins: _sendMessageToAdmins,
+        mySentAdminMessages: _mySentAdminMessages,
+      ),
+      if (_isAdmin)
+        AdminTab(
+          currentUid: widget.user.uid,
+          currentEmail: widget.user.email,
+          currentRole: _userRole,
+          accounts: _managedAccounts,
+          systemAnnouncements: _systemAnnouncements,
+          userSupportMessages: _adminSupportMessages,
+          loadSharedMediaBytes: _repo.loadSharedMediaBytes,
+          onPublishSystemAnnouncement: ({
+            required title,
+            required content,
+          }) async {
+            await _repo.publishSystemAnnouncement(
+              title: title,
+              content: content,
+              senderName: currentDisplayName,
+            );
+            _showNotice(
+              'Đã phát Thông báo Hệ thống tới toàn bộ người dùng!',
+              color: kAdminRed,
+            );
+          },
+          onDeleteSystemAnnouncement: (id) async {
+            await _repo.deleteSystemAnnouncement(id);
+            _showNotice('Đã gỡ thông báo hệ thống', color: kAdminRed);
+          },
+          onMarkSupportMessageRead: (msgId) =>
+              _repo.markAdminSupportMessageRead(
+            messageId: msgId,
+            adminName: currentDisplayName,
+            adminEmail: widget.user.email,
+          ),
+          onToggleSupportMessageDone: (msg) async {
+            await _repo.toggleAdminSupportMessageDone(
+              message: msg,
+              adminName: currentDisplayName,
+              adminEmail: widget.user.email,
+            );
+            _showNotice(
+              msg.isDone
+                  ? 'Đã mở lại thư hỗ trợ'
+                  : '✅ Đã tick Done thư từ ${msg.senderName}',
+              color: msg.isDone ? AppTheme.accentWarm : AppTheme.accentEmerald,
+            );
+          },
+          onDeleteSupportMessage: (msgId) async {
+            await _repo.deleteAdminSupportMessage(msgId);
+            _showNotice('Đã xóa thư hỗ trợ', color: kAdminRed);
+          },
+          onUpdateAccountRole: ({
+            required target,
+            required newRole,
+          }) async {
+            await _repo.updateAccountRole(
+              target: target,
+              actorRole: _userRole,
+              newRole: newRole,
+              actorUid: widget.user.uid,
+            );
+            _showNotice(
+              newRole == UserRole.admin
+                  ? 'Đã cấp quyền Admin cho ${target.displayName}!'
+                  : 'Đã gỡ quyền Admin của ${target.displayName}',
+              color: newRole == UserRole.admin
+                  ? AppTheme.accentEmerald
+                  : kAdminRed,
+            );
+          },
+        ),
+      StatsTab(
+        activities: _activities,
+        allActivityLogs: _activityLogs,
+        allTodos: _todos,
+        allGoals: _goals,
+        metrics: _metrics,
+        allMetricLogs: _metricLogs,
+        gamification: gamification,
+        allJournalEntries: _journalEntries,
+        allFutureLetters: _futureLetters,
+        allPermanentNotes: _permanentNotes,
+        allPermanentNoteSections: _permanentNoteSections,
+        allMoments: _moments,
+        allLifeGoals: _lifeGoals,
+        allCounters: _counters,
+        allCalendarEvents: _calendarEvents,
+        allStarredDays: _starredDays,
+        friendships: _friendships,
+        friendMessages: _friendMessages,
+        disciplineGroups: _disciplineGroups,
+        currentUid: widget.user.uid,
+      ),
+    ];
+
+    final isDark = widget.themeController.isDark;
+    final isTodaySelected = _selectedDate == AppDateUtils.todayIso();
+    final userInitial =
+        ((widget.user.displayName ?? widget.user.email ?? 'L').trim().isNotEmpty
+                ? (widget.user.displayName ?? widget.user.email ?? 'L')
+                    .trim()[0]
+                : 'L')
+            .toUpperCase();
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.06)
+                : AppTheme.lightBorder,
+          ),
+        ),
+        title: Row(
+          children: [
+            const LifeLogBrandLogo(size: 34),
+            const SizedBox(width: 9),
+            const Text(
+              'LifeLog',
+              style: TextStyle(
+                fontSize: 17.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+              ),
+            ),
+            const SizedBox(width: 8),
+            BouncyTap(
+              onTap: () => _openAccountSheet(gamification),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryBrand
+                      .withValues(alpha: isDark ? 0.22 : 0.16),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                    color: AppTheme.primaryBrand.withValues(alpha: 0.30),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.bolt_rounded,
+                      size: 12,
+                      color: AppTheme.accentAmber,
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      'LV.${gamification.level}',
+                      style: AppTheme.monoStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: isDark
+                            ? AppTheme.babyBlueMid
+                            : AppTheme.primaryDeep,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          BouncyTap(
+            onTap: _pickDate,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isDark ? AppTheme.darkCardSurface : Colors.white,
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(
+                  color: isTodaySelected
+                      ? AppTheme.primaryBrand.withValues(alpha: 0.45)
+                      : (isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isTodaySelected
+                          ? AppTheme.primaryBrand
+                          : AppTheme.accentAmber,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    AppDateUtils.formatVn(_selectedDate).substring(0, 5),
+                    style: AppTheme.monoStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          // Nút Hộp thư & Thông báo trên Header (chỉ hiện thư tới & thông báo; tạm ẩn Dark Mode vào Cài đặt)
+          IconButton(
+            onPressed: _openMailboxSheet,
+            tooltip: 'Hộp thư & Thông báo',
+            icon: Badge(
+              isLabelVisible: unreadDeliveredLetters > 0,
+              label: Text('$unreadDeliveredLetters'),
+              backgroundColor: AppTheme.accentCoral,
+              child: Icon(
+                unreadDeliveredLetters > 0
+                    ? Icons.mark_email_unread_rounded
+                    : (deliveredActiveLetters > 0
+                        ? Icons.drafts_outlined
+                        : Icons.mail_outline_rounded),
+                size: 21,
+                color: unreadDeliveredLetters > 0
+                    ? AppTheme.accentPink
+                    : (isDark ? AppTheme.babyBlueMid : const Color(0xFF334155)),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12, left: 2),
+            child: BouncyTap(
+              onTap: () => _openAccountSheet(gamification),
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppTheme.brandButtonGradient,
+                ),
+                child: CircleAvatar(
+                  radius: 14.5,
+                  backgroundColor:
+                      isDark ? AppTheme.darkSubtleSurface : Colors.white,
+                  backgroundImage: _avatarBytes != null &&
+                          _avatarBytes!.isNotEmpty
+                      ? MemoryImage(_avatarBytes!) as ImageProvider<Object>
+                      : (widget.user.photoURL != null
+                          ? NetworkImage(widget.user.photoURL!)
+                          : null),
+                  child: (_avatarBytes == null || _avatarBytes!.isEmpty) &&
+                          widget.user.photoURL == null
+                      ? Text(
+                          userInitial,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryDeep,
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: AppWallpaperBackdrop(
+              isDark: isDark,
+              controller: widget.wallpaperController,
+            ),
+          ),
+          Column(
+            children: [
+              if (_initFailed)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentAmber.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Text(
+                    'Chưa ghi được Firestore: hãy kiểm tra đã bật Firestore Database & Rules trong Firebase Console.',
+                    style:
+                        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              Expanded(
+                child: FadeTransition(
+                  opacity: _tabFade,
+                  child: IndexedStack(
+                    index: safeTabIndex,
+                    children: [
+                      for (final screen in screens)
+                        RepaintBoundary(child: screen),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: _ExpandableFloatingDock(
+        modules: modules,
+        selectedIndex: safeTabIndex,
+        isDark: isDark,
+        onSelected: _switchTab,
+        onOpenHub: _openModuleHubSheet,
+      ),
+    );
+  }
+}
+
+class _LifeLogModuleSpec {
+  const _LifeLogModuleSpec({
+    required this.icon,
+    required this.activeIcon,
+    required this.shortLabel,
+    required this.fullTitle,
+    required this.subtitle,
+    required this.accent,
+    this.adminOnly = false,
+  });
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String shortLabel;
+  final String fullTitle;
+  final String subtitle;
+  final Color accent;
+  final bool adminOnly;
+}
+
+/// Thứ tự chuẩn theo yêu cầu: Tổng quan → Ma trận → Nhật ký → Chỉ số → Khoảnh khắc → Lịch → Bạn bè → [Admin (chỉ Admin)] → Thống kê (cuối cùng)
+const List<_LifeLogModuleSpec> _kLifeLogModules = [
+  _LifeLogModuleSpec(
+    icon: Icons.home_outlined,
+    activeIcon: Icons.home_rounded,
+    shortLabel: 'Tổng quan',
+    fullTitle: 'Tổng quan',
+    subtitle: 'XP, Quote, Việc, Hoạt động',
+    accent: AppTheme.primaryDeep,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.grid_view_outlined,
+    activeIcon: Icons.grid_view_rounded,
+    shortLabel: 'Ma trận',
+    fullTitle: 'Ma Trận Eisenhower',
+    subtitle: 'Ưu tiên Q1–Q4 theo hạn',
+    accent: AppTheme.accentCoral,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.menu_book_outlined,
+    activeIcon: Icons.menu_book_rounded,
+    shortLabel: 'Nhật ký',
+    fullTitle: 'Nhật ký & Tương lai',
+    subtitle: 'Cuốn tập, Thư & Mục tiêu lớn',
+    accent: AppTheme.accentLavender,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.monitor_weight_outlined,
+    activeIcon: Icons.monitor_weight_rounded,
+    shortLabel: 'Chỉ số',
+    fullTitle: 'Hồ sơ Chỉ số',
+    subtitle: 'BMI, Sức khỏe & Tài chính',
+    accent: AppTheme.accentTeal,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.photo_library_outlined,
+    activeIcon: Icons.photo_library_rounded,
+    shortLabel: 'Khoảnh khắc',
+    fullTitle: 'Khoảnh khắc',
+    subtitle: 'Nhật ký ảnh đa tấm & Kỷ niệm',
+    accent: AppTheme.accentPink,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.calendar_month_outlined,
+    activeIcon: Icons.calendar_month_rounded,
+    shortLabel: 'Lịch',
+    fullTitle: 'Lịch LifeLog',
+    subtitle: 'Âm–Dương VN & Admin lễ',
+    accent: AppTheme.accentOrange,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.people_outline_rounded,
+    activeIcon: Icons.people_rounded,
+    shortLabel: 'Bạn bè',
+    fullTitle: 'Bạn bè & Nhóm',
+    subtitle: 'Thử thách nhóm, Thư hẹn ngày',
+    accent: Color(0xFF6366F1),
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.admin_panel_settings_outlined,
+    activeIcon: Icons.admin_panel_settings_rounded,
+    shortLabel: 'Admin',
+    fullTitle: 'Quản trị Admin',
+    subtitle: 'Thông báo đỏ & Phân quyền 3 cấp',
+    accent: kAdminRed,
+    adminOnly: true,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.bar_chart_outlined,
+    activeIcon: Icons.bar_chart_rounded,
+    shortLabel: 'Thống kê',
+    fullTitle: 'Thống kê All',
+    subtitle: 'Biểu đồ 12 tháng & KPI',
+    accent: AppTheme.accentEmerald,
+  ),
+];
+
+class _ExpandableFloatingDock extends StatelessWidget {
+  const _ExpandableFloatingDock({
+    required this.modules,
+    required this.selectedIndex,
+    required this.isDark,
+    required this.onSelected,
+    required this.onOpenHub,
+  });
+
+  final List<_LifeLogModuleSpec> modules;
+  final int selectedIndex;
+  final bool isDark;
+  final ValueChanged<int> onSelected;
+  final VoidCallback onOpenHub;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomPad = MediaQuery.of(context).padding.bottom;
+
+    return Container(
+      color: Colors.transparent,
+      padding:
+          EdgeInsets.fromLTRB(12, 6, 12, bottomPad > 0 ? bottomPad + 4 : 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              height: 58,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              decoration: BoxDecoration(
+                color: isDark ? AppTheme.darkCardSurface : Colors.white,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(
+                  color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (isDark ? Colors.black : AppTheme.primaryDeep)
+                        .withValues(alpha: isDark ? 0.42 : 0.10),
+                    blurRadius: 22,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: constraints.maxWidth,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: List.generate(modules.length, (i) {
+                          final mod = modules[i];
+                          final active = i == selectedIndex;
+
+                          return BouncyTap(
+                            scaleDown: 0.92,
+                            onTap: () => onSelected(i),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: active ? 13 : 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(22),
+                                color: active
+                                    ? mod.accent.withValues(
+                                        alpha: isDark ? 0.24 : 0.14,
+                                      )
+                                    : Colors.transparent,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    active ? mod.activeIcon : mod.icon,
+                                    size: 20,
+                                    color: active
+                                        ? (isDark
+                                            ? Color.lerp(
+                                                mod.accent,
+                                                Colors.white,
+                                                0.28,
+                                              )
+                                            : mod.accent)
+                                        : (isDark
+                                            ? const Color(0xFF7B93A8)
+                                            : const Color(0xFF64748B)),
+                                  ),
+                                  AnimatedSize(
+                                    duration: const Duration(milliseconds: 180),
+                                    curve: Curves.easeOutCubic,
+                                    alignment: Alignment.centerLeft,
+                                    child: active
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                mod.shortLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.fade,
+                                                softWrap: false,
+                                                style: TextStyle(
+                                                  fontFamily:
+                                                      AppTheme.sansFontFamily,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: isDark
+                                                      ? Color.lerp(
+                                                          mod.accent,
+                                                          Colors.white,
+                                                          0.28,
+                                                        )
+                                                      : mod.accent,
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          BouncyTap(
+            scaleDown: 0.90,
+            onTap: onOpenHub,
+            child: Tooltip(
+              message: 'Tất cả tính năng',
+              child: Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: AppTheme.brandButtonGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.primaryBrand.withValues(alpha: 0.34),
+                      blurRadius: 16,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.apps_rounded,
+                  color: Colors.white,
+                  size: 23,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

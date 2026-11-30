@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "396370330119",
+    "project_id": "lifelog-b0fa3",
+    "storage_bucket": "lifelog-b0fa3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:396370330119:android:ea2708a2c0d1a46891e0a2",
+        "android_client_info": {
+          "package_name": "com.lifelog.lifelog_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "396370330119-jork2ugs2h04an31m6rtjrs878qsbic3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.lifelog.lifelog_app",
+            "certificate_hash": "86ded44d199097a42369a96505ae80cbf9ca9210"
+          }
+        },
+        {
+          "client_id": "396370330119-4ee04db0763ic75dn9mc1377tk18cfqq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBhjg1rANZo1vZOWieIsci9x2r3DCxHYI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "396370330119-4ee04db0763ic75dn9mc1377tk18cfqq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

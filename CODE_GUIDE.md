@@ -1,0 +1,102 @@
+# LifeLog — Tài liệu Hướng dẫn Mã nguồn & Chức năng Code (`CODE_GUIDE.md`)
+
+Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng file code, luồng dữ liệu **UI ↔ Repository ↔ Cloud Firestore / LocalMediaStore**, hệ thống phân quyền **3 cấp Admin** và cách mở rộng thêm tính năng mới trong **LifeLog**.
+
+---
+
+## 1. Quy ước Kỹ thuật Quan trọng
+1. **Flutter 3.50+ Material Import:** Toàn bộ file UI bắt buộc dùng `import 'package:material_ui/material_ui.dart';` (không dùng `package:flutter/material.dart`).
+2. **Đa nền tảng Android & Web an toàn (`Zero dart:io on Web`):** Không import trực tiếp `dart:io` vào các màn hình dùng chung. Mọi thao tác đọc/ghi file cục bộ và trình phát video đều tách bằng **Conditional Import** (`*_stub.dart` / `*_io.dart` / `*_web.dart`).
+3. **Không cần Composite Index thủ công trên Firebase:** Mọi truy vấn Firestore chỉ dùng tối đa 1 `where` hoặc 1 `orderBy`; việc lọc phụ và sắp xếp thời gian được thực hiện trực tiếp bằng Dart để tránh lỗi thiếu chỉ mục khi chạy thực tế.
+4. **Phân tách dữ liệu theo `uid`:** Toàn bộ dữ liệu riêng tư nằm dưới `users/{uid}/...` thông qua `LifeLogRepository(uid: user.uid)`.
+
+---
+
+## 2. Bản đồ Thư mục & Chức năng từng File (`lib/`)
+
+### 2.1. Khởi tạo & Cấu hình cốt lõi
+| File | Chức năng chính |
+| :--- | :--- |
+| `lib/main.dart` | Điểm khởi chạy app: khởi tạo Firebase cho Android & Web, bật `persistenceEnabled` 100MB offline trên Android, nạp `ThemeController` & `WallpaperController`, bọc `KeyboardDismissWrapper` toàn app và tự đóng khung tỉ lệ điện thoại `440px` khi mở trên màn hình máy tính Web. |
+| `lib/firebase_options.dart` | Cấu hình Firebase Project `lifelog-b0fa3` cho cả Android (`DefaultFirebaseOptions.android`) và Web (`DefaultFirebaseOptions.web`). |
+| `firestore.rules` | Quy tắc bảo mật Cloud Firestore chính thức (bảo vệ dữ liệu riêng tư, phân quyền 3 cấp `user_roles`, Bạn bè, Nhóm kỷ luật, Thông báo đỏ). |
+
+### 2.2. Thư mục `lib/core/` — Theme, Hằng số & Tiện ích
+| File | Chức năng chính |
+| :--- | :--- |
+| `core/theme/app_theme.dart` | Bảng màu chủ đạo **Baby Blue** phối đa sắc, font offline **Be Vietnam Pro** + **JetBrains Mono**, cấu hình `lightTheme()` & `darkTheme()`. |
+| `core/theme/theme_controller.dart` | `ChangeNotifier` quản lý chế độ Sáng/Tối và lưu bền vào `SharedPreferences`. |
+| `core/theme/wallpaper_controller.dart` | Quản lý **6 hình nền ứng dụng** dựng sẵn + chọn ảnh nền cá nhân từ thư viện, vẽ nền mờ qua `AppWallpaperBackdrop`. |
+| `core/constants/system_quotes.dart` | Danh sách câu truyền cảm hứng mặc định khi người dùng chưa thêm câu riêng. |
+| `core/constants/visual_icons.dart` | Thư viện 24 biểu tượng gradient đa sắc (`VisualIcons`, `VisualIconBadge`, `VisualIconPicker`) dùng cho Hoạt động, Đếm ngày, Ghi chú, Mục tiêu & Nhóm Kỷ luật. |
+| `core/utils/date_utils.dart` | Chuẩn hóa ngày ISO (`YYYY-MM-DD`), định dạng Việt Nam (`dd/MM/yyyy`), giờ hiện tại (`HH:mm`), chênh lệch ngày. |
+| `core/utils/lunar_calendar.dart` | Thuật toán chuyển đổi **Âm–Dương lịch Việt Nam (UTC+7)** động từ 1900–2100+, tự tính ngày lễ truyền thống (Tết, Giỗ Tổ, Trung Thu...) và ghép lớp ghi đè từ Admin. |
+
+### 2.3. Thư mục `lib/models/` — Mô hình Dữ liệu
+| File | Lớp chính & Vai trò |
+| :--- | :--- |
+| `gamification_model.dart` | `GamificationSummary`: Tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng và chuỗi **Streak** từ 7 nguồn kỷ luật. |
+| `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân. |
+| `daily_todo_model.dart` | `DailyTodoModel`: Việc cần làm theo từng ngày `targetDate`. |
+| `activity_model.dart` | `ActivityModel`, `ActivityLogModel`, `ActivityWithStats`: Hoạt động `+1` và bộ đếm Tuần / Tháng / Năm / Tổng. |
+| `eisenhower_goal_model.dart` | `EisenhowerGoalModel`, `EisenhowerQuadrant`: Ma trận ưu tiên 4 ô Q1–Q4. |
+| `day_counter_model.dart` | `DayCounterModel`, `CounterMode`: Mốc đếm xuôi (`since`, VD: *Số ngày đã sống*) & đếm ngược (`until`). |
+| `metric_model.dart` | `MetricModel`, `MetricLogModel`, `MetricWithLogs`, `BmiInfo`: Hồ sơ chỉ số và tính BMI tự nhận diện cả `cm` lẫn `m`. |
+| `calendar_model.dart` | `CalendarEventModel`, `StarredDayModel`, `SystemHolidayOverrideModel`: Sự kiện cá nhân, ngày đánh dấu sao ⭐ và ghi đè ngày lễ hệ thống. |
+| `journal_entry_model.dart` | `JournalEntryModel`: Một dòng trong trang cuốn tập Nhật ký. |
+| `future_letter_model.dart` | `FutureLetterModel`: Thư gửi Tương lai kèm hàm kiểm tra quy tắc niêm phong (`canEdit`, `canRead`, `canDelete`, `isDelivered`, `remainingEditDays`). |
+| `permanent_note_model.dart` | `PermanentNoteSectionModel`, `NoteMediaAttachment`, `PermanentNoteModel`: Phần ghi chú tách biệt và tệp ảnh/video đính kèm. |
+| `life_goal_model.dart` | `LifeGoalSectionModel`, `LifeGoalCategory` (`year`, `shortTerm`, `lifetime`), `LifeGoalStep`, `LifeGoalModel`: Mục tiêu Cuộc đời có phần tùy chỉnh & checklist chặng thực hiện. |
+| `moment_model.dart` | `MomentModel`: Bài đăng Khoảnh khắc đa ảnh và bộ sắp xếp mới nhất / cũ nhất. |
+| `social_model.dart` | `UserRole` (3 cấp RBAC), `ManagedAccountModel`, `PublicProfileModel`, `FriendshipModel`, `FriendMessageModel` (hỗ trợ Thư hẹn ngày `deliverDate` + Gợi ý hoạt động), `DisciplineGroupModel` (Nhóm thử thách kỷ luật & tính Streak nhóm), `SystemAnnouncementModel` (Thông báo đỏ). |
+
+### 2.4. Thư mục `lib/services/` — Nghiệp vụ, Xác thực & Lưu trữ
+| File | Chức năng chính |
+| :--- | :--- |
+| `auth_service.dart` | Đăng ký kèm `username` & `birthDate`, đăng nhập bằng `Username + Mật khẩu` hoặc Google (Android v7 / Web Popup), khóa đổi `username` 7 ngày (`remainingUsernameCooldownDays`), xác thực Email, đổi/tạo mật khẩu và kiểm tra bắt buộc email đã xác thực trước khi Quên mật khẩu. |
+| `lifelog_repository.dart` | Lớp Repository trung tâm cho toàn bộ thao tác Cloud Firestore & Local Media: quản lý 17+ collection cá nhân, tính Gamification, đồng bộ `public_profiles` & `user_roles`, CRUD Bạn bè, Thư hẹn ngày, Nhóm Kỷ luật, Thông báo Hệ thống đỏ, đánh dấu Đã xem / Xóa hộp thư và Xuất/Nhập sao lưu JSON. |
+| `local_media_store*.dart` | Kho lưu trữ tệp gốc đa nền tảng: trên Android ghi trực tiếp file ảnh HD & video vào bộ nhớ máy qua `path_provider` (`moments_{uid}`, `note_media_{uid}`, `avatar_{uid}`); trên Web lưu bộ đệm an toàn không gọi `dart:io`. |
+| `moment_photo_cache.dart` | Bộ đệm ảnh LRU tối đa 90 ảnh trong RAM giúp cuộn danh sách Khoảnh khắc mượt 60fps không nhấp nháy. |
+| `backup_service.dart` | Đóng gói dữ liệu Firestore + ảnh gốc HD thành file `.json` (chia sẻ lưu Google Drive / tải về máy) và nhập khôi phục gộp an toàn `merge: true`. |
+
+### 2.5. Thư mục `lib/screens/` — Các Màn hình Chính
+| File | Vai trò |
+| :--- | :--- |
+| `screens/auth/auth_screen.dart` | Màn hình Đăng nhập (Username + Pass / Google), Đăng ký (kèm chọn Ngày sinh) và Quên mật khẩu (khóa nếu email chưa xác thực). |
+| `screens/home/home_shell.dart` | Khung điều hướng chính: đăng ký toàn bộ real-time streams, đồng bộ qua đêm 00:00, Header (`LV`, chọn ngày, Hộp thư có badge tổng chưa đọc, Avatar), Floating Capsule Dock + Module Hub tự động **ẩn/hiện tab Admin** theo `UserRole`. |
+| `screens/dashboard/dashboard_tab.dart` | Tab 1 (Tổng quan): ghép `XpStreakCard`, `QuoteBannerCard`, `TodayTodosCard`, `ActivitiesCard`, `DayCountersCard`. |
+| `screens/eisenhower/eisenhower_tab.dart` | Tab 2 (Ma trận Eisenhower): lưới 4 góc phần tư, tạo/sửa/hoàn thành mục tiêu. |
+| `screens/journal/journal_tab.dart` | Tab 3 (Nhật ký): Cuốn tập kẻ ngang + Xem nhiều ngày, Thư gửi Tương lai, Ghi chú Vĩnh viễn (chia Phần + ảnh/video) và Mục tiêu Cuộc đời (phân loại + Phần tùy chỉnh + checklist chặng). |
+| `screens/journal/future_mailbox_sheet.dart` | Popup **Hộp thư & Thông báo** mở từ Header: 5 kênh (*Tất cả, Thư tương lai, Hệ thống đỏ, Tin nhắn bạn bè, Lưu trữ*), hỗ trợ **Đã xem hết**, tick đã xem từng thư & xóa khỏi hộp thư cá nhân. |
+| `screens/metrics/metrics_tab.dart` | Tab 4 (Chỉ số): danh sách chỉ số, thẻ BMI và biểu đồ đường Bezier. |
+| `screens/moments/moments_tab.dart` | Tab 5 (Khoảnh khắc): chọn/chụp nhiều ảnh gốc HD, chế độ Feed vuốt ngang & Grid 3/4/5 ô, xem phóng to toàn màn hình. |
+| `screens/calendar/calendar_tab.dart` | Tab 6 (Lịch): lịch Âm–Dương VN, nhảy nhanh tới ngày bất kỳ, sao ⭐, bảng quản trị ngày lễ cho Admin. |
+| `screens/friends/friends_tab.dart` | Tab 7 (Bạn bè): tìm/kết bạn `@username`, **Thử thách Nhóm Kỷ luật** (tạo nhóm, check-in `+1`, streak, nhắc nhẹ, mời thêm bạn), gửi **Thư thường / Thư Hẹn Ngày** và **Gợi ý hoạt động**. |
+| `screens/admin/admin_tab.dart` | Tab 8 (Admin — chỉ hiện với Admin/Super Admin, đặt trước Thống kê): soạn & phát **Thông báo Hệ thống màu đỏ**, thống kê & quản lý **3 cấp phân quyền tài khoản**. |
+| `screens/stats/stats_tab.dart` | Tab cuối cùng (Thống kê All): biểu đồ cột 12 tháng, ngày tích cực và thẻ KPI 7 nguồn kỷ luật. |
+| `screens/settings/settings_screen.dart` | Trang Cài đặt: xem/đổi Avatar toàn màn hình, sửa Tên & Username (khóa 7 ngày), xác thực Email, đổi/đặt/quên mật khẩu, Hình nền app, Dark Mode và Xuất/Nhập sao lưu. |
+
+### 2.6. Thư mục `lib/widgets/` — Thành phần UI Tái sử dụng
+| File | Chức năng chính |
+| :--- | :--- |
+| `premium_ui.dart` | Bộ design system chuẩn: `KeyboardDismissWrapper`, `LifeLogBrandLogo`, `DepthCard`, `StaggeredFadeSlide`, `BouncyTap`, `PlusOneBurstButton`, `AnimatedCheckToggle`, `AnimatedCountText`, `XpCelebrationOverlay`, `showDetailInfoSheet`. |
+| `color_picker_row.dart` | `ColorPickerRow`, `showFullSpectrumColorPicker`: 18 màu chọn nhanh + hộp thoại chọn **16 triệu màu 2D HSV + thanh cầu vồng Hue 360° + ô nhập mã `#HEX`** tự vẽ bằng `CustomPainter`. |
+| `note_video_player_dialog.dart` & `note_video_controller_*.dart` | Trình phát video toàn màn hình (Play/Pause, tua thanh tiến độ, tắt tiếng) chạy được trên cả Android (`VideoPlayerController.file`) và Web (`VideoPlayerController.networkUrl` data URI). |
+| `xp_streak_card.dart`, `quote_banner_card.dart`, `today_todos_card.dart`, `activities_card.dart`, `day_counters_card.dart` | 5 thẻ chức năng chính của màn hình Tổng quan. |
+
+---
+
+## 3. Luồng Bảo mật 3 Cấp Admin (RBAC)
+Quyền quản trị được kiểm tra **2 lớp** (tầng UI Dart + tầng Database `firestore.rules`):
+- `super_admin` (*Admin của Admin*): Cố định duy nhất cho email `17vovanloi@gmail.com` (`kSuperAdminEmail`). Có quyền nâng `user → admin` và **là người duy nhất có quyền gỡ `admin → user`**.
+- `admin` (*Quản trị viên*): Xem tab `Admin`, phát Thông báo đỏ (`system_announcements`), chỉnh ngày lễ hệ thống, nâng `user → admin`, nhưng **bị chặn tuyệt đối** khi cố gỡ quyền của một `admin` khác hoặc chạm vào `super_admin`.
+- `user` (*Thành viên*): Không thể tự nâng quyền trong `user_roles/{uid}`, không thấy tab `Admin` trong Dock & Module Hub.
+
+---
+
+## 4. Cách Mở rộng Thêm Tab / Tính năng Mới
+1. Tạo model mới trong `lib/models/` và thêm phương thức `watch*` / CRUD vào `lib/services/lifelog_repository.dart`.
+2. Nếu là subcollection 1 cấp dưới `users/{uid}/{subcol}` thì **không cần sửa `firestore.rules`**; nếu là collection dùng chung giữa nhiều người dùng thì khai báo rule rõ ràng trong `firestore.rules` rồi deploy bằng `firebase deploy --only firestore:rules`.
+3. Tạo widget màn hình trong `lib/screens/<ten_tinh_nang>/`.
+4. Đăng ký tab mới vào `_kLifeLogModules` và danh sách `screens` trong `lib/screens/home/home_shell.dart` (nhớ giữ **Thống kê** ở vị trí cuối cùng).
+5. Bổ sung unit/widget test vào `test/widget_test.dart`, sau đó chạy `flutter analyze && flutter test`.

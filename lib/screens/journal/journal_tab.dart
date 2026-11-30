@@ -1,0 +1,6249 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/constants/visual_icons.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/date_utils.dart';
+import '../../models/future_letter_model.dart';
+import '../../models/journal_entry_model.dart';
+import '../../models/life_goal_model.dart';
+import '../../models/permanent_note_model.dart';
+import '../../widgets/color_picker_row.dart';
+import '../../widgets/note_video_player_dialog.dart';
+import '../../widgets/premium_ui.dart';
+import 'future_mailbox_sheet.dart';
+
+const List<({String title, String color, String icon})> _kSectionSuggestions = [
+  (title: 'Tiếng Anh', color: '#0EA5E9', icon: 'book'),
+  (title: 'Ý tưởng', color: '#8B5CF6', icon: 'idea'),
+  (title: 'Công việc', color: '#10B981', icon: 'work'),
+  (title: 'Tài chính', color: '#F59E0B', icon: 'money'),
+  (title: 'Học tập', color: '#EC4899', icon: 'school'),
+];
+
+const List<({String title, String color, String icon})>
+    _kLifeGoalSectionSuggestions = [
+  (title: 'Sự nghiệp', color: '#0284C7', icon: 'work'),
+  (title: 'Tài chính', color: '#F59E0B', icon: 'money'),
+  (title: 'Sức khỏe', color: '#10B981', icon: 'heart'),
+  (title: 'Du lịch', color: '#EC4899', icon: 'plane'),
+  (title: 'Gia đình', color: '#F43F5E', icon: 'home'),
+  (title: 'Học tập', color: '#8B5CF6', icon: 'school'),
+];
+
+/// Tab 3 (giữa Ma trận và Chỉ số):
+/// 1) Nhật ký hằng ngày kiểu cuốn tập có dòng kẻ ngang + Xem nhiều ngày (+12 XP/dòng)
+/// 2) Thư gửi Tương lai (niêm phong ẩn nội dung, khóa 30 ngày / 7 ngày / <7 ngày, mở đọc khi tới ngày)
+/// 3) Ghi chú Vĩnh viễn (chia Phần/Chủ đề tách biệt + đính kèm Ảnh/Chụp ảnh & Video lưu cục bộ)
+/// 4) Mục tiêu Cuộc đời (Trong năm / 1–3 năm / Cả đời + Phần tùy chỉnh giống Ghi chú + checklist từng bước, +50 XP)
+class JournalTab extends StatefulWidget {
+  const JournalTab({
+    super.key,
+    required this.selectedDate,
+    required this.journalEntries,
+    required this.futureLetters,
+    this.permanentNoteSections = const <PermanentNoteSectionModel>[],
+    this.permanentNotes = const <PermanentNoteModel>[],
+    this.lifeGoalSections = const <LifeGoalSectionModel>[],
+    required this.lifeGoals,
+    required this.onAddJournalEntry,
+    required this.onDeleteJournalEntry,
+    required this.onCreateFutureLetter,
+    required this.onUpdateFutureLetter,
+    required this.onMarkFutureLetterRead,
+    required this.onArchiveFutureLetter,
+    required this.onDeleteFutureLetter,
+    this.loadFutureLetterMediaBytes,
+    required this.onOpenMailbox,
+    this.onCreatePermanentNoteSection,
+    this.onUpdatePermanentNoteSection,
+    this.onDeletePermanentNoteSection,
+    this.loadNoteMediaBytes,
+    this.onCreatePermanentNote,
+    this.onUpdatePermanentNote,
+    this.onDeletePermanentNote,
+    this.onCreateLifeGoalSection,
+    this.onUpdateLifeGoalSection,
+    this.onDeleteLifeGoalSection,
+    required this.onCreateLifeGoal,
+    required this.onUpdateLifeGoal,
+    this.onUpdateLifeGoalSteps,
+    this.onArchiveLifeGoal,
+    required this.onToggleLifeGoal,
+    required this.onDeleteLifeGoal,
+  });
+
+  final String selectedDate;
+  final List<JournalEntryModel> journalEntries;
+  final List<FutureLetterModel> futureLetters;
+  final List<PermanentNoteSectionModel> permanentNoteSections;
+  final List<PermanentNoteModel> permanentNotes;
+  final List<LifeGoalSectionModel> lifeGoalSections;
+  final List<LifeGoalModel> lifeGoals;
+
+  final Future<void> Function({
+    required String content,
+    required String entryDate,
+  }) onAddJournalEntry;
+  final Future<void> Function(String entryId) onDeleteJournalEntry;
+
+  final Future<void> Function({
+    required String title,
+    required String content,
+    required String deliverDate,
+    List<NoteMediaAttachment> mediaItems,
+    Map<String, Uint8List> mediaBytesToSave,
+  }) onCreateFutureLetter;
+  final Future<void> Function({
+    required FutureLetterModel existing,
+    required String title,
+    required String content,
+    required String deliverDate,
+    List<NoteMediaAttachment>? mediaItems,
+    Map<String, Uint8List> mediaBytesToSave,
+    List<String> removedMediaIds,
+  }) onUpdateFutureLetter;
+  final Future<void> Function(String letterId) onMarkFutureLetterRead;
+  final Future<void> Function(FutureLetterModel letter, bool archived)
+      onArchiveFutureLetter;
+  final Future<void> Function(FutureLetterModel letter) onDeleteFutureLetter;
+  final Future<Uint8List?> Function(String mediaId)? loadFutureLetterMediaBytes;
+  final VoidCallback onOpenMailbox;
+
+  final Future<String?> Function({
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  })? onCreatePermanentNoteSection;
+  final Future<void> Function({
+    required String sectionId,
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  })? onUpdatePermanentNoteSection;
+  final Future<void> Function(String sectionId)? onDeletePermanentNoteSection;
+  final Future<Uint8List?> Function(String mediaId)? loadNoteMediaBytes;
+
+  final Future<void> Function({
+    String? title,
+    required String content,
+    required String colorHex,
+    String? iconKey,
+    String? sectionId,
+    List<NoteMediaAttachment> mediaItems,
+    Map<String, Uint8List> mediaBytesToSave,
+  })? onCreatePermanentNote;
+  final Future<void> Function({
+    required String noteId,
+    String? title,
+    required String content,
+    required String colorHex,
+    String? iconKey,
+    String? sectionId,
+    List<NoteMediaAttachment>? mediaItems,
+    Map<String, Uint8List> mediaBytesToSave,
+    List<String> removedMediaIds,
+  })? onUpdatePermanentNote;
+  final Future<void> Function(PermanentNoteModel note)? onDeletePermanentNote;
+
+  final Future<String?> Function({
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  })? onCreateLifeGoalSection;
+  final Future<void> Function({
+    required String sectionId,
+    required String title,
+    required String colorHex,
+    String? iconKey,
+  })? onUpdateLifeGoalSection;
+  final Future<void> Function(String sectionId)? onDeleteLifeGoalSection;
+
+  final Future<void> Function({
+    required String title,
+    String? note,
+    String? targetMilestone,
+    LifeGoalCategory category,
+    String? sectionId,
+    List<LifeGoalStep> steps,
+  }) onCreateLifeGoal;
+  final Future<void> Function({
+    required String goalId,
+    required String title,
+    String? note,
+    String? targetMilestone,
+    LifeGoalCategory category,
+    String? sectionId,
+    List<LifeGoalStep>? steps,
+  }) onUpdateLifeGoal;
+  final Future<void> Function(String goalId, List<LifeGoalStep> steps)?
+      onUpdateLifeGoalSteps;
+  final Future<void> Function(String goalId, bool archived)? onArchiveLifeGoal;
+  final Future<void> Function(LifeGoalModel goal) onToggleLifeGoal;
+  final Future<void> Function(String goalId) onDeleteLifeGoal;
+
+  @override
+  State<JournalTab> createState() => _JournalTabState();
+}
+
+class _EditableNoteMedia {
+  const _EditableNoteMedia({
+    required this.attachment,
+    this.newBytes,
+  });
+
+  final NoteMediaAttachment attachment;
+  final Uint8List? newBytes;
+}
+
+class _JournalTabState extends State<JournalTab> {
+  final _journalCtrl = TextEditingController();
+  final _permNoteCtrl = TextEditingController();
+  final _lifeGoalCtrl = TextEditingController();
+  final _picker = ImagePicker();
+
+  late String _viewingJournalDate;
+  String? _selectedSectionId; // null = "Ghi chú chung"
+  LifeGoalCategory? _selectedLifeGoalCategory; // null = "Tất cả"
+  String? _selectedLifeGoalSectionId; // null = không lọc theo phần tùy chỉnh
+
+  bool _savingJournal = false;
+  bool _savingPermNote = false;
+  bool _savingLifeGoal = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _viewingJournalDate = AppDateUtils.todayIso();
+  }
+
+  @override
+  void didUpdateWidget(covariant JournalTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedDate != widget.selectedDate) {
+      _viewingJournalDate = widget.selectedDate;
+    }
+    if (_selectedSectionId != null &&
+        !widget.permanentNoteSections.any((s) => s.id == _selectedSectionId)) {
+      _selectedSectionId = null;
+    }
+    if (_selectedLifeGoalSectionId != null &&
+        !widget.lifeGoalSections
+            .any((s) => s.id == _selectedLifeGoalSectionId)) {
+      _selectedLifeGoalSectionId = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _journalCtrl.dispose();
+    _permNoteCtrl.dispose();
+    _lifeGoalCtrl.dispose();
+    super.dispose();
+  }
+
+  PermanentNoteSectionModel? _findSectionById(String? sectionId) {
+    final clean = (sectionId ?? '').trim();
+    if (clean.isEmpty) return null;
+    for (final s in widget.permanentNoteSections) {
+      if (s.id == clean) return s;
+    }
+    return null;
+  }
+
+  // ===========================================================================
+  // 1. NHẬT KÝ HẰNG NGÀY (CUỐN TẬP CÓ DÒNG KẺ NGANG)
+  // ===========================================================================
+
+  Future<void> _submitJournalLine() async {
+    final text = _journalCtrl.text.trim();
+    if (text.isEmpty || _savingJournal) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.lightImpact();
+    setState(() => _savingJournal = true);
+    try {
+      await widget.onAddJournalEntry(
+        content: text,
+        entryDate: _viewingJournalDate,
+      );
+      _journalCtrl.clear();
+    } finally {
+      if (mounted) setState(() => _savingJournal = false);
+    }
+  }
+
+  void _shiftJournalDate(int deltaDays) {
+    HapticFeedback.selectionClick();
+    final cur = AppDateUtils.parseIsoDate(_viewingJournalDate);
+    setState(() {
+      _viewingJournalDate =
+          AppDateUtils.toIsoDate(cur.add(Duration(days: deltaDays)));
+    });
+  }
+
+  Future<void> _pickJournalDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: AppDateUtils.parseIsoDate(_viewingJournalDate),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Chọn ngày xem Nhật ký',
+    );
+    if (picked != null && mounted) {
+      setState(() => _viewingJournalDate = AppDateUtils.toIsoDate(picked));
+    }
+  }
+
+  Future<void> _confirmDeleteJournal(JournalEntryModel entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Xóa dòng nhật ký này?',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: const Text(
+          'Dòng nhật ký đã chọn sẽ bị xóa khỏi trang nhật ký.',
+          style: TextStyle(fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentCoral),
+            child: const Text('Xóa', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.onDeleteJournalEntry(entry.id);
+    }
+  }
+
+  void _openJournalDetail(JournalEntryModel entry) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    showDetailInfoSheet(
+      context,
+      headerTitle: 'Chi tiết dòng nhật ký',
+      headerIcon: Icons.menu_book_rounded,
+      accent: AppTheme.primaryDeep,
+      badgeText: AppDateUtils.formatVn(entry.entryDate),
+      mainTitle: entry.content,
+      metaRows: [
+        (
+          icon: Icons.access_time_rounded,
+          label: 'Thời gian viết (đăng)',
+          value: entry.displayPostedAt,
+          valueColor: AppTheme.primaryDeep,
+        ),
+        (
+          icon: Icons.calendar_today_rounded,
+          label: 'Trang nhật ký ngày',
+          value: AppDateUtils.formatVn(entry.entryDate),
+          valueColor: null,
+        ),
+      ],
+      extraActionsBuilder: (sheetCtx) => [
+        OutlinedButton.icon(
+          onPressed: () {
+            Navigator.pop(sheetCtx);
+            _confirmDeleteJournal(entry);
+          },
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.accentCoral,
+            side: BorderSide(color: AppTheme.accentCoral.withValues(alpha: 0.4)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+          ),
+          icon: const Icon(Icons.delete_outline_rounded, size: 17),
+          label: const Text(
+            'Xóa dòng',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Bottom Sheet xem Nhật ký của nhiều ngày cùng lúc (gom theo từng trang ngày)
+  void _openMultiDayJournalSheet() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final grouped = <String, List<JournalEntryModel>>{};
+    for (final e in widget.journalEntries) {
+      grouped.putIfAbsent(e.entryDate, () => <JournalEntryModel>[]).add(e);
+    }
+    final sortedDates = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+    String rangeFilter = 'all';
+    final searchCtrl = TextEditingController();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final now = DateTime.now();
+          final todayOnly = DateTime(now.year, now.month, now.day);
+          final q = searchCtrl.text.trim().toLowerCase();
+
+          final visibleDates = sortedDates.where((iso) {
+            if (rangeFilter != 'all') {
+              final dt = AppDateUtils.parseIsoDate(iso);
+              final diff = todayOnly.difference(dt).inDays;
+              if (rangeFilter == '7d' && diff > 7) return false;
+              if (rangeFilter == '30d' && diff > 30) return false;
+            }
+            if (q.isNotEmpty) {
+              final entries = grouped[iso] ?? const [];
+              final dateStr = AppDateUtils.formatVn(iso).toLowerCase();
+              if (dateStr.contains(q)) return true;
+              return entries.any((e) => e.content.toLowerCase().contains(q));
+            }
+            return true;
+          }).toList();
+
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          gradient: AppTheme.brandButtonGradient,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.auto_stories_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Nhật ký nhiều ngày (${sortedDates.length} ngày)',
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Xem lại toàn bộ các dòng bạn đã ghi qua từng ngày',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: searchCtrl,
+                        onChanged: (_) => setModalState(() {}),
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search_rounded, size: 19),
+                          hintText: 'Tìm nội dung hoặc ngày (VD: 30/11)...',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          _MiniFilterPill(
+                            label: 'Tất cả',
+                            active: rangeFilter == 'all',
+                            onTap: () =>
+                                setModalState(() => rangeFilter = 'all'),
+                          ),
+                          const SizedBox(width: 6),
+                          _MiniFilterPill(
+                            label: '7 ngày qua',
+                            active: rangeFilter == '7d',
+                            onTap: () =>
+                                setModalState(() => rangeFilter = '7d'),
+                          ),
+                          const SizedBox(width: 6),
+                          _MiniFilterPill(
+                            label: '30 ngày qua',
+                            active: rangeFilter == '30d',
+                            onTap: () =>
+                                setModalState(() => rangeFilter = '30d'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: visibleDates.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(28),
+                          child: Text(
+                            'Chưa có dòng nhật ký nào phù hợp bộ lọc.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.all(16),
+                          itemCount: visibleDates.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (ctx, idx) {
+                            final dateIso = visibleDates[idx];
+                            final items = (grouped[dateIso] ?? const [])
+                                .where((e) =>
+                                    q.isEmpty ||
+                                    e.content.toLowerCase().contains(q) ||
+                                    AppDateUtils.formatVn(dateIso)
+                                        .toLowerCase()
+                                        .contains(q))
+                                .toList();
+                            final isToday = dateIso == AppDateUtils.todayIso();
+
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : const Color(0xFFFCFEFF),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: isDark
+                                      ? AppTheme.darkBorder
+                                      : AppTheme.lightBorder,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        14, 10, 10, 8),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.calendar_today_rounded,
+                                          size: 14,
+                                          color: isToday
+                                              ? AppTheme.primaryDeep
+                                              : Colors.grey.shade500,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            isToday
+                                                ? 'Hôm nay · ${AppDateUtils.formatVn(dateIso)}'
+                                                : AppDateUtils.formatVn(
+                                                    dateIso,
+                                                  ),
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: isToday
+                                                  ? (isDark
+                                                      ? AppTheme.babyBlueMid
+                                                      : AppTheme.primaryDeep)
+                                                  : null,
+                                            ),
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () {
+                                            Navigator.pop(ctx);
+                                            setState(() =>
+                                                _viewingJournalDate = dateIso);
+                                          },
+                                          style: TextButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                          child: const Text(
+                                            'Mở trang này',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  _RuledNotebookPage(
+                                    entries: items,
+                                    isDark: isDark,
+                                    compact: true,
+                                    onTapEntry: _openJournalDetail,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // 2B. GHI CHÚ VĨNH VIỄN — CHIA PHẦN (SECTIONS) + ĐÍNH KÈM ẢNH & VIDEO
+  // ===========================================================================
+
+  void _openSectionEditorSheet({PermanentNoteSectionModel? existing}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final isEdit = existing != null;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    String colorHex = existing?.colorHex ?? '#F97316';
+    String iconKey = VisualIcons.resolve(
+      iconKey: existing?.iconKey,
+      fallbackText: existing?.title,
+      defaultKey: 'code',
+    ).key;
+    bool saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final accent = colorFromHex(colorHex);
+          final iconPreset = VisualIcons.resolve(
+            iconKey: iconKey,
+            defaultKey: 'code',
+          );
+
+          return Padding(
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.86,
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        VisualIconBadge(
+                          preset: iconPreset,
+                          size: 38,
+                          overrideColor: accent,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isEdit
+                                ? 'Chỉnh sửa Phần ghi chú'
+                                : 'Tạo Phần ghi chú mới',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    if (!isEdit) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _kSectionSuggestions.map((s) {
+                          final sColor = colorFromHex(s.color);
+                          final picked = titleCtrl.text.trim().toLowerCase() ==
+                              s.title.toLowerCase();
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(99),
+                            onTap: () => setModalState(() {
+                              titleCtrl.text = s.title;
+                              colorHex = s.color;
+                              iconKey = s.icon;
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: picked
+                                    ? sColor
+                                    : (isDark
+                                        ? AppTheme.darkSubtleSurface
+                                        : AppTheme.lightSubtleSurface),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: picked
+                                      ? Colors.transparent
+                                      : (isDark
+                                          ? AppTheme.darkBorder
+                                          : AppTheme.lightBorder),
+                                ),
+                              ),
+                              child: Text(
+                                s.title,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: picked ? Colors.white : null,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      maxLength: 40,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Tên phần ghi chú *',
+                        hintText: 'VD: Học tập, Tiếng Anh, Ý tưởng...',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Biểu tượng phần:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.grey.shade300
+                            : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    VisualIconPicker(
+                      selectedKey: iconKey,
+                      onSelected: (p) => setModalState(() => iconKey = p.key),
+                    ),
+                    const SizedBox(height: 12),
+                    ColorPickerRow(
+                      selectedHex: colorHex,
+                      label: 'Màu sắc phần:',
+                      onChanged: (hex) => setModalState(() => colorHex = hex),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: saving || titleCtrl.text.trim().isEmpty
+                          ? null
+                          : () async {
+                              setModalState(() => saving = true);
+                              try {
+                                if (isEdit) {
+                                  await widget.onUpdatePermanentNoteSection
+                                      ?.call(
+                                    sectionId: existing.id,
+                                    title: titleCtrl.text.trim(),
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                  );
+                                } else {
+                                  final newId = await widget
+                                      .onCreatePermanentNoteSection
+                                      ?.call(
+                                    title: titleCtrl.text.trim(),
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                  );
+                                  if (newId != null &&
+                                      newId.isNotEmpty &&
+                                      mounted) {
+                                    setState(() => _selectedSectionId = newId);
+                                  }
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => saving = false);
+                                }
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: const Icon(Icons.folder_special_rounded,
+                          color: Colors.white),
+                      label: Text(
+                        saving
+                            ? 'Đang lưu...'
+                            : (isEdit ? 'Lưu thay đổi' : 'Tạo phần ghi chú'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    if (isEdit) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () {
+                                Navigator.pop(ctx);
+                                _confirmDeleteSection(existing);
+                              },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.accentCoral,
+                          side: BorderSide(
+                            color: AppTheme.accentCoral.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        label: const Text(
+                          'Xóa phần này',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteSection(PermanentNoteSectionModel section) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Xóa phần ghi chú này?',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Phần "${section.title}" sẽ bị xóa. Các ghi chú bên trong vẫn được giữ an toàn và chuyển về "Ghi chú chung".',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentCoral),
+            child: const Text('Xóa phần', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      if (_selectedSectionId == section.id && mounted) {
+        setState(() => _selectedSectionId = null);
+      }
+      await widget.onDeletePermanentNoteSection?.call(section.id);
+    }
+  }
+
+  Future<void> _submitQuickPermanentNote() async {
+    final text = _permNoteCtrl.text.trim();
+    if (text.isEmpty || _savingPermNote || widget.onCreatePermanentNote == null) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.lightImpact();
+    setState(() => _savingPermNote = true);
+    final activeSec = _findSectionById(_selectedSectionId);
+    try {
+      await widget.onCreatePermanentNote!(
+        title: '',
+        content: text,
+        colorHex: activeSec?.colorHex ?? '#14B8A6',
+        iconKey: activeSec?.iconKey ?? 'pin',
+        sectionId: activeSec?.id,
+        mediaItems: const <NoteMediaAttachment>[],
+        mediaBytesToSave: const <String, Uint8List>{},
+      );
+      _permNoteCtrl.clear();
+    } finally {
+      if (mounted) setState(() => _savingPermNote = false);
+    }
+  }
+
+  void _openPermanentNoteEditorSheet({PermanentNoteModel? existing}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final isEdit = existing != null;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final contentCtrl = TextEditingController(text: existing?.content ?? '');
+    String? sectionId = isEdit ? existing.sectionId : _selectedSectionId;
+    final initialSec = _findSectionById(sectionId);
+    String colorHex = existing?.colorHex ?? initialSec?.colorHex ?? '#14B8A6';
+    String iconKey = VisualIcons.resolve(
+      iconKey: existing?.iconKey ?? initialSec?.iconKey,
+      fallbackText: existing?.displayHeadline,
+      defaultKey: 'pin',
+    ).key;
+
+    final mediaList = <_EditableNoteMedia>[
+      if (existing != null)
+        for (final m in existing.mediaItems)
+          _EditableNoteMedia(attachment: m),
+    ];
+    final removedMediaIds = <String>[];
+    bool saving = false;
+    bool pickingMedia = false;
+    String? mediaStatusMsg;
+    int mediaCounter = 0;
+
+    String nextMediaId(String prefix) {
+      mediaCounter += 1;
+      return '${prefix}_${DateTime.now().microsecondsSinceEpoch}_$mediaCounter';
+    }
+
+    Future<void> pickGalleryImages(StateSetter setModalState) async {
+      if (pickingMedia || mediaList.length >= 12) return;
+      setModalState(() {
+        pickingMedia = true;
+        mediaStatusMsg = null;
+      });
+      try {
+        final files = await _picker.pickMultiImage();
+        if (files.isEmpty) return;
+        for (final f in files) {
+          if (mediaList.length >= 12) break;
+          final bytes = await f.readAsBytes();
+          if (bytes.isEmpty) continue;
+          final id = nextMediaId('img');
+          mediaList.add(
+            _EditableNoteMedia(
+              attachment: NoteMediaAttachment(
+                id: id,
+                type: 'image',
+                fileName: f.name,
+              ),
+              newBytes: bytes,
+            ),
+          );
+        }
+      } catch (_) {
+        mediaStatusMsg = 'Không thể chọn ảnh từ thư viện.';
+      } finally {
+        setModalState(() => pickingMedia = false);
+      }
+    }
+
+    Future<void> captureCameraImage(StateSetter setModalState) async {
+      if (pickingMedia || mediaList.length >= 12) return;
+      setModalState(() {
+        pickingMedia = true;
+        mediaStatusMsg = null;
+      });
+      try {
+        final file = await _picker.pickImage(source: ImageSource.camera);
+        if (file == null) return;
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) return;
+        final id = nextMediaId('cam');
+        mediaList.add(
+          _EditableNoteMedia(
+            attachment: NoteMediaAttachment(
+              id: id,
+              type: 'image',
+              fileName: file.name,
+            ),
+            newBytes: bytes,
+          ),
+        );
+      } catch (_) {
+        mediaStatusMsg = 'Không thể mở máy ảnh chụp hình.';
+      } finally {
+        setModalState(() => pickingMedia = false);
+      }
+    }
+
+    Future<void> pickVideo(
+      ImageSource source,
+      StateSetter setModalState,
+    ) async {
+      if (pickingMedia || mediaList.length >= 12) return;
+      setModalState(() {
+        pickingMedia = true;
+        mediaStatusMsg = null;
+      });
+      try {
+        final file = await _picker.pickVideo(source: source);
+        if (file == null) return;
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) return;
+        if (bytes.length > 80 * 1024 * 1024) {
+          mediaStatusMsg = 'Video vượt quá 80 MB, hãy chọn đoạn ngắn hơn.';
+          return;
+        }
+        final id = nextMediaId('vid');
+        mediaList.add(
+          _EditableNoteMedia(
+            attachment: NoteMediaAttachment(
+              id: id,
+              type: 'video',
+              fileName: file.name,
+            ),
+            newBytes: bytes,
+          ),
+        );
+      } catch (_) {
+        mediaStatusMsg = 'Không thể tải video. Vui lòng thử lại.';
+      } finally {
+        setModalState(() => pickingMedia = false);
+      }
+    }
+
+    Future<void> openVideoSourcePicker(
+      BuildContext sheetCtx,
+      StateSetter setModalState,
+    ) async {
+      if (kIsWeb) {
+        await pickVideo(ImageSource.gallery, setModalState);
+        return;
+      }
+      final source = await showModalBottomSheet<ImageSource>(
+        context: sheetCtx,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (c) => Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          decoration: BoxDecoration(
+            color: Theme.of(c).colorScheme.surface,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: const Icon(
+                  Icons.video_library_rounded,
+                  color: AppTheme.primaryDeep,
+                ),
+                title: const Text(
+                  'Chọn video từ thư viện',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                onTap: () => Navigator.pop(c, ImageSource.gallery),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: const Icon(
+                  Icons.videocam_rounded,
+                  color: AppTheme.accentPink,
+                ),
+                title: const Text(
+                  'Quay video trực tiếp',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                onTap: () => Navigator.pop(c, ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (source != null) {
+        await pickVideo(source, setModalState);
+      }
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final accent = colorFromHex(colorHex);
+          final iconPreset = VisualIcons.resolve(
+            iconKey: iconKey,
+            defaultKey: 'pin',
+          );
+          final canSave = !saving &&
+              !pickingMedia &&
+              (contentCtrl.text.trim().isNotEmpty || mediaList.isNotEmpty);
+
+          return Padding(
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.90,
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        VisualIconBadge(
+                          preset: iconPreset,
+                          size: 38,
+                          overrideColor: accent,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isEdit
+                                ? 'Chỉnh sửa Ghi chú vĩnh viễn'
+                                : 'Thêm Ghi chú vĩnh viễn',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Chọn Phần (Section) cho ghi chú
+                    Text(
+                      'Thuộc phần ghi chú:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.grey.shade300
+                            : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _MiniFilterPill(
+                            label: 'Ghi chú chung',
+                            active: sectionId == null || sectionId!.isEmpty,
+                            onTap: () => setModalState(() => sectionId = null),
+                          ),
+                          for (final sec in widget.permanentNoteSections) ...[
+                            const SizedBox(width: 6),
+                            _SectionColorPill(
+                              title: sec.title,
+                              color: colorFromHex(sec.colorHex),
+                              active: sectionId == sec.id,
+                              onTap: () =>
+                                  setModalState(() => sectionId = sec.id),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    TextField(
+                      controller: titleCtrl,
+                      maxLength: 100,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Tiêu đề ngắn (tùy chọn)',
+                        hintText: 'VD: OOP cơ bản, Nguyên tắc sống...',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: contentCtrl,
+                      maxLength: 3000,
+                      minLines: 3,
+                      maxLines: 6,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Nội dung ghi chú',
+                        hintText:
+                            'Ghi chú này sẽ luôn hiển thị trong phần đã chọn cho tới khi bạn xóa...',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Thanh đính kèm Ảnh / Chụp ảnh / Video (lưu cục bộ 100% HD)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSubtleSurface
+                            : AppTheme.lightSubtleSurface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color:
+                              isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.perm_media_rounded,
+                                size: 16,
+                                color: AppTheme.primaryDeep,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Ảnh & Video đính kèm (${mediaList.length}/12)',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              if (pickingMedia)
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _MediaActionButton(
+                                icon: Icons.photo_library_rounded,
+                                label: 'Chọn ảnh',
+                                color: AppTheme.primaryDeep,
+                                onTap: pickingMedia
+                                    ? null
+                                    : () => pickGalleryImages(setModalState),
+                              ),
+                              if (!kIsWeb)
+                                _MediaActionButton(
+                                  icon: Icons.camera_alt_rounded,
+                                  label: 'Chụp ảnh',
+                                  color: AppTheme.accentEmerald,
+                                  onTap: pickingMedia
+                                      ? null
+                                      : () => captureCameraImage(setModalState),
+                                ),
+                              _MediaActionButton(
+                                icon: Icons.videocam_rounded,
+                                label: 'Video',
+                                color: AppTheme.accentPink,
+                                onTap: pickingMedia
+                                    ? null
+                                    : () => openVideoSourcePicker(
+                                          ctx,
+                                          setModalState,
+                                        ),
+                              ),
+                            ],
+                          ),
+                          if (mediaStatusMsg != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              mediaStatusMsg!,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.accentCoral,
+                              ),
+                            ),
+                          ],
+                          if (mediaList.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              height: 84,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: mediaList.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (c, i) {
+                                  final item = mediaList[i];
+                                  return Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: item.attachment.isVideo
+                                            ? Container(
+                                                width: 108,
+                                                height: 84,
+                                                padding:
+                                                    const EdgeInsets.all(8),
+                                                decoration: const BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    colors: [
+                                                      Color(0xFF1E293B),
+                                                      Color(0xFF0F172A),
+                                                    ],
+                                                  ),
+                                                ),
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons
+                                                          .play_circle_fill_rounded,
+                                                      color: Colors.white,
+                                                      size: 28,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      item.attachment
+                                                                  .fileName ??
+                                                          'Video',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        color: Colors.white70,
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              )
+                                            : SizedBox(
+                                                width: 84,
+                                                height: 84,
+                                                child: item.newBytes != null
+                                                    ? Image.memory(
+                                                        item.newBytes!,
+                                                        fit: BoxFit.cover,
+                                                      )
+                                                    : _AsyncNoteMediaImage(
+                                                        mediaId:
+                                                            item.attachment.id,
+                                                        loader: widget
+                                                            .loadNoteMediaBytes,
+                                                        fit: BoxFit.cover,
+                                                      ),
+                                              ),
+                                      ),
+                                      Positioned(
+                                        top: 4,
+                                        right: 4,
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            setModalState(() {
+                                              final removed =
+                                                  mediaList.removeAt(i);
+                                              if (removed.newBytes == null) {
+                                                removedMediaIds.add(
+                                                  removed.attachment.id,
+                                                );
+                                              }
+                                            });
+                                          },
+                                          child: Container(
+                                            width: 22,
+                                            height: 22,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.7),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    Text(
+                      'Biểu tượng:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.grey.shade300
+                            : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    VisualIconPicker(
+                      selectedKey: iconKey,
+                      onSelected: (p) => setModalState(() => iconKey = p.key),
+                    ),
+                    const SizedBox(height: 12),
+                    ColorPickerRow(
+                      selectedHex: colorHex,
+                      label: 'Màu thẻ ghi chú:',
+                      onChanged: (hex) => setModalState(() => colorHex = hex),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: !canSave
+                          ? null
+                          : () async {
+                              setModalState(() => saving = true);
+                              final attachments =
+                                  mediaList.map((e) => e.attachment).toList();
+                              final bytesMap = <String, Uint8List>{
+                                for (final e in mediaList)
+                                  if (e.newBytes != null &&
+                                      e.newBytes!.isNotEmpty)
+                                    e.attachment.id: e.newBytes!,
+                              };
+                              final safeContent =
+                                  contentCtrl.text.trim().isNotEmpty
+                                      ? contentCtrl.text.trim()
+                                      : (titleCtrl.text.trim().isNotEmpty
+                                          ? titleCtrl.text.trim()
+                                          : 'Ghi chú kèm tệp đính kèm');
+                              try {
+                                if (isEdit) {
+                                  await widget.onUpdatePermanentNote?.call(
+                                    noteId: existing.id,
+                                    title: titleCtrl.text.trim(),
+                                    content: safeContent,
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                    sectionId: sectionId,
+                                    mediaItems: attachments,
+                                    mediaBytesToSave: bytesMap,
+                                    removedMediaIds: removedMediaIds,
+                                  );
+                                } else {
+                                  await widget.onCreatePermanentNote?.call(
+                                    title: titleCtrl.text.trim(),
+                                    content: safeContent,
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                    sectionId: sectionId,
+                                    mediaItems: attachments,
+                                    mediaBytesToSave: bytesMap,
+                                  );
+                                }
+                                if (mounted && _selectedSectionId != sectionId) {
+                                  setState(
+                                    () => _selectedSectionId = sectionId,
+                                  );
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => saving = false);
+                                }
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: const Icon(Icons.push_pin_rounded,
+                          color: Colors.white),
+                      label: Text(
+                        saving
+                            ? 'Đang lưu...'
+                            : (isEdit
+                                ? 'Lưu thay đổi'
+                                : 'Ghim ghi chú vĩnh viễn'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDeletePermanentNote(PermanentNoteModel note) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Xóa ghi chú vĩnh viễn?',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Ghi chú "${note.displayHeadline}" sẽ bị xóa khỏi danh sách ghi chú vĩnh viễn.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentCoral),
+            child: const Text('Xóa', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.onDeletePermanentNote?.call(note);
+    }
+  }
+
+  void _openFullScreenImageViewer(Uint8List bytes, {String? title}) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.94),
+      builder: (ctx) => Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 4.5,
+              child: Center(
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+          Positioned(
+            top: MediaQuery.of(ctx).padding.top + 10,
+            left: 16,
+            right: 12,
+            child: Row(
+              children: [
+                if ((title ?? '').trim().isNotEmpty)
+                  Expanded(
+                    child: Text(
+                      title!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                Material(
+                  color: Colors.black54,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _playAttachedVideo(NoteMediaAttachment video) async {
+    final bytes = await widget.loadNoteMediaBytes?.call(video.id);
+    if (!mounted) return;
+    if (bytes == null || bytes.isEmpty) {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Không tìm thấy tệp video trên thiết bị này.',
+        accent: AppTheme.accentCoral,
+      );
+      return;
+    }
+    await showNoteVideoPlayerDialog(
+      context,
+      mediaId: video.id,
+      bytes: bytes,
+      fileName: video.fileName,
+    );
+  }
+
+  void _openPermanentNoteDetail(PermanentNoteModel note) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final accent = colorFromHex(note.colorHex);
+    final iconPreset = VisualIcons.resolve(
+      iconKey: note.iconKey,
+      fallbackText: note.displayHeadline,
+      defaultKey: 'pin',
+    );
+    final section = _findSectionById(note.sectionId);
+    final hasSeparateTitle = note.title.isNotEmpty;
+    final imageItems = note.mediaItems.where((m) => m.isImage).toList();
+    final videoItems = note.mediaItems.where((m) => m.isVideo).toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+          ),
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                child: Row(
+                  children: [
+                    VisualIconBadge(
+                      preset: iconPreset,
+                      size: 38,
+                      overrideColor: accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Ghi chú Vĩnh viễn',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            section != null
+                                ? 'Phần: ${section.title}'
+                                : 'Ghi chú chung',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : AppTheme.lightSubtleSurface,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: isDark
+                                ? AppTheme.darkBorder
+                                : AppTheme.lightBorder,
+                          ),
+                        ),
+                        child: SelectableText(
+                          hasSeparateTitle ? note.title : note.content,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.45,
+                          ),
+                        ),
+                      ),
+                      if (hasSeparateTitle) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppTheme.darkSubtleSurface
+                                : AppTheme.lightSubtleSurface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppTheme.darkBorder
+                                  : AppTheme.lightBorder,
+                            ),
+                          ),
+                          child: SelectableText(
+                            note.content,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              height: 1.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (note.updatedAt != null || note.createdAt != null) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.schedule_rounded,
+                              size: 14,
+                              color: accent,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Cập nhật: ${AppDateUtils.formatDateTimeVn(note.updatedAt ?? note.createdAt!)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (imageItems.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Text(
+                          'HÌNH ẢNH ĐÍNH KÈM (${imageItems.length})',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: imageItems.map((img) {
+                            final side = imageItems.length == 1 ? 220.0 : 104.0;
+                            return _ClickableNoteMediaPhoto(
+                              media: img,
+                              size: side,
+                              loader: widget.loadNoteMediaBytes,
+                              onOpenFull: (bytes) => _openFullScreenImageViewer(
+                                bytes,
+                                title: img.fileName ?? note.displayHeadline,
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                      if (videoItems.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Text(
+                          'VIDEO ĐÍNH KÈM (${videoItems.length})',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final vid in videoItems) ...[
+                          InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => _playAttachedVideo(vid),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF1E293B),
+                                    Color(0xFF0F172A),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.accentPink
+                                          .withValues(alpha: 0.25),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: Colors.white,
+                                      size: 26,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          (vid.fileName ?? '').isNotEmpty
+                                              ? vid.fileName!
+                                              : 'Video đính kèm',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const Text(
+                                          'Chạm để mở trình phát video',
+                                          style: TextStyle(
+                                            color: Colors.white60,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Colors.white70,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ],
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _openPermanentNoteEditorSheet(existing: note);
+                            },
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            label: const Text(
+                              'Chỉnh sửa',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _confirmDeletePermanentNote(note);
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.accentCoral,
+                              side: BorderSide(
+                                color:
+                                    AppTheme.accentCoral.withValues(alpha: 0.4),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 17,
+                            ),
+                            label: const Text(
+                              'Xóa',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: isDark
+                                  ? const Color(0xFF1F3040)
+                                  : const Color(0xFFE2EFF7),
+                              foregroundColor: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                            ),
+                            child: const Text(
+                              'Đóng',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // ===========================================================================
+  // 3. MỤC TIÊU CUỘC ĐỜI (+50 XP) — PHẦN TÙY CHỈNH, PHÂN LOẠI & CHECKLIST CHẶNG
+  // ===========================================================================
+
+  LifeGoalSectionModel? _findLifeGoalSectionById(String? sectionId) {
+    final clean = (sectionId ?? '').trim();
+    if (clean.isEmpty) return null;
+    for (final s in widget.lifeGoalSections) {
+      if (s.id == clean) return s;
+    }
+    return null;
+  }
+
+  void _openLifeGoalSectionEditorSheet({LifeGoalSectionModel? existing}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final isEdit = existing != null;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    String colorHex = existing?.colorHex ?? '#0284C7';
+    String iconKey = VisualIcons.resolve(
+      iconKey: existing?.iconKey,
+      fallbackText: existing?.title,
+      defaultKey: 'flag',
+    ).key;
+    bool saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final accent = colorFromHex(colorHex);
+          final iconPreset = VisualIcons.resolve(
+            iconKey: iconKey,
+            defaultKey: 'flag',
+          );
+
+          return Padding(
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.86,
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        VisualIconBadge(
+                          preset: iconPreset,
+                          size: 38,
+                          overrideColor: accent,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isEdit
+                                ? 'Chỉnh sửa Phần Mục tiêu'
+                                : 'Tạo Phần Mục tiêu mới',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    if (!isEdit) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _kLifeGoalSectionSuggestions.map((s) {
+                          final sColor = colorFromHex(s.color);
+                          final picked = titleCtrl.text.trim().toLowerCase() ==
+                              s.title.toLowerCase();
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(99),
+                            onTap: () => setModalState(() {
+                              titleCtrl.text = s.title;
+                              colorHex = s.color;
+                              iconKey = s.icon;
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: picked
+                                    ? sColor
+                                    : (isDark
+                                        ? AppTheme.darkSubtleSurface
+                                        : AppTheme.lightSubtleSurface),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: picked
+                                      ? Colors.transparent
+                                      : (isDark
+                                          ? AppTheme.darkBorder
+                                          : AppTheme.lightBorder),
+                                ),
+                              ),
+                              child: Text(
+                                s.title,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: picked ? Colors.white : null,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      maxLength: 40,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Tên phần mục tiêu *',
+                        hintText: 'VD: Sự nghiệp, Tài chính, Du lịch...',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Biểu tượng phần:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.grey.shade300
+                            : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    VisualIconPicker(
+                      selectedKey: iconKey,
+                      onSelected: (p) => setModalState(() => iconKey = p.key),
+                    ),
+                    const SizedBox(height: 12),
+                    ColorPickerRow(
+                      selectedHex: colorHex,
+                      label: 'Màu sắc phần:',
+                      onChanged: (hex) => setModalState(() => colorHex = hex),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: saving || titleCtrl.text.trim().isEmpty
+                          ? null
+                          : () async {
+                              setModalState(() => saving = true);
+                              try {
+                                if (isEdit) {
+                                  await widget.onUpdateLifeGoalSection?.call(
+                                    sectionId: existing.id,
+                                    title: titleCtrl.text.trim(),
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                  );
+                                } else {
+                                  final newId = await widget
+                                      .onCreateLifeGoalSection
+                                      ?.call(
+                                    title: titleCtrl.text.trim(),
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                  );
+                                  if (newId != null &&
+                                      newId.isNotEmpty &&
+                                      mounted) {
+                                    setState(() {
+                                      _selectedLifeGoalSectionId = newId;
+                                      _selectedLifeGoalCategory = null;
+                                    });
+                                  }
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => saving = false);
+                                }
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.folder_special_rounded,
+                        color: Colors.white,
+                      ),
+                      label: Text(
+                        saving
+                            ? 'Đang lưu...'
+                            : (isEdit ? 'Lưu thay đổi' : 'Tạo phần mục tiêu'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    if (isEdit) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () {
+                                Navigator.pop(ctx);
+                                _confirmDeleteLifeGoalSection(existing);
+                              },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.accentCoral,
+                          side: BorderSide(
+                            color: AppTheme.accentCoral.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        label: const Text(
+                          'Xóa phần này',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteLifeGoalSection(
+    LifeGoalSectionModel section,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Xóa phần mục tiêu này?',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Phần "${section.title}" sẽ bị xóa. Các mục tiêu bên trong vẫn được giữ nguyên trong danh sách Tất cả.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentCoral),
+            child: const Text('Xóa phần', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      if (_selectedLifeGoalSectionId == section.id && mounted) {
+        setState(() => _selectedLifeGoalSectionId = null);
+      }
+      await widget.onDeleteLifeGoalSection?.call(section.id);
+    }
+  }
+
+  Future<void> _submitQuickLifeGoal() async {
+    final text = _lifeGoalCtrl.text.trim();
+    if (text.isEmpty || _savingLifeGoal) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.lightImpact();
+    setState(() => _savingLifeGoal = true);
+    try {
+      await widget.onCreateLifeGoal(
+        title: text,
+        category: _selectedLifeGoalCategory ?? LifeGoalCategory.lifetime,
+        sectionId: _selectedLifeGoalSectionId,
+        steps: const <LifeGoalStep>[],
+      );
+      _lifeGoalCtrl.clear();
+    } finally {
+      if (mounted) setState(() => _savingLifeGoal = false);
+    }
+  }
+
+  String _milestoneHintForCategory(LifeGoalCategory category) {
+    switch (category) {
+      case LifeGoalCategory.year:
+        return 'VD: Năm ${DateTime.now().year}, Quý 4/${DateTime.now().year}...';
+      case LifeGoalCategory.shortTerm:
+        return 'VD: Trong 2 năm tới, 2026–2028...';
+      case LifeGoalCategory.lifetime:
+        return 'VD: Năm 2035, Dài hạn...';
+    }
+  }
+
+  void _openLifeGoalEditorSheet({LifeGoalModel? existing}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final isEdit = existing != null;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final milestoneCtrl =
+        TextEditingController(text: existing?.targetMilestone ?? '');
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+    final newStepCtrl = TextEditingController();
+
+    LifeGoalCategory category = existing?.category ??
+        _selectedLifeGoalCategory ??
+        LifeGoalCategory.year;
+    String? goalSectionId =
+        isEdit ? existing.sectionId : _selectedLifeGoalSectionId;
+    final steps = <LifeGoalStep>[
+      if (existing != null) ...existing.steps,
+    ];
+    int stepSeq = 0;
+    bool saving = false;
+
+    void addStep(StateSetter setModalState) {
+      final text = newStepCtrl.text.trim();
+      if (text.isEmpty) return;
+      stepSeq += 1;
+      setModalState(() {
+        steps.add(
+          LifeGoalStep(
+            id: 'st_${DateTime.now().microsecondsSinceEpoch}_$stepSeq',
+            title: text,
+          ),
+        );
+        newStepCtrl.clear();
+      });
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final selectedSec = _findLifeGoalSectionById(goalSectionId);
+          final editorAccent =
+              selectedSec != null ? colorFromHex(selectedSec.colorHex) : category.color;
+          return Padding(
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.90,
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF0369A1), Color(0xFFD97706)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.emoji_events_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isEdit
+                                ? 'Chỉnh sửa Mục tiêu Cuộc đời'
+                                : 'Thêm Mục tiêu Cuộc đời',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Chọn Phần mục tiêu thống nhất (Trong năm / 1–3 năm / Cả đời + các Phần tùy chỉnh)
+                    Text(
+                      'Thuộc phần mục tiêu:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.grey.shade300
+                            : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        for (final cat in LifeGoalCategory.values)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setModalState(() {
+                              goalSectionId = null;
+                              category = cat;
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (selectedSec == null && category == cat)
+                                    ? cat.color
+                                    : cat.color.withValues(
+                                        alpha: isDark ? 0.14 : 0.08,
+                                      ),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: (selectedSec == null && category == cat)
+                                      ? cat.color
+                                      : cat.color.withValues(alpha: 0.30),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    cat.icon,
+                                    size: 14,
+                                    color: (selectedSec == null && category == cat)
+                                        ? Colors.white
+                                        : cat.color,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    cat.shortLabel,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: (selectedSec == null && category == cat)
+                                          ? Colors.white
+                                          : cat.color,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        for (final sec in widget.lifeGoalSections) ...[
+                          Builder(
+                            builder: (_) {
+                              final secColor = colorFromHex(sec.colorHex);
+                              final picked = selectedSec?.id == sec.id;
+                              final secIcon = VisualIcons.resolve(
+                                iconKey: sec.iconKey,
+                                fallbackText: sec.title,
+                                defaultKey: 'flag',
+                              ).icon;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => setModalState(
+                                  () => goalSectionId = sec.id,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: picked
+                                        ? secColor
+                                        : secColor.withValues(
+                                            alpha: isDark ? 0.14 : 0.08,
+                                          ),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: picked
+                                          ? secColor
+                                          : secColor.withValues(alpha: 0.30),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        secIcon,
+                                        size: 14,
+                                        color: picked ? Colors.white : secColor,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        sec.title,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: picked ? Colors.white : secColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    TextField(
+                      controller: titleCtrl,
+                      maxLength: 160,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Mục tiêu lớn của bạn *',
+                        hintText: 'VD: Tự do tài chính, Mua nhà cho bố mẹ...',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: milestoneCtrl,
+                      maxLength: 32,
+                      decoration: InputDecoration(
+                        labelText: 'Cột mốc dự kiến (tùy chọn)',
+                        hintText: selectedSec != null
+                            ? 'VD: Quý 4/${DateTime.now().year}, Trong năm nay...'
+                            : _milestoneHintForCategory(category),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Chia nhỏ các chặng / bước thực hiện
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSubtleSurface
+                            : AppTheme.lightSubtleSurface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: isDark
+                              ? AppTheme.darkBorder
+                              : AppTheme.lightBorder,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.checklist_rounded,
+                                size: 16,
+                                color: editorAccent,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Các bước / chặng cần đạt (${steps.length})',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: newStepCtrl,
+                                  maxLength: 100,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => addStep(setModalState),
+                                  decoration: const InputDecoration(
+                                    hintText: 'VD: Tiết kiệm quỹ khẩn cấp 6 tháng...',
+                                    counterText: '',
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              FilledButton(
+                                onPressed: () => addStep(setModalState),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: editorAccent,
+                                  minimumSize: const Size(44, 44),
+                                  padding: EdgeInsets.zero,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.add_rounded,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (steps.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            for (int i = 0; i < steps.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(
+                                  children: [
+                                    GestureDetector(
+                                      onTap: () => setModalState(() {
+                                        steps[i] = steps[i]
+                                            .copyWith(isDone: !steps[i].isDone);
+                                      }),
+                                      child: Icon(
+                                        steps[i].isDone
+                                            ? Icons.check_circle_rounded
+                                            : Icons.radio_button_unchecked,
+                                        size: 20,
+                                        color: steps[i].isDone
+                                            ? AppTheme.accentEmerald
+                                            : Colors.grey.shade500,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        steps[i].title,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          decoration: steps[i].isDone
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                          color: steps[i].isDone
+                                              ? Colors.grey.shade500
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () => setModalState(
+                                        () => steps.removeAt(i),
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    TextField(
+                      controller: noteCtrl,
+                      maxLength: 1000,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Tầm nhìn & Lý do quan trọng (tùy chọn)',
+                        hintText:
+                            'Ghi lại lý do mục tiêu này quan trọng với bạn...',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: saving || titleCtrl.text.trim().isEmpty
+                          ? null
+                          : () async {
+                              setModalState(() => saving = true);
+                              try {
+                                if (isEdit) {
+                                  await widget.onUpdateLifeGoal(
+                                    goalId: existing.id,
+                                    title: titleCtrl.text.trim(),
+                                    note: noteCtrl.text.trim(),
+                                    targetMilestone: milestoneCtrl.text.trim(),
+                                    category: category,
+                                    sectionId: goalSectionId,
+                                    steps: steps,
+                                  );
+                                } else {
+                                  await widget.onCreateLifeGoal(
+                                    title: titleCtrl.text.trim(),
+                                    note: noteCtrl.text.trim(),
+                                    targetMilestone: milestoneCtrl.text.trim(),
+                                    category: category,
+                                    sectionId: goalSectionId,
+                                    steps: steps,
+                                  );
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => saving = false);
+                                }
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: editorAccent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: const Icon(Icons.check_rounded, color: Colors.white),
+                      label: Text(
+                        saving
+                            ? 'Đang lưu...'
+                            : (isEdit ? 'Lưu thay đổi' : 'Lưu mục tiêu lớn'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteLifeGoal(LifeGoalModel goal) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Xóa Mục tiêu Cuộc đời?',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Mục tiêu "${goal.title}" sẽ bị xóa khỏi danh sách mục tiêu lớn của bạn.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentCoral),
+            child: const Text('Xóa', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.onDeleteLifeGoal(goal.id);
+    }
+  }
+
+  void _openLifeGoalDetail(LifeGoalModel goal) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final localSteps = List<LifeGoalStep>.from(goal.steps);
+    bool localCompleted = goal.isCompleted;
+    final goalSec = _findLifeGoalSectionById(goal.sectionId);
+    final baseColor =
+        goalSec != null ? colorFromHex(goalSec.colorHex) : goal.category.color;
+    final baseIcon = goalSec != null
+        ? VisualIcons.resolve(
+            iconKey: goalSec.iconKey,
+            fallbackText: goalSec.title,
+            defaultKey: 'flag',
+          ).icon
+        : goal.category.icon;
+    final baseLabel = goalSec != null ? goalSec.title : goal.category.label;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final accent = localCompleted ? AppTheme.accentEmerald : baseColor;
+          final doneSteps = localSteps.where((s) => s.isDone).length;
+          final ratio =
+              localSteps.isEmpty ? 0.0 : doneSteps / localSteps.length;
+
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          baseIcon,
+                          color: accent,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Mục tiêu Cuộc đời',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              localCompleted ? 'Đã chinh phục 🏆' : baseLabel,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppTheme.darkSubtleSurface
+                                : AppTheme.lightSubtleSurface,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppTheme.darkBorder
+                                  : AppTheme.lightBorder,
+                            ),
+                          ),
+                          child: SelectableText(
+                            goal.title,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Meta info card
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color:
+                                accent.withValues(alpha: isDark ? 0.12 : 0.06),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.24),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              _DetailMetaRow(
+                                icon: baseIcon,
+                                label: goalSec != null ? 'Thuộc phần' : 'Phân loại',
+                                value: baseLabel,
+                                color: baseColor,
+                              ),
+                              if ((goal.targetMilestone ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                _DetailMetaRow(
+                                  icon: Icons.flag_rounded,
+                                  label: 'Cột mốc dự kiến',
+                                  value: goal.targetMilestone!,
+                                  color: AppTheme.primaryDeep,
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              _DetailMetaRow(
+                                icon: localCompleted
+                                    ? Icons.verified_rounded
+                                    : Icons.rocket_launch_outlined,
+                                label: 'Trạng thái',
+                                value: localCompleted
+                                    ? (goal.isArchived
+                                        ? 'Đã chinh phục · Đã lưu trữ'
+                                        : 'Đã chinh phục')
+                                    : 'Đang theo đuổi',
+                                color: localCompleted
+                                    ? AppTheme.accentEmerald
+                                    : AppTheme.accentWarm,
+                              ),
+                              if (goal.completedAt != null && localCompleted) ...[
+                                const SizedBox(height: 8),
+                                _DetailMetaRow(
+                                  icon: Icons.schedule_rounded,
+                                  label: 'Chinh phục lúc',
+                                  value: AppDateUtils.formatDateTimeVn(
+                                    goal.completedAt!,
+                                  ),
+                                  color: AppTheme.accentEmerald,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+
+                        // Checklist các bước thực hiện (tick trực tiếp & đồng bộ 2 chiều với trạng thái Hoàn thành)
+                        if (localSteps.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Text(
+                                'LỘ TRÌNH THỰC HIỆN',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                '$doneSteps/${localSteps.length} bước · ${(ratio * 100).round()}%',
+                                style: AppTheme.monoStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: ratio,
+                              minHeight: 6,
+                              backgroundColor:
+                                  accent.withValues(alpha: 0.16),
+                              valueColor: AlwaysStoppedAnimation<Color>(accent),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppTheme.darkSubtleSurface
+                                  : AppTheme.lightSubtleSurface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder,
+                              ),
+                            ),
+                            child: Column(
+                              children: List.generate(localSteps.length, (i) {
+                                final st = localSteps[i];
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setModalState(() {
+                                      localSteps[i] =
+                                          st.copyWith(isDone: !st.isDone);
+                                      localCompleted = localSteps.isNotEmpty &&
+                                          localSteps.every((s) => s.isDone);
+                                    });
+                                    widget.onUpdateLifeGoalSteps?.call(
+                                      goal.id,
+                                      List<LifeGoalStep>.from(localSteps),
+                                    );
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 7,
+                                      horizontal: 4,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          st.isDone
+                                              ? Icons.check_circle_rounded
+                                              : Icons.radio_button_unchecked,
+                                          size: 20,
+                                          color: st.isDone
+                                              ? AppTheme.accentEmerald
+                                              : Colors.grey.shade500,
+                                        ),
+                                        const SizedBox(width: 9),
+                                        Expanded(
+                                          child: Text(
+                                            st.title,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              decoration: st.isDone
+                                                  ? TextDecoration.lineThrough
+                                                  : null,
+                                              color: st.isDone
+                                                  ? Colors.grey.shade500
+                                                  : null,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }),
+                            ),
+                          ),
+                        ],
+
+                        if ((goal.note ?? '').trim().isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Text(
+                            'TẦM NHÌN & GHI CHÚ',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppTheme.darkSubtleSurface
+                                  : AppTheme.lightSubtleSurface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder,
+                              ),
+                            ),
+                            child: SelectableText(
+                              goal.note!.trim(),
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (!localCompleted)
+                              FilledButton.icon(
+                                onPressed: () {
+                                  HapticFeedback.mediumImpact();
+                                  Navigator.pop(ctx);
+                                  widget.onToggleLifeGoal(
+                                    LifeGoalModel(
+                                      id: goal.id,
+                                      title: goal.title,
+                                      note: goal.note,
+                                      targetMilestone: goal.targetMilestone,
+                                      category: goal.category,
+                                      sectionId: goal.sectionId,
+                                      steps: List<LifeGoalStep>.from(localSteps),
+                                      isCompleted: false,
+                                      isArchived: goal.isArchived,
+                                      completedAt: goal.completedAt,
+                                      createdAt: goal.createdAt,
+                                    ),
+                                  );
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.accentEmerald,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 13,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.emoji_events_rounded,
+                                  size: 18,
+                                  color: Colors.white,
+                                ),
+                                label: const Text(
+                                  'Hoàn thành',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  widget.onToggleLifeGoal(
+                                    LifeGoalModel(
+                                      id: goal.id,
+                                      title: goal.title,
+                                      note: goal.note,
+                                      targetMilestone: goal.targetMilestone,
+                                      category: goal.category,
+                                      sectionId: goal.sectionId,
+                                      steps: List<LifeGoalStep>.from(localSteps),
+                                      isCompleted: true,
+                                      isArchived: goal.isArchived,
+                                      completedAt: goal.completedAt,
+                                      createdAt: goal.createdAt,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.undo_rounded, size: 17),
+                                label: const Text(
+                                  'Bỏ hoàn thành',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 13,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                              ),
+                            if ((localCompleted || goal.isArchived) &&
+                                widget.onArchiveLifeGoal != null)
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await widget.onArchiveLifeGoal?.call(
+                                    goal.id,
+                                    !goal.isArchived,
+                                  );
+                                },
+                                icon: Icon(
+                                  goal.isArchived
+                                      ? Icons.unarchive_rounded
+                                      : Icons.archive_outlined,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  goal.isArchived ? 'Khôi phục' : 'Lưu trữ',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.accentWarm,
+                                  side: BorderSide(
+                                    color: AppTheme.accentWarm
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 13,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openLifeGoalEditorSheet(existing: goal);
+                              },
+                              icon: const Icon(Icons.edit_outlined, size: 17),
+                              label: const Text(
+                                'Chỉnh sửa',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 13,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _confirmDeleteLifeGoal(goal);
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.accentCoral,
+                                side: BorderSide(
+                                  color: AppTheme.accentCoral
+                                      .withValues(alpha: 0.4),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 13,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 17,
+                              ),
+                              label: const Text(
+                                'Xóa',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: isDark
+                                    ? const Color(0xFF1F3040)
+                                    : const Color(0xFFE2EFF7),
+                                foregroundColor: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 13,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              child: const Text(
+                                'Đóng',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Kho lưu trữ Thư gửi Tương lai đã được mở.
+  void _openArchivedFutureLettersSheet(List<FutureLetterModel> archived) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+          ),
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.amberGradient,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.archive_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Thư Tương lai đã lưu trữ (${archived.length})',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const Text(
+                            'Các bức thư đã mở được lưu giữ riêng',
+                            style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: archived.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 34,
+                          horizontal: 24,
+                        ),
+                        child: Text(
+                          'Chưa có bức thư đã mở nào trong kho lưu trữ.\nMở một bức thư đã tới ngày và chọn "Lưu trữ" để giữ gọn gàng tại đây.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.45,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: archived.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final letter = archived[i];
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              showDeliveredLetterReaderSheet(
+                                context,
+                                letter: letter,
+                                loadLetterMediaBytes:
+                                    widget.loadFutureLetterMediaBytes,
+                                onMarkRead: widget.onMarkFutureLetterRead,
+                                onArchive: widget.onArchiveFutureLetter,
+                                onDelete: widget.onDeleteFutureLetter,
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : AppTheme.lightSubtleSurface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: AppTheme.accentWarm
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.drafts_rounded,
+                                    color: AppTheme.accentWarm,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          letter.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Nhận ${AppDateUtils.formatVn(letter.deliverDate)}',
+                                          style: AppTheme.monoStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.grey.shade500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () async {
+                                      Navigator.pop(ctx);
+                                      await widget.onArchiveFutureLetter(
+                                        letter,
+                                        false,
+                                      );
+                                    },
+                                    child: const Text(
+                                      'Khôi phục',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Kho lưu trữ Mục tiêu Cuộc đời đã hoàn thành.
+  void _openArchivedLifeGoalsSheet(List<LifeGoalModel> archived) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+          ),
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.emeraldGradient,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.emoji_events_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Mục tiêu đã lưu trữ (${archived.length})',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const Text(
+                            'Vẫn giữ trọn vẹn +50 XP & thành tích của bạn',
+                            style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: archived.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 34,
+                          horizontal: 24,
+                        ),
+                        child: Text(
+                          'Chưa có mục tiêu nào được lưu trữ.\nSau khi chinh phục một mục tiêu cuộc đời, mở chi tiết và chọn "Lưu trữ" để cất gọn vào bảo tàng thành tựu.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.45,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: archived.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final goal = archived[i];
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _openLifeGoalDetail(goal);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : AppTheme.lightSubtleSurface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: AppTheme.accentEmerald
+                                      .withValues(alpha: 0.38),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.verified_rounded,
+                                    color: AppTheme.accentEmerald,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          goal.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        if (goal.completedAt != null)
+                                          Text(
+                                            'Chinh phục ${AppDateUtils.formatDateTimeVn(goal.completedAt!)}',
+                                            style: AppTheme.monoStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppTheme.accentEmerald,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () async {
+                                      Navigator.pop(ctx);
+                                      await widget.onArchiveLifeGoal?.call(
+                                        goal.id,
+                                        false,
+                                      );
+                                    },
+                                    child: const Text(
+                                      'Khôi phục',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final todayIso = AppDateUtils.todayIso();
+    final isViewingToday = _viewingJournalDate == todayIso;
+
+    // 1. Dòng nhật ký của ngày đang xem
+    final dayEntries = widget.journalEntries
+        .where((e) => e.entryDate == _viewingJournalDate)
+        .toList();
+
+    // 2. Thư gửi Tương lai
+    final receivedLetters = widget.futureLetters
+        .where((l) => l.isDelivered() && !l.isArchived)
+        .toList()
+      ..sort((a, b) => b.deliverDate.compareTo(a.deliverDate));
+    final archivedLetters = widget.futureLetters
+        .where((l) => l.isDelivered() && l.isArchived)
+        .toList()
+      ..sort((a, b) => b.deliverDate.compareTo(a.deliverDate));
+    final sealedLetters = widget.futureLetters
+        .where((l) => !l.isDelivered())
+        .toList()
+      ..sort((a, b) => a.deliverDate.compareTo(b.deliverDate));
+    final unreadDeliveredCount =
+        receivedLetters.where((l) => !l.isRead).length;
+    final visibleLetters = [...receivedLetters, ...sealedLetters];
+
+    // 3. Ghi chú Vĩnh viễn — lọc chặt theo Phần đang mở
+    final activeSection = _findSectionById(_selectedSectionId);
+    final activeSectionKey = activeSection?.id ?? '';
+    final generalNotesCount = widget.permanentNotes
+        .where((n) => n.normalizedSectionId.isEmpty)
+        .length;
+    final visiblePermanentNotes = widget.permanentNotes
+        .where((n) => n.normalizedSectionId == activeSectionKey)
+        .toList();
+
+    // 4. Mục tiêu Cuộc đời — tách biệt hoàn toàn Phần tùy chỉnh & các phần mặc định + hỗ trợ Lưu trữ
+    final activeLifeGoals =
+        widget.lifeGoals.where((g) => !g.isArchived).toList();
+    final archivedLifeGoals =
+        widget.lifeGoals.where((g) => g.isArchived).toList();
+    final activeLifeSection =
+        _findLifeGoalSectionById(_selectedLifeGoalSectionId);
+    final filteredLifeGoals = activeLifeGoals.where((g) {
+      if (activeLifeSection != null) {
+        return g.normalizedSectionId == activeLifeSection.id;
+      }
+      if (_selectedLifeGoalCategory == null) return true;
+      return g.normalizedSectionId.isEmpty &&
+          g.category == _selectedLifeGoalCategory;
+    }).toList()
+      ..sort((a, b) {
+        if (a.isCompleted == b.isCompleted) return 0;
+        return a.isCompleted ? 1 : -1;
+      });
+    final completedLifeCount =
+        widget.lifeGoals.where((g) => g.isCompleted).length;
+    final totalLifeCount = widget.lifeGoals.length;
+    final lifeRatio =
+        totalLifeCount > 0 ? completedLifeCount / totalLifeCount : 0.0;
+
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 26),
+      children: [
+        // =====================================================================
+        // PHẦN 1: CUỐN NHẬT KÝ HẰNG NGÀY
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 0,
+          child: DepthCard(
+            accentGlow: AppTheme.accentLavender,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: AppTheme.lavenderGradient,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.accentLavender
+                                .withValues(alpha: 0.28),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.menu_book_rounded,
+                        color: Colors.white,
+                        size: 21,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Nhật ký mỗi ngày',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          Text(
+                            '${dayEntries.length} dòng · ${AppDateUtils.formatVn(_viewingJournalDate)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    BouncyTap(
+                      onTap: _openMultiDayJournalSheet,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : const Color(0xFFEAF6FF),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isDark
+                                ? AppTheme.darkBorder
+                                : AppTheme.lightBorder,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_stories_outlined,
+                              size: 15,
+                              color: isDark
+                                  ? AppTheme.babyBlueMid
+                                  : AppTheme.primaryDeep,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Nhiều ngày',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: isDark
+                                    ? AppTheme.babyBlueMid
+                                    : AppTheme.primaryDeep,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 11),
+
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppTheme.darkSubtleSurface
+                        : AppTheme.lightSubtleSurface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => _shiftJournalDate(-1),
+                        icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      Expanded(
+                        child: InkWell(
+                          onTap: _pickJournalDate,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  isViewingToday
+                                      ? 'Hôm nay · ${AppDateUtils.formatVn(_viewingJournalDate)}'
+                                      : AppDateUtils.formatVn(
+                                          _viewingJournalDate,
+                                        ),
+                                  style: AppTheme.monoStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: isViewingToday
+                                        ? (isDark
+                                            ? AppTheme.babyBlueMid
+                                            : AppTheme.primaryDeep)
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!isViewingToday)
+                        TextButton(
+                          onPressed: () => setState(
+                            () => _viewingJournalDate = todayIso,
+                          ),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            'Nay',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      IconButton(
+                        onPressed: () => _shiftJournalDate(1),
+                        icon: const Icon(Icons.chevron_right_rounded, size: 20),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
+
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _journalCtrl,
+                        maxLength: 3000,
+                        minLines: 1,
+                        maxLines: 4,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: isViewingToday
+                              ? 'Viết điều bạn muốn ghi lại hôm nay...'
+                              : 'Viết thêm dòng cho ngày ${AppDateUtils.formatVn(_viewingJournalDate)}...',
+                          counterText: '',
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    BouncyTap(
+                      onTap: _savingJournal ? null : _submitJournalLine,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          gradient: AppTheme.lavenderGradient,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppTheme.accentLavender
+                                  .withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: _savingJournal
+                            ? const Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.edit_note_rounded,
+                                color: Colors.white,
+                                size: 24,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                _RuledNotebookPage(
+                  entries: dayEntries,
+                  isDark: isDark,
+                  onTapEntry: _openJournalDetail,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // =====================================================================
+        // PHẦN 2: THƯ GỬI TƯƠNG LAI (PHỤ ĐỀ GỌN "x nhận · y chờ")
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 1,
+          child: DepthCard(
+            accentGlow: AppTheme.accentPink,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: AppTheme.pinkGradient,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.accentPink.withValues(alpha: 0.28),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.mail_lock_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Thư gửi Tương lai',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          Text(
+                            '${receivedLetters.length} nhận · ${sealedLetters.length} chờ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          _openArchivedFutureLettersSheet(archivedLetters),
+                      tooltip: 'Thư đã mở được lưu trữ',
+                      visualDensity: VisualDensity.compact,
+                      icon: Badge(
+                        isLabelVisible: archivedLetters.isNotEmpty,
+                        label: Text('${archivedLetters.length}'),
+                        child: const Icon(Icons.archive_outlined, size: 20),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: widget.onOpenMailbox,
+                      tooltip: 'Mở Hộp thư thông báo',
+                      visualDensity: VisualDensity.compact,
+                      icon: Badge(
+                        isLabelVisible: unreadDeliveredCount > 0,
+                        label: Text('$unreadDeliveredCount'),
+                        child: const Icon(Icons.inbox_outlined, size: 20),
+                      ),
+                    ),
+                    BouncyTap(
+                      onTap: () => showFutureLetterComposerSheet(
+                        context,
+                        loadLetterMediaBytes: widget.loadFutureLetterMediaBytes,
+                        onCreateLetter: widget.onCreateFutureLetter,
+                        onUpdateLetter: widget.onUpdateFutureLetter,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8.5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(13),
+                          gradient: AppTheme.pinkGradient,
+                          boxShadow: [
+                            BoxShadow(
+                              color:
+                                  AppTheme.accentPink.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.edit_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Viết thư',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                if (visibleLetters.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 20,
+                      horizontal: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      color: isDark
+                          ? AppTheme.darkSubtleSurface
+                          : AppTheme.lightSubtleSurface,
+                      border: Border.all(
+                        color:
+                            isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.forward_to_inbox_rounded,
+                          size: 27,
+                          color: AppTheme.primaryBrand.withValues(alpha: 0.55),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Hãy viết một lá thư gửi chính mình trong tương lai.\nNội dung sẽ được niêm phong bí mật cho tới đúng ngày mở thư!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.45,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 310),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: visibleLetters.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, idx) {
+                        final letter = visibleLetters[idx];
+                        final delivered = letter.isDelivered();
+                        final canEdit = letter.canEdit();
+                        final accent = delivered
+                            ? AppTheme.accentEmerald
+                            : (canEdit
+                                ? AppTheme.primaryDeep
+                                : AppTheme.accentWarm);
+
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () {
+                            if (delivered) {
+                              showDeliveredLetterReaderSheet(
+                                context,
+                                letter: letter,
+                                loadLetterMediaBytes:
+                                    widget.loadFutureLetterMediaBytes,
+                                onMarkRead: widget.onMarkFutureLetterRead,
+                                onArchive: widget.onArchiveFutureLetter,
+                                onDelete: widget.onDeleteFutureLetter,
+                              );
+                            } else {
+                              showSealedLetterInfoSheet(
+                                context,
+                                letter: letter,
+                                onEdit: canEdit
+                                    ? () => showFutureLetterComposerSheet(
+                                          context,
+                                          existing: letter,
+                                          loadLetterMediaBytes:
+                                              widget.loadFutureLetterMediaBytes,
+                                          onCreateLetter:
+                                              widget.onCreateFutureLetter,
+                                          onUpdateLetter:
+                                              widget.onUpdateFutureLetter,
+                                        )
+                                    : null,
+                                onDelete: letter.canDelete()
+                                    ? () => confirmDeleteFutureLetter(
+                                          context,
+                                          letter,
+                                          widget.onDeleteFutureLetter,
+                                        )
+                                    : null,
+                              );
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: delivered
+                                  ? AppTheme.accentEmerald.withValues(
+                                      alpha: isDark ? 0.12 : 0.07,
+                                    )
+                                  : (isDark
+                                      ? AppTheme.darkSubtleSurface
+                                      : AppTheme.lightSubtleSurface),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: delivered
+                                    ? AppTheme.accentEmerald
+                                        .withValues(alpha: 0.45)
+                                    : (isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.lightBorder),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: Icon(
+                                    delivered
+                                        ? (letter.isRead
+                                            ? Icons.drafts_rounded
+                                            : Icons.mark_email_unread_rounded)
+                                        : Icons.lock_rounded,
+                                    size: 18,
+                                    color: accent,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              letter.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          if (delivered && !letter.isRead)
+                                            Container(
+                                              margin: const EdgeInsets.only(
+                                                  left: 6),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.accentEmerald,
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: const Text(
+                                                'MỞ NGAY',
+                                                style: TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        delivered
+                                            ? 'Gửi: ${AppDateUtils.formatVn(letter.writtenDate)} · Đã nhận ${AppDateUtils.formatVn(letter.deliverDate)}'
+                                            : 'Gửi: ${AppDateUtils.formatVn(letter.writtenDate)} · Mở: ${AppDateUtils.formatVn(letter.deliverDate)} (còn ${letter.daysUntilDelivery()} ngày)',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTheme.monoStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.grey.shade500,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        delivered
+                                            ? 'Chạm để mở đọc toàn bộ bức thư'
+                                            : (canEdit
+                                                ? 'Đã ẩn nội dung · Còn ${letter.remainingEditDays()} ngày được sửa'
+                                                : 'Đã niêm phong tuyệt đối'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: accent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // =====================================================================
+        // PHẦN 3: GHI CHÚ VĨNH VIỄN (CHIA PHẦN TÁCH BIỆT + ĐÍNH KÈM ẢNH & VIDEO)
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 2,
+          child: DepthCard(
+            accentGlow: AppTheme.accentTeal,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: AppTheme.tealGradient,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.accentTeal.withValues(alpha: 0.28),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.push_pin_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Ghi chú Vĩnh viễn',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          Text(
+                            '${widget.permanentNotes.length} ghi chú',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    BouncyTap(
+                      onTap: () => _openPermanentNoteEditorSheet(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(13),
+                          gradient: AppTheme.tealGradient,
+                          boxShadow: [
+                            BoxShadow(
+                              color:
+                                  AppTheme.accentTeal.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.add_photo_alternate_rounded,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Chi tiết',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 11),
+
+                // Thanh chọn Phần ghi chú (VD: Ghi chú chung, Học tập, + Phần mới)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _SectionTabChip(
+                        title: 'Ghi chú chung',
+                        count: generalNotesCount,
+                        icon: Icons.push_pin_rounded,
+                        color: AppTheme.accentTeal,
+                        active: activeSection == null,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _selectedSectionId = null);
+                        },
+                      ),
+                      for (final sec in widget.permanentNoteSections) ...[
+                        const SizedBox(width: 7),
+                        _SectionTabChip(
+                          title: sec.title,
+                          count: widget.permanentNotes
+                              .where((n) => n.normalizedSectionId == sec.id)
+                              .length,
+                          icon: VisualIcons.resolve(
+                            iconKey: sec.iconKey,
+                            fallbackText: sec.title,
+                            defaultKey: 'code',
+                          ).icon,
+                          color: colorFromHex(sec.colorHex),
+                          active: activeSection?.id == sec.id,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedSectionId = sec.id);
+                          },
+                          onLongPress: () =>
+                              _openSectionEditorSheet(existing: sec),
+                          onManageTap: activeSection?.id == sec.id
+                              ? () => _openSectionEditorSheet(existing: sec)
+                              : null,
+                        ),
+                      ],
+                      const SizedBox(width: 7),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _openSectionEditorSheet(),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: isDark
+                                ? AppTheme.darkSubtleSurface
+                                : const Color(0xFFEAF6FF),
+                            border: Border.all(
+                              color: AppTheme.primaryBrand.withValues(
+                                alpha: 0.45,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.create_new_folder_outlined,
+                                size: 14,
+                                color: isDark
+                                    ? AppTheme.babyBlueMid
+                                    : AppTheme.primaryDeep,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '+ Phần mới',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? AppTheme.babyBlueMid
+                                      : AppTheme.primaryDeep,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
+
+                // Nhập nhanh ghi chú vào Phần đang chọn
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _permNoteCtrl,
+                        maxLength: 500,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _submitQuickPermanentNote(),
+                        decoration: InputDecoration(
+                          hintText: activeSection != null
+                              ? 'Ghi chú nhanh vào "${activeSection.title}"...'
+                              : 'Ghim nhanh vào Ghi chú chung...',
+                          counterText: '',
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    BouncyTap(
+                      onTap: _savingPermNote ? null : _submitQuickPermanentNote,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          gradient: activeSection != null
+                              ? LinearGradient(
+                                  colors: [
+                                    colorFromHex(activeSection.colorHex),
+                                    Color.lerp(
+                                      colorFromHex(activeSection.colorHex),
+                                      Colors.black,
+                                      0.18,
+                                    )!,
+                                  ],
+                                )
+                              : AppTheme.tealGradient,
+                          boxShadow: [
+                            BoxShadow(
+                              color: (activeSection != null
+                                      ? colorFromHex(activeSection.colorHex)
+                                      : AppTheme.accentTeal)
+                                  .withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: _savingPermNote
+                            ? const Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.push_pin_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                if (visiblePermanentNotes.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 18,
+                      horizontal: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      color: isDark
+                          ? AppTheme.darkSubtleSurface
+                          : AppTheme.lightSubtleSurface,
+                      border: Border.all(
+                        color:
+                            isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                      ),
+                    ),
+                    child: Text(
+                      activeSection != null
+                          ? 'Phần "${activeSection.title}" chưa có ghi chú nào.\nNhập nhanh ở trên hoặc bấm "Chi tiết" để đính kèm ảnh & video!'
+                          : 'Tạo các phần riêng (VD: Học tập, Tiếng Anh...) để phân loại ghi chú gọn gàng — hỗ trợ cả ảnh & video!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.45,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: visiblePermanentNotes.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, idx) {
+                        final note = visiblePermanentNotes[idx];
+                        final accent = colorFromHex(note.colorHex);
+                        final iconPreset = VisualIcons.resolve(
+                          iconKey: note.iconKey,
+                          fallbackText: note.displayHeadline,
+                          defaultKey: 'pin',
+                        );
+
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => _openPermanentNoteDetail(note),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  accent.withValues(
+                                    alpha: isDark ? 0.16 : 0.09,
+                                  ),
+                                  isDark
+                                      ? AppTheme.darkSubtleSurface
+                                      : Colors.white,
+                                ],
+                              ),
+                              border: Border.all(
+                                color: accent.withValues(
+                                  alpha: isDark ? 0.36 : 0.28,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                VisualIconBadge(
+                                  preset: iconPreset,
+                                  size: 36,
+                                  overrideColor: accent,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (note.title.isNotEmpty) ...[
+                                        Text(
+                                          note.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                      ],
+                                      Text(
+                                        note.content,
+                                        maxLines: note.title.isNotEmpty ? 2 : 3,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: note.title.isNotEmpty
+                                              ? 12.5
+                                              : 13.5,
+                                          fontWeight: note.title.isNotEmpty
+                                              ? FontWeight.w500
+                                              : FontWeight.w700,
+                                          height: 1.4,
+                                          color: note.title.isNotEmpty
+                                              ? (isDark
+                                                  ? Colors.grey.shade300
+                                                  : Colors.grey.shade700)
+                                              : null,
+                                        ),
+                                      ),
+                                      if (note.hasMedia) ...[
+                                        const SizedBox(height: 5),
+                                        Wrap(
+                                          spacing: 6,
+                                          children: [
+                                            if (note.imageCount > 0)
+                                              _LifeGoalChip(
+                                                icon: Icons.photo_rounded,
+                                                label: '${note.imageCount} ảnh',
+                                                color: AppTheme.primaryDeep,
+                                              ),
+                                            if (note.videoCount > 0)
+                                              _LifeGoalChip(
+                                                icon: Icons.videocam_rounded,
+                                                label:
+                                                    '${note.videoCount} video',
+                                                color: AppTheme.accentPink,
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // =====================================================================
+        // PHẦN 4: MỤC TIÊU CUỘC ĐỜI (BỎ DÒNG PHỤ ĐỀ, CHI TIẾT PHÂN LOẠI + CHẶNG)
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 3,
+          child: DepthCard(
+            accentGlow: AppTheme.accentWarm,
+            borderColor: AppTheme.accentAmber
+                .withValues(alpha: isDark ? 0.35 : 0.42),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark
+                  ? const [Color(0xFF132232), Color(0xFF1A1B16)]
+                  : const [Color(0xFFFFFFFF), Color(0xFFFFFBF2)],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(13),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0369A1), Color(0xFF0284C7)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0284C7).withValues(alpha: 0.28),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(13),
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFFDE047), Color(0xFFF59E0B)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.emoji_events_rounded,
+                              color: Color(0xFF451A03),
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          const Expanded(
+                            child: Text(
+                              'Mục tiêu Cuộc đời',
+                              style: TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () =>
+                                _openArchivedLifeGoalsSheet(archivedLifeGoals),
+                            tooltip: 'Mục tiêu đã lưu trữ',
+                            visualDensity: VisualDensity.compact,
+                            icon: Badge(
+                              isLabelVisible: archivedLifeGoals.isNotEmpty,
+                              label: Text('${archivedLifeGoals.length}'),
+                              backgroundColor: const Color(0xFFF59E0B),
+                              child: const Icon(
+                                Icons.archive_outlined,
+                                size: 20,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          BouncyTap(
+                            onTap: () => _openLifeGoalEditorSheet(),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add_rounded,
+                                    size: 15,
+                                    color: Colors.white,
+                                  ),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Chi tiết',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 11),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: Container(
+                                height: 6.5,
+                                color: Colors.white.withValues(alpha: 0.22),
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween<double>(
+                                    begin: 0,
+                                    end: lifeRatio,
+                                  ),
+                                  duration: const Duration(milliseconds: 450),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (context, v, _) =>
+                                      FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: v,
+                                    child: Container(
+                                      decoration: const BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            Color(0xFFFDE047),
+                                            Color(0xFFF59E0B),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            '$completedLifeCount/$totalLifeCount chinh phục',
+                            style: AppTheme.monoStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFFFDE047),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
+
+                // Thanh chọn Phần mục tiêu thống nhất (Tất cả / Trong năm / 1–3 năm / Cả đời + Phần tùy chỉnh + Phần mới)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _SectionTabChip(
+                        title: 'Tất cả',
+                        count: activeLifeGoals.length,
+                        icon: Icons.stars_rounded,
+                        color: AppTheme.primaryDeep,
+                        active: activeLifeSection == null &&
+                            _selectedLifeGoalCategory == null,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _selectedLifeGoalSectionId = null;
+                            _selectedLifeGoalCategory = null;
+                          });
+                        },
+                      ),
+                      for (final cat in LifeGoalCategory.values) ...[
+                        const SizedBox(width: 7),
+                        _SectionTabChip(
+                          title: cat.shortLabel,
+                          count: activeLifeGoals
+                              .where(
+                                (g) =>
+                                    g.normalizedSectionId.isEmpty &&
+                                    g.category == cat,
+                              )
+                              .length,
+                          icon: cat.icon,
+                          color: cat.color,
+                          active: activeLifeSection == null &&
+                              _selectedLifeGoalCategory == cat,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _selectedLifeGoalSectionId = null;
+                              _selectedLifeGoalCategory = cat;
+                            });
+                          },
+                        ),
+                      ],
+                      for (final sec in widget.lifeGoalSections) ...[
+                        const SizedBox(width: 7),
+                        _SectionTabChip(
+                          title: sec.title,
+                          count: activeLifeGoals
+                              .where((g) => g.normalizedSectionId == sec.id)
+                              .length,
+                          icon: VisualIcons.resolve(
+                            iconKey: sec.iconKey,
+                            fallbackText: sec.title,
+                            defaultKey: 'flag',
+                          ).icon,
+                          color: colorFromHex(sec.colorHex),
+                          active: activeLifeSection?.id == sec.id,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _selectedLifeGoalSectionId = sec.id;
+                              _selectedLifeGoalCategory = null;
+                            });
+                          },
+                          onLongPress: () =>
+                              _openLifeGoalSectionEditorSheet(existing: sec),
+                          onManageTap: activeLifeSection?.id == sec.id
+                              ? () => _openLifeGoalSectionEditorSheet(
+                                    existing: sec,
+                                  )
+                              : null,
+                        ),
+                      ],
+                      const SizedBox(width: 7),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _openLifeGoalSectionEditorSheet(),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: isDark
+                                ? AppTheme.darkSubtleSurface
+                                : const Color(0xFFEAF6FF),
+                            border: Border.all(
+                              color: AppTheme.primaryBrand.withValues(
+                                alpha: 0.45,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.create_new_folder_outlined,
+                                size: 14,
+                                color: isDark
+                                    ? AppTheme.babyBlueMid
+                                    : AppTheme.primaryDeep,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '+ Phần mới',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? AppTheme.babyBlueMid
+                                      : AppTheme.primaryDeep,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
+
+                // Nhập nhanh 1 mục tiêu lớn
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _lifeGoalCtrl,
+                        maxLength: 160,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _submitQuickLifeGoal(),
+                        decoration: InputDecoration(
+                          hintText: activeLifeSection != null
+                              ? 'Thêm mục tiêu vào phần "${activeLifeSection.title}"...'
+                              : (_selectedLifeGoalCategory != null
+                                  ? 'Thêm nhanh ${_selectedLifeGoalCategory!.label.toLowerCase()}...'
+                                  : 'Thêm nhanh một mục tiêu lớn của cuộc đời...'),
+                          counterText: '',
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    BouncyTap(
+                      onTap: _savingLifeGoal ? null : _submitQuickLifeGoal,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color:
+                                  AppTheme.accentAmber.withValues(alpha: 0.30),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: _savingLifeGoal
+                            ? const Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.flag_rounded,
+                                color: Colors.white,
+                                size: 21,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                if (filteredLifeGoals.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 22,
+                      horizontal: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      color: isDark
+                          ? AppTheme.darkSubtleSurface
+                          : Colors.white.withValues(alpha: 0.85),
+                      border: Border.all(
+                        color: AppTheme.accentAmber.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.stars_rounded,
+                          size: 28,
+                          color: AppTheme.accentAmber.withValues(alpha: 0.65),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          activeLifeSection != null
+                              ? 'Phần "${activeLifeSection.title}" chưa có mục tiêu nào. Nhập nhanh ở trên hoặc bấm "Chi tiết" để thêm!'
+                              : (_selectedLifeGoalCategory != null
+                                  ? 'Chưa có ${_selectedLifeGoalCategory!.label.toLowerCase()} nào. Bấm "Chi tiết" để lập mục tiêu kèm các chặng thực hiện!'
+                                  : 'Ghi lại những mục tiêu năm, trung hạn, cả đời hoặc chia theo từng phần riêng để theo dõi từng bước chinh phục.'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.45,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  _LifeGoalNotebookPage(
+                    goals: filteredLifeGoals,
+                    isDark: isDark,
+                    resolveAccent: (goal) {
+                      final goalSec = _findLifeGoalSectionById(goal.sectionId);
+                      return goalSec != null
+                          ? colorFromHex(goalSec.colorHex)
+                          : goal.category.color;
+                    },
+                    onToggleGoal: widget.onToggleLifeGoal,
+                    onToggleStep: (goal, stepIndex) {
+                      HapticFeedback.selectionClick();
+                      final updated = List<LifeGoalStep>.from(goal.steps);
+                      final st = updated[stepIndex];
+                      updated[stepIndex] = st.copyWith(isDone: !st.isDone);
+                      widget.onUpdateLifeGoalSteps?.call(goal.id, updated);
+                    },
+                    onOpenDetail: _openLifeGoalDetail,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Giao diện sổ tay tối giản kiểu Nhật ký dành riêng cho Mục tiêu Cuộc đời:
+/// - Trang giấy có lề trái, số thứ tự & đường kẻ ngang phân tách rõ ràng (khác hẳn Việc hằng ngày).
+/// - Dùng ô tick VUÔNG sắc nét thay cho hình tròn; ẩn toàn bộ badge phụ bên ngoài (chỉ xem trong chi tiết).
+/// - Khi mục tiêu có lộ trình, hiển thị trực tiếp các bước lộ trình theo kiểu Header 2 thụt lề,
+///   chữ in nghiêng kèm ô tick vuông có thể tick ngay bên ngoài!
+class _LifeGoalNotebookPage extends StatelessWidget {
+  const _LifeGoalNotebookPage({
+    required this.goals,
+    required this.isDark,
+    required this.resolveAccent,
+    required this.onToggleGoal,
+    required this.onToggleStep,
+    required this.onOpenDetail,
+  });
+
+  final List<LifeGoalModel> goals;
+  final bool isDark;
+  final Color Function(LifeGoalModel goal) resolveAccent;
+  final ValueChanged<LifeGoalModel> onToggleGoal;
+  final void Function(LifeGoalModel goal, int stepIndex) onToggleStep;
+  final ValueChanged<LifeGoalModel> onOpenDetail;
+
+  @override
+  Widget build(BuildContext context) {
+    final ruleColor = isDark
+        ? AppTheme.accentAmber.withValues(alpha: 0.16)
+        : const Color(0xFFFDE68A).withValues(alpha: 0.72);
+    final marginColor = isDark
+        ? const Color(0xFFF43F5E).withValues(alpha: 0.30)
+        : const Color(0xFFFDA4AF).withValues(alpha: 0.58);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0E1721) : const Color(0xFFFFFEFA),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDark
+              ? AppTheme.darkBorder
+              : AppTheme.accentAmber.withValues(alpha: 0.34),
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: ListView.builder(
+            shrinkWrap: true,
+            physics: const ClampingScrollPhysics(),
+            itemCount: goals.length,
+            itemBuilder: (context, idx) {
+              final goal = goals[idx];
+              final accent = resolveAccent(goal);
+              final isLast = idx == goals.length - 1;
+
+              return Container(
+                decoration: BoxDecoration(
+                  color: goal.isCompleted
+                      ? AppTheme.accentEmerald.withValues(
+                          alpha: isDark ? 0.08 : 0.04,
+                        )
+                      : null,
+                  border: isLast
+                      ? null
+                      : Border(
+                          bottom: BorderSide(color: ruleColor, width: 1),
+                        ),
+                ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Cột lề trái đánh số thứ tự kiểu trang sổ
+                      Container(
+                        width: 34,
+                        padding: const EdgeInsets.only(top: 13),
+                        alignment: Alignment.topCenter,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            right: BorderSide(color: marginColor, width: 1.2),
+                          ),
+                        ),
+                        child: Text(
+                          '${idx + 1}'.padLeft(2, '0'),
+                          style: AppTheme.monoStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: goal.isCompleted
+                                ? AppTheme.accentEmerald
+                                : Colors.grey.shade500,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(11, 11, 12, 11),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Header 1: Ô tick vuông + Tiêu đề Mục tiêu tối giản
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: _SquareGoalCheckbox(
+                                      checked: goal.isCompleted,
+                                      size: 21,
+                                      radius: 6,
+                                      borderColor: accent,
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        onToggleGoal(goal);
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () => onOpenDetail(goal),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 1,
+                                        ),
+                                        child: Text(
+                                          goal.title,
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.32,
+                                            letterSpacing: -0.15,
+                                            decoration: goal.isCompleted
+                                                ? TextDecoration.lineThrough
+                                                : null,
+                                            color: goal.isCompleted
+                                                ? Colors.grey.shade500
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+
+                              // Header 2: Lộ trình chi tiết ngay bên ngoài (thụt lề + tick vuông + in nghiêng)
+                              if (goal.steps.isNotEmpty) ...[
+                                const SizedBox(height: 7),
+                                Container(
+                                  margin: const EdgeInsets.only(left: 10),
+                                  padding: const EdgeInsets.only(left: 12),
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: (goal.isCompleted
+                                                ? AppTheme.accentEmerald
+                                                : accent)
+                                            .withValues(alpha: 0.34),
+                                        width: 1.6,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: List.generate(
+                                      goal.steps.length,
+                                      (sIdx) {
+                                        final step = goal.steps[sIdx];
+                                        return Padding(
+                                          padding: EdgeInsets.only(
+                                            bottom: sIdx < goal.steps.length - 1
+                                                ? 6
+                                                : 0,
+                                          ),
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(7),
+                                            onTap: () =>
+                                                onToggleStep(goal, sIdx),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                vertical: 2,
+                                              ),
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      top: 1.5,
+                                                    ),
+                                                    child: _SquareGoalCheckbox(
+                                                      checked: step.isDone,
+                                                      size: 16,
+                                                      radius: 4.5,
+                                                      borderColor: accent
+                                                          .withValues(
+                                                        alpha: 0.72,
+                                                      ),
+                                                      onTap: () => onToggleStep(
+                                                        goal,
+                                                        sIdx,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      step.title,
+                                                      style: TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontStyle:
+                                                            FontStyle.italic,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        height: 1.35,
+                                                        decoration: step.isDone
+                                                            ? TextDecoration
+                                                                .lineThrough
+                                                            : null,
+                                                        color: step.isDone
+                                                            ? Colors
+                                                                .grey.shade500
+                                                            : (isDark
+                                                                ? Colors.grey
+                                                                    .shade300
+                                                                : const Color(
+                                                                    0xFF334155,
+                                                                  )),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ô tick hình vuông sắc nét dành riêng cho Mục tiêu Cuộc đời & các bước lộ trình.
+class _SquareGoalCheckbox extends StatelessWidget {
+  const _SquareGoalCheckbox({
+    required this.checked,
+    required this.size,
+    required this.radius,
+    required this.borderColor,
+    required this.onTap,
+  });
+
+  final bool checked;
+  final double size;
+  final double radius;
+  final Color borderColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: checked ? AppTheme.accentEmerald : Colors.transparent,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: checked ? AppTheme.accentEmerald : borderColor,
+            width: checked ? 1.8 : 1.7,
+          ),
+        ),
+        child: checked
+            ? Icon(
+                Icons.check_rounded,
+                size: size * 0.72,
+                color: Colors.white,
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+/// Giao diện trang giấy cuốn tập có đường lề trái & các đường kẻ ngang rõ ràng.
+class _RuledNotebookPage extends StatelessWidget {
+  const _RuledNotebookPage({
+    required this.entries,
+    required this.isDark,
+    required this.onTapEntry,
+    this.compact = false,
+  });
+
+  final List<JournalEntryModel> entries;
+  final bool isDark;
+  final ValueChanged<JournalEntryModel> onTapEntry;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final ruleColor = isDark
+        ? AppTheme.primaryBrand.withValues(alpha: 0.16)
+        : const Color(0xFFBAE6FD).withValues(alpha: 0.65);
+    final marginColor = isDark
+        ? const Color(0xFFF43F5E).withValues(alpha: 0.28)
+        : const Color(0xFFFDA4AF).withValues(alpha: 0.55);
+
+    if (entries.isEmpty) {
+      return Container(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0E1721) : const Color(0xFFFCFEFF),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(17),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: 34,
+                child: Container(width: 1.2, color: marginColor),
+              ),
+              Column(
+                children: List.generate(3, (i) {
+                  return Container(
+                    height: 36,
+                    width: double.infinity,
+                    padding: const EdgeInsets.only(left: 44, right: 14),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: i < 2
+                            ? BorderSide(color: ruleColor, width: 1)
+                            : BorderSide.none,
+                      ),
+                    ),
+                    child: i == 1
+                        ? Text(
+                            'Trang nhật ký trống — viết dòng đầu tiên ở trên nhé...',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontStyle: FontStyle.italic,
+                              color: Colors.grey.shade500,
+                            ),
+                          )
+                        : null,
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0E1721) : const Color(0xFFFCFEFF),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: compact ? double.infinity : 320,
+          ),
+          child: ListView.builder(
+            shrinkWrap: true,
+            physics: compact
+                ? const NeverScrollableScrollPhysics()
+                : const ClampingScrollPhysics(),
+            itemCount: entries.length,
+            itemBuilder: (context, idx) {
+              final entry = entries[idx];
+              return InkWell(
+                onTap: () => onTapEntry(entry),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: ruleColor, width: 1),
+                    ),
+                  ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          width: 34,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              right: BorderSide(color: marginColor, width: 1.2),
+                            ),
+                          ),
+                          child: Text(
+                            '${idx + 1}',
+                            style: AppTheme.monoStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    entry.content,
+                                    maxLines: compact ? 2 : 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                ),
+                                if (entry.displayShortTime.isNotEmpty) ...[
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    entry.displayShortTime,
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? AppTheme.babyBlueMid
+                                              .withValues(alpha: 0.85)
+                                          : AppTheme.primaryDeep
+                                              .withValues(alpha: 0.78),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTabChip extends StatelessWidget {
+  const _SectionTabChip({
+    required this.title,
+    required this.count,
+    required this.icon,
+    required this.color,
+    required this.active,
+    required this.onTap,
+    this.onLongPress,
+    this.onManageTap,
+  });
+
+  final String title;
+  final int count;
+  final IconData icon;
+  final Color color;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onManageTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: active
+              ? color
+              : (isDark
+                  ? AppTheme.darkSubtleSurface
+                  : color.withValues(alpha: 0.08)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: active ? color : color.withValues(alpha: 0.30),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: active ? Colors.white : color,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : null,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
+              decoration: BoxDecoration(
+                color: active
+                    ? Colors.white.withValues(alpha: 0.24)
+                    : color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                '$count',
+                style: AppTheme.monoStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : color,
+                ),
+              ),
+            ),
+            if (onManageTap != null) ...[
+              const SizedBox(width: 4),
+              GestureDetector(
+                onTap: onManageTap,
+                child: const Icon(
+                  Icons.tune_rounded,
+                  size: 14,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionColorPill extends StatelessWidget {
+  const _SectionColorPill({
+    required this.title,
+    required this.color,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String title;
+  final Color color;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? color
+              : (isDark
+                  ? AppTheme.darkSubtleSurface
+                  : color.withValues(alpha: 0.09)),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: active ? color : color.withValues(alpha: 0.30),
+          ),
+        ),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MediaActionButton extends StatelessWidget {
+  const _MediaActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.30)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AsyncNoteMediaImage extends StatefulWidget {
+  const _AsyncNoteMediaImage({
+    required this.mediaId,
+    required this.loader,
+    this.fit = BoxFit.cover,
+  });
+
+  final String mediaId;
+  final Future<Uint8List?> Function(String mediaId)? loader;
+  final BoxFit fit;
+
+  @override
+  State<_AsyncNoteMediaImage> createState() => _AsyncNoteMediaImageState();
+}
+
+class _AsyncNoteMediaImageState extends State<_AsyncNoteMediaImage> {
+  Future<Uint8List?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.loader?.call(widget.mediaId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List?>(
+      future: _future,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(bytes, fit: widget.fit);
+        }
+        return Container(
+          color: Colors.grey.withValues(alpha: 0.14),
+          alignment: Alignment.center,
+          child: snap.connectionState == ConnectionState.waiting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.broken_image_outlined, color: Colors.grey),
+        );
+      },
+    );
+  }
+}
+
+class _ClickableNoteMediaPhoto extends StatefulWidget {
+  const _ClickableNoteMediaPhoto({
+    required this.media,
+    required this.size,
+    required this.loader,
+    required this.onOpenFull,
+  });
+
+  final NoteMediaAttachment media;
+  final double size;
+  final Future<Uint8List?> Function(String mediaId)? loader;
+  final ValueChanged<Uint8List> onOpenFull;
+
+  @override
+  State<_ClickableNoteMediaPhoto> createState() =>
+      _ClickableNoteMediaPhotoState();
+}
+
+class _ClickableNoteMediaPhotoState extends State<_ClickableNoteMediaPhoto> {
+  Future<Uint8List?>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.loader?.call(widget.media.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List?>(
+      future: _future,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        return GestureDetector(
+          onTap: bytes != null && bytes.isNotEmpty
+              ? () => widget.onOpenFull(bytes)
+              : null,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: bytes != null && bytes.isNotEmpty
+                  ? Image.memory(bytes, fit: BoxFit.cover)
+                  : Container(
+                      color: Colors.grey.withValues(alpha: 0.14),
+                      alignment: Alignment.center,
+                      child: snap.connectionState == ConnectionState.waiting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.grey,
+                            ),
+                    ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DetailMetaRow extends StatelessWidget {
+  const _DetailMetaRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Text(
+          '$label: ',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey.shade500,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniFilterPill extends StatelessWidget {
+  const _MiniFilterPill({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? AppTheme.primaryDeep
+              : (isDark
+                  ? AppTheme.darkSubtleSurface
+                  : const Color(0xFFEAF6FF)),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: active
+                ? AppTheme.primaryDeep
+                : (isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: active
+                ? Colors.white
+                : (isDark ? AppTheme.babyBlueMid : AppTheme.primaryDeep),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LifeGoalChip extends StatelessWidget {
+  const _LifeGoalChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11.5, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "lifelog-b0fa3",
+          "appId": "1:396370330119:android:ea2708a2c0d1a46891e0a2",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "lifelog-b0fa3",
+          "configurations": {
+            "android": "1:396370330119:android:ea2708a2c0d1a46891e0a2",
+            "web": "1:396370330119:web:878021b4b49672dd91e0a2"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}

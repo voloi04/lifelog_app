@@ -1,0 +1,1965 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lifelog_app/core/constants/system_quotes.dart';
+import 'package:lifelog_app/core/constants/visual_icons.dart';
+import 'package:lifelog_app/core/theme/app_theme.dart';
+import 'package:lifelog_app/core/utils/date_utils.dart';
+import 'package:lifelog_app/core/utils/lunar_calendar.dart';
+import 'package:lifelog_app/models/activity_model.dart';
+import 'package:lifelog_app/models/calendar_model.dart';
+import 'package:lifelog_app/models/day_counter_model.dart';
+import 'package:lifelog_app/models/future_letter_model.dart';
+import 'package:lifelog_app/models/gamification_model.dart';
+import 'package:lifelog_app/models/journal_entry_model.dart';
+import 'package:lifelog_app/models/life_goal_model.dart';
+import 'package:lifelog_app/models/metric_model.dart';
+import 'package:lifelog_app/models/moment_model.dart';
+import 'package:lifelog_app/models/permanent_note_model.dart';
+import 'package:lifelog_app/models/social_model.dart';
+import 'package:lifelog_app/screens/admin/admin_tab.dart';
+import 'package:lifelog_app/screens/friends/friends_tab.dart';
+import 'package:lifelog_app/screens/journal/future_mailbox_sheet.dart';
+import 'package:lifelog_app/screens/journal/journal_tab.dart';
+import 'package:lifelog_app/screens/moments/moments_tab.dart';
+import 'package:lifelog_app/screens/stats/stats_tab.dart';
+import 'package:lifelog_app/services/auth_service.dart';
+import 'package:lifelog_app/services/backup_service.dart';
+import 'package:lifelog_app/services/moment_photo_cache.dart';
+import 'package:lifelog_app/widgets/activities_card.dart';
+import 'package:lifelog_app/widgets/color_picker_row.dart';
+import 'package:lifelog_app/widgets/premium_ui.dart';
+import 'package:lifelog_app/widgets/xp_streak_card.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  test('GamificationSummary computes RPG level and streak accurately', () {
+    final today = DateTime.now();
+    final yesterday = today.subtract(const Duration(days: 1));
+    final summary = GamificationSummary.compute(
+      totalXp: 150,
+      activeDateSet: {
+        AppDateUtils.toIsoDate(yesterday),
+        AppDateUtils.toIsoDate(today),
+      },
+    );
+
+    expect(summary.level, 2);
+    expect(summary.currentStreak, 2);
+    expect(summary.bestStreak, 2);
+    expect(summary.last7Days.length, 7);
+  });
+
+  test('ActivityWithStats counts week, month, year, and all-time logs accurately', () {
+    const activity = ActivityModel(
+      id: 'act-1',
+      name: 'Chạy bộ',
+      colorHex: '#10B981',
+      showWeek: true,
+      showMonth: true,
+      showYear: true,
+      showTotal: true,
+      isArchived: false,
+    );
+
+    final logs = <ActivityLogModel>[
+      const ActivityLogModel(id: '1', activityId: 'act-1', loggedDate: '2026-11-29', count: 1),
+      const ActivityLogModel(id: '2', activityId: 'act-1', loggedDate: '2026-11-24', count: 1),
+      const ActivityLogModel(id: '3', activityId: 'act-1', loggedDate: '2026-11-05', count: 2),
+      const ActivityLogModel(id: '4', activityId: 'act-1', loggedDate: '2026-06-10', count: 1),
+      const ActivityLogModel(id: '5', activityId: 'act-1', loggedDate: '2025-12-31', count: 3),
+      const ActivityLogModel(id: '6', activityId: 'act-other', loggedDate: '2026-11-29', count: 5),
+    ];
+
+    final stats = ActivityWithStats.compute(
+      activity: activity,
+      allLogs: logs,
+      selectedDate: '2026-11-29',
+    );
+
+    expect(stats.weekCount, 2);
+    expect(stats.monthCount, 4);
+    expect(stats.monthNumber, 11);
+    expect(stats.yearCount, 5);
+    expect(stats.yearNumber, 2026);
+    expect(stats.allTimeCount, 8);
+  });
+
+  test('DayCounterModel computes UNTIL and SINCE days accurately', () {
+    final today = DateTime.now();
+    final future = AppDateUtils.toIsoDate(today.add(const Duration(days: 10)));
+    final past = AppDateUtils.toIsoDate(today.subtract(const Duration(days: 7)));
+
+    final untilCounter = DayCounterModel(
+      id: 'c1',
+      title: 'Tốt nghiệp',
+      referenceDate: future,
+      mode: CounterMode.until,
+      colorHex: '#F59E0B',
+      isArchived: false,
+    );
+    final sinceCounter = DayCounterModel(
+      id: 'c2',
+      title: 'Kỷ luật',
+      referenceDate: past,
+      mode: CounterMode.since,
+      colorHex: '#10B981',
+      isArchived: false,
+    );
+
+    expect(untilCounter.displayDays, 10);
+    expect(sinceCounter.displayDays, 7);
+  });
+
+  test('BmiInfo and MetricWithLogs formatting work accurately', () {
+    final bmi = BmiInfo.compute(weightKg: 62, heightCm: 170);
+    expect(bmi, isNotNull);
+    expect(bmi!.bmi, 21.5);
+    expect(bmi.label, 'Cân đối');
+
+    expect(MetricWithLogs.formatValue(1500000, 'VND'), '1,500,000');
+    expect(MetricWithLogs.formatValue(62.5, 'kg'), '62.5');
+    expect(MetricWithLogs.formatValue(170.0, 'cm'), '170');
+  });
+
+  test('VietnameseLunarCalendar converts Tet Nguyen Dan & holidays accurately (UTC+7)', () {
+    final tet2025 = VietnameseLunarCalendar.convertSolarToLunar(29, 1, 2025);
+    expect(tet2025.day, 1);
+    expect(tet2025.month, 1);
+    expect(tet2025.year, 2025);
+    expect(tet2025.canChiYear, 'Ất Tỵ');
+
+    final tet2026 = VietnameseLunarCalendar.convertSolarToLunar(17, 2, 2026);
+    expect(tet2026.day, 1);
+    expect(tet2026.month, 1);
+    expect(tet2026.year, 2026);
+    expect(tet2026.canChiYear, 'Bính Ngọ');
+    expect(tet2026.shortLabel, '1/1');
+
+    final tetHolidays = VietnameseLunarCalendar.getSystemHolidaysForDate(2026, 2, 17);
+    expect(tetHolidays.any((h) => h.title.contains('Mùng 1 Tết')), isTrue);
+
+    final nationalDay = VietnameseLunarCalendar.getSystemHolidaysForDate(2026, 9, 2);
+    expect(nationalDay.any((h) => h.title.contains('Quốc khánh')), isTrue);
+  });
+
+  testWidgets('Premium UI components render and animate without errors', (tester) async {
+    int tappedPlusOne = 0;
+    bool checked = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              return Column(
+                children: [
+                  const LifeLogBrandLogo(size: 40),
+                  StaggeredFadeSlide(
+                    index: 0,
+                    child: DepthCard(
+                      accentGlow: AppTheme.primaryBrand,
+                      child: Row(
+                        children: [
+                          AnimatedCheckToggle(
+                            isCompleted: checked,
+                            onTap: () => setState(() => checked = !checked),
+                          ),
+                          AnimatedCountText(
+                            value: 250,
+                            suffix: ' XP',
+                            style: AppTheme.monoStyle(fontSize: 14),
+                          ),
+                          PlusOneBurstButton(
+                            accent: AppTheme.accentEmerald,
+                            isBusy: false,
+                            onPressed: () async {
+                              tappedPlusOne += 1;
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('250 XP'), findsOneWidget);
+
+    await tester.tap(find.byType(PlusOneBurstButton));
+    await tester.pumpAndSettle();
+    expect(tappedPlusOne, 1);
+  });
+
+  testWidgets('KeyboardDismissWrapper unfocuses TextField when tapping empty space outside', (tester) async {
+    final focusNode = FocusNode();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme(),
+        builder: (context, child) => KeyboardDismissWrapper(
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: Scaffold(
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: TextField(focusNode: focusNode),
+              ),
+              const Expanded(
+                child: SizedBox.expand(
+                  key: ValueKey('empty_space'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(focusNode.hasFocus, isTrue);
+
+    // Chạm lại ngay bên trong chính TextField -> vẫn giữ focus
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(focusNode.hasFocus, isTrue);
+
+    // Chạm ra khoảng trống bên ngoài ô nhập -> lập tức mất focus & đóng bàn phím
+    await tester.tapAt(const Offset(400, 340));
+    await tester.pump();
+    expect(focusNode.hasFocus, isFalse);
+
+    focusNode.dispose();
+  });
+
+  test('GamificationSummary caps at 100 levels with 8 rank tiers & tracks XP past Lv 100', () {
+    expect(GamificationSummary.kMaxLevel, 100);
+    expect(GamificationSummary.kXpPerTodo, 10);
+    expect(GamificationSummary.kXpPerActivity, 8);
+    expect(GamificationSummary.kXpPerGoal, 15);
+    expect(GamificationSummary.kXpPerMetricLog, 5);
+    expect(GamificationSummary.kXpPerJournal, 12);
+    expect(GamificationSummary.kXpPerMoment, 20);
+    expect(GamificationSummary.kXpPerLifeGoal, 50);
+
+    String rankAt(int lv) => GamificationSummary.compute(
+          totalXp: 50 * (lv - 1) * (lv - 1),
+          activeDateSet: {},
+        ).rankTitle;
+
+    expect(rankAt(1), 'Tân binh Khởi hành');
+    expect(rankAt(6), 'Tân binh Khởi hành');
+    expect(rankAt(7), 'Người Kiến tạo');
+    expect(rankAt(15), 'Người Kiến tạo');
+    expect(rankAt(16), 'Chiến binh Kỷ luật');
+    expect(rankAt(30), 'Chiến binh Kỷ luật');
+    expect(rankAt(31), 'Chuyên gia Bền bỉ');
+    expect(rankAt(49), 'Chuyên gia Bền bỉ');
+    expect(rankAt(50), 'Bậc thầy LifeLog');
+    expect(rankAt(69), 'Bậc thầy LifeLog');
+    expect(rankAt(70), 'Đại kiện tướng Thói quen');
+    expect(rankAt(89), 'Đại kiện tướng Thói quen');
+    expect(rankAt(90), 'Huyền thoại Kỷ luật');
+    expect(rankAt(99), 'Huyền thoại Kỷ luật');
+    expect(rankAt(100), 'Đấng Sáng Tạo Kỷ Nguyên');
+
+    // Sau Cấp 100: giữ tối đa cấp 100 và tiếp tục cộng dồn XP nhận được
+    final overMaxXp = GamificationSummary.kMaxLevelMinXp + 2500;
+    final maxed = GamificationSummary.compute(
+      totalXp: overMaxXp,
+      activeDateSet: {},
+    );
+    expect(maxed.level, 100);
+    expect(maxed.isMaxLevel, isTrue);
+    expect(maxed.progressPercent, 1.0);
+    expect(maxed.totalXp, overMaxXp);
+    expect(maxed.xpOverMax, 2500);
+    expect(maxed.rankTitle, 'Đấng Sáng Tạo Kỷ Nguyên');
+  });
+
+  test('FutureLetterModel enforces strict 30d / 7d / <7d sealing & delivery rules', () {
+    // 1. Gửi > 1 năm -> sửa trong 30 ngày đầu, sau 30 ngày khóa tuyệt đối
+    const overYear = FutureLetterModel(
+      id: 'l1',
+      title: 'Gửi bản thân 2 năm nữa',
+      content: 'Nội dung bí mật 2 năm',
+      writtenDate: '2026-01-01',
+      writtenTime: '09:00',
+      deliverDate: '2028-01-01',
+    );
+    expect(overYear.editWindowDays, 30);
+    expect(overYear.canRead(DateTime(2026, 1, 1)), isFalse);
+    expect(overYear.canEdit(DateTime(2026, 1, 1)), isTrue);
+    expect(overYear.remainingEditDays(DateTime(2026, 1, 1)), 30);
+    expect(overYear.canEdit(DateTime(2026, 1, 30)), isTrue);
+    expect(overYear.remainingEditDays(DateTime(2026, 1, 30)), 1);
+    // Ngày thứ 30 (sau 30 ngày): khóa tuyệt đối — không sửa, không xem, không xóa
+    expect(overYear.canEdit(DateTime(2026, 1, 31)), isFalse);
+    expect(overYear.canRead(DateTime(2026, 1, 31)), isFalse);
+    expect(overYear.canDelete(DateTime(2026, 1, 31)), isFalse);
+    expect(overYear.isStrictlySealed(DateTime(2026, 1, 31)), isTrue);
+    // Đúng ngày nhận: mở khóa hoàn toàn (xem, lưu trữ, xóa)
+    expect(overYear.isDelivered(DateTime(2028, 1, 1)), isTrue);
+    expect(overYear.canRead(DateTime(2028, 1, 1)), isTrue);
+    expect(overYear.canArchive(DateTime(2028, 1, 1)), isTrue);
+    expect(overYear.canDelete(DateTime(2028, 1, 1)), isTrue);
+
+    // 2. Dưới 1 năm (>= 7 ngày) -> chỉ sửa trong 7 ngày đầu
+    const underYear = FutureLetterModel(
+      id: 'l2',
+      title: 'Gửi tháng 6',
+      content: 'Nội dung bí mật 6 tháng',
+      writtenDate: '2026-01-01',
+      writtenTime: '09:00',
+      deliverDate: '2026-06-01',
+    );
+    expect(underYear.editWindowDays, 7);
+    expect(underYear.canEdit(DateTime(2026, 1, 7)), isTrue);
+    expect(underYear.remainingEditDays(DateTime(2026, 1, 7)), 1);
+    expect(underYear.canEdit(DateTime(2026, 1, 8)), isFalse);
+    expect(underYear.canDelete(DateTime(2026, 1, 8)), isFalse);
+    expect(underYear.canRead(DateTime(2026, 1, 8)), isFalse);
+    expect(underYear.isDelivered(DateTime(2026, 6, 1)), isTrue);
+
+    // 3. Dưới 7 ngày -> KHÔNG được chỉnh sửa, niêm phong ngay
+    const underWeek = FutureLetterModel(
+      id: 'l3',
+      title: 'Gửi 4 ngày sau',
+      content: 'Nội dung bí mật 4 ngày',
+      writtenDate: '2026-01-01',
+      writtenTime: '09:00',
+      deliverDate: '2026-01-05',
+    );
+    expect(underWeek.editWindowDays, 0);
+    expect(underWeek.canEdit(DateTime(2026, 1, 1)), isFalse);
+    expect(underWeek.canDelete(DateTime(2026, 1, 1)), isFalse);
+    expect(underWeek.canRead(DateTime(2026, 1, 1)), isFalse);
+    expect(underWeek.isStrictlySealed(DateTime(2026, 1, 1)), isTrue);
+    expect(underWeek.isDelivered(DateTime(2026, 1, 5)), isTrue);
+    expect(underWeek.canRead(DateTime(2026, 1, 5)), isTrue);
+  });
+
+  testWidgets(
+    'JournalTab scopes entries to today, hides sealed letter content & renders LifeGoals',
+    (tester) async {
+      final today = AppDateUtils.todayIso();
+      final yesterday = AppDateUtils.toIsoDate(
+        DateTime.now().subtract(const Duration(days: 1)),
+      );
+      final nextYear = AppDateUtils.toIsoDate(
+        DateTime.now().add(const Duration(days: 400)),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: today,
+              journalEntries: [
+                JournalEntryModel(
+                  id: 'j1',
+                  content: 'Dòng nhật ký hôm nay số 1',
+                  entryDate: today,
+                  writtenTime: '08:30',
+                ),
+                JournalEntryModel(
+                  id: 'j2',
+                  content: 'Dòng nhật ký hôm qua phải ẩn đi',
+                  entryDate: yesterday,
+                  writtenTime: '21:00',
+                ),
+              ],
+              futureLetters: [
+                FutureLetterModel(
+                  id: 'f1',
+                  title: 'Lá thư gửi năm sau',
+                  content: 'BI_MAT_KHONG_DUOC_HIEN_THI',
+                  writtenDate: today,
+                  writtenTime: '09:00',
+                  deliverDate: nextYear,
+                ),
+              ],
+              permanentNotes: const [
+                PermanentNoteModel(
+                  id: 'pn1',
+                  title: 'Nguyên tắc vàng',
+                  content: 'Luôn ngủ trước 23h và uống đủ 2L nước',
+                  colorHex: '#14B8A6',
+                  iconKey: 'pin',
+                ),
+              ],
+              lifeGoals: const [
+                LifeGoalModel(
+                  id: 'lg1',
+                  title: 'Tự do tài chính trước 35 tuổi',
+                  targetMilestone: '2035',
+                  isCompleted: false,
+                ),
+              ],
+              onAddJournalEntry: ({required content, required entryDate}) async {},
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const <String, Uint8List>{},
+                removedMediaIds = const <String>[],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps = const <LifeGoalStep>[],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps,
+              }) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Chỉ hiển thị dòng nhật ký của hôm nay, ẩn dòng của hôm qua; bỏ chữ "ngày" ở phụ đề
+      expect(find.text('Dòng nhật ký hôm nay số 1'), findsOneWidget);
+      expect(find.text('Dòng nhật ký hôm qua phải ẩn đi'), findsNothing);
+      expect(find.text('1 dòng · ${AppDateUtils.formatVn(today)}'), findsOneWidget);
+
+      // Phụ đề Thư gửi Tương lai rút gọn "0 nhận · 1 chờ", hiện tiêu đề nhưng ẨN nội dung niêm phong
+      expect(find.text('0 nhận · 1 chờ'), findsOneWidget);
+      expect(find.text('Lá thư gửi năm sau'), findsOneWidget);
+      expect(find.textContaining('BI_MAT_KHONG_DUOC_HIEN_THI'), findsNothing);
+
+      // Cuộn xuống kiểm tra Ghi chú Vĩnh viễn (phụ đề gọn "1 ghi chú"),
+      // và Mục tiêu Cuộc đời bỏ hẳn dòng giới thiệu cũ & ẩn cột mốc dự kiến ("2035") ngoài thẻ
+      await tester.drag(find.byType(ListView).first, const Offset(0, -650));
+      await tester.pumpAndSettle();
+      expect(find.text('Ghi chú Vĩnh viễn'), findsOneWidget);
+      expect(find.text('1 ghi chú'), findsOneWidget);
+      expect(find.textContaining('Luôn hiện mỗi ngày'), findsNothing);
+      expect(find.text('Nguyên tắc vàng'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -520));
+      await tester.pumpAndSettle();
+      expect(find.text('Mục tiêu Cuộc đời'), findsOneWidget);
+      expect(find.textContaining('Tầm nhìn lớn'), findsNothing);
+      expect(find.text('Tự do tài chính trước 35 tuổi'), findsOneWidget);
+      expect(find.text('2035'), findsNothing);
+      expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+      expect(find.byIcon(Icons.edit_outlined), findsNothing);
+
+      // Bấm vào Mục tiêu Cuộc đời -> hiện cột mốc dự kiến "2035" trong chi tiết
+      await tester.tap(find.text('Tự do tài chính trước 35 tuổi'));
+      await tester.pumpAndSettle();
+      expect(find.text('2035'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Header Inbox notification sheet shows ONLY arrived letters & hides sealed letters',
+    (tester) async {
+      final today = AppDateUtils.todayIso();
+      final pastDate = AppDateUtils.toIsoDate(
+        DateTime.now().subtract(const Duration(days: 2)),
+      );
+      final futureDate = AppDateUtils.toIsoDate(
+        DateTime.now().add(const Duration(days: 100)),
+      );
+
+      final letters = [
+        FutureLetterModel(
+          id: 'arrived-1',
+          title: 'Thư đã tới ngày nhận',
+          content: 'Chào bạn của hiện tại!',
+          writtenDate: '2025-01-01',
+          writtenTime: '08:00',
+          deliverDate: pastDate,
+        ),
+        FutureLetterModel(
+          id: 'sealed-1',
+          title: 'Thư đang niêm phong chưa tới ngày',
+          content: 'Bí mật tương lai',
+          writtenDate: today,
+          writtenTime: '09:00',
+          deliverDate: futureDate,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => showFutureMailboxSheet(
+                    context,
+                    lettersStream: Stream.value(letters),
+                    initialLetters: letters,
+                    onCreateLetter: ({
+                      required title,
+                      required content,
+                      required deliverDate,
+                      mediaItems = const <NoteMediaAttachment>[],
+                      mediaBytesToSave = const <String, Uint8List>{},
+                    }) async {},
+                    onUpdateLetter: ({
+                      required existing,
+                      required title,
+                      required content,
+                      required deliverDate,
+                      mediaItems,
+                      mediaBytesToSave = const <String, Uint8List>{},
+                      removedMediaIds = const <String>[],
+                    }) async {},
+                    onMarkRead: (_) async {},
+                    onArchiveLetter: (_, _) async {},
+                    onDeleteLetter: (_) async {},
+                  ),
+                  child: const Text('Mở Hộp thư'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Mở Hộp thư'));
+      await tester.pumpAndSettle();
+
+      // Chỉ thư đã tới mới hiện; thư chưa tới ngày tuyệt đối không hiện
+      expect(find.text('Hộp thư & Thông báo'), findsOneWidget);
+      expect(find.text('Thư đã tới ngày nhận'), findsOneWidget);
+      expect(find.text('Thư đang niêm phong chưa tới ngày'), findsNothing);
+
+      // Mở đọc thư đến: hiện nội dung và KHÔNG có nút Copy thừa
+      await tester.tap(find.text('Thư đã tới ngày nhận'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chào bạn của hiện tại!'), findsOneWidget);
+      expect(find.byIcon(Icons.copy_rounded), findsNothing);
+    },
+  );
+
+  test('MomentModel sorts newest-first & oldest-first accurately', () {
+    const oldMoment = MomentModel(
+      id: 'm1',
+      caption: 'Chuyến đi Đà Lạt năm xưa',
+      momentDate: '2024-07-15',
+      momentTime: '08:30',
+      photoIds: ['p1'],
+    );
+    const newMoment = MomentModel(
+      id: 'm2',
+      caption: 'Hoàng hôn hôm nay',
+      momentDate: '2026-11-30',
+      momentTime: '17:45',
+      photoIds: ['p2', 'p3'],
+    );
+
+    final newest = MomentModel.sortMoments(
+      [oldMoment, newMoment],
+      newestFirst: true,
+    );
+    expect(newest.first.id, 'm2');
+    expect(newest.last.id, 'm1');
+    expect(newMoment.hasMultiplePhotos, isTrue);
+    expect(newMoment.photoCount, 2);
+
+    final oldest = MomentModel.sortMoments(
+      [oldMoment, newMoment],
+      newestFirst: false,
+    );
+    expect(oldest.first.id, 'm1');
+    expect(oldest.last.id, 'm2');
+  });
+
+  testWidgets(
+    'MomentsTab renders multi-photo carousel, swipes photos & switches feed/grid modes',
+    (tester) async {
+      // 1x1 PNG hợp lệ để kiểm thử hiển thị ảnh không cần mạng
+      final tinyPng = Uint8List.fromList(const [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82,
+      ]);
+
+      MomentPhotoCache.instance.put('p1', tinyPng);
+      MomentPhotoCache.instance.put('p2', tinyPng);
+      MomentPhotoCache.instance.put('p3', tinyPng);
+
+      const mOld = MomentModel(
+        id: 'm_old',
+        caption: 'Kỷ niệm mùa hè cũ',
+        momentDate: '2025-06-10',
+        momentTime: '10:00',
+        photoIds: ['p1'],
+      );
+      const mNew = MomentModel(
+        id: 'm_new',
+        caption: 'Chiều cuối năm cực chill',
+        momentDate: '2026-11-30',
+        momentTime: '16:20',
+        photoIds: ['p2', 'p3'],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: MomentsTab(
+              moments: const [mOld, mNew],
+              loadPhotoBytes: (_) async => tinyPng,
+              onCreateMoment: ({
+                required photoBytesList,
+                required caption,
+                required momentDate,
+                required momentTime,
+              }) async {},
+              onUpdateMoment: ({
+                required momentId,
+                required caption,
+                required momentDate,
+                required momentTime,
+              }) async {},
+              onDeleteMoment: (_) async {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Mặc định ảnh mới lên đầu, phụ đề gọn không lặp chữ "khoảnh khắc",
+      // bỏ logo đồng hồ & bỏ chữ "2 ảnh" ngoài thẻ, giữ bộ đếm 1/2 trên ảnh
+      expect(find.text('2 kỷ niệm · 3 hình'), findsOneWidget);
+      expect(find.text('Chiều cuối năm cực chill'), findsOneWidget);
+      expect(find.text('1/2'), findsOneWidget);
+      expect(find.byIcon(Icons.schedule_rounded), findsNothing);
+      expect(find.text('2 ảnh'), findsNothing);
+
+      // Kéo ngang trên khung ảnh (>50% bề rộng 800px của test viewport) -> chuyển sang ảnh 2/2
+      await tester.fling(
+        find.byType(PageView).first,
+        const Offset(-500, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2/2'), findsOneWidget);
+
+      // Chuyển sang chế độ Ô lưới (5 ô / 4 ô / 3 ô)
+      await tester.tap(find.byIcon(Icons.grid_view_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('5 ô'), findsOneWidget);
+      expect(find.text('3 ô'), findsOneWidget);
+
+      MomentPhotoCache.instance.clear();
+    },
+  );
+
+  test('VietnameseLunarCalendar dynamically computes year 2034 & applies Admin holiday overrides', () {
+    // Kiểm tra năm 2034 (Giáp Dần): Mùng 1 Tết Nguyên Đán rơi vào 19/02/2034
+    final tet2034 = VietnameseLunarCalendar.convertSolarToLunar(19, 2, 2034);
+    expect(tet2034.day, 1);
+    expect(tet2034.month, 1);
+    expect(tet2034.year, 2034);
+    expect(tet2034.canChiYear, 'Giáp Dần');
+
+    final tet2034Holidays =
+        VietnameseLunarCalendar.getSystemHolidaysForDate(2034, 2, 19);
+    expect(
+      tet2034Holidays.any((h) => h.title.contains('Mùng 1 Tết')),
+      isTrue,
+    );
+
+    // Kiểm tra Admin ghi đè, ẩn ngày lễ gốc và thêm ngày lễ Âm lịch tùy chỉnh
+    const overrides = [
+      SystemHolidayOverrideModel(
+        id: 'sys-l-0101',
+        title: 'Tết Giáp Dần / Mùng 1 Tết',
+        note: 'Admin đã cập nhật',
+        month: 1,
+        day: 1,
+        isLunar: true,
+      ),
+      SystemHolidayOverrideModel(
+        id: 'sys-s-0902',
+        title: 'Ngày Quốc khánh Việt Nam',
+        note: '',
+        month: 9,
+        day: 2,
+        isLunar: false,
+        isDeleted: true,
+      ),
+      SystemHolidayOverrideModel(
+        id: 'admin-custom-doan-ngo',
+        title: 'Tết Đoan Ngọ',
+        note: 'Mùng 5 tháng 5 Âm lịch',
+        month: 5,
+        day: 5,
+        isLunar: true,
+        isCustomSystem: true,
+      ),
+    ];
+
+    final editedTet = VietnameseLunarCalendar.getSystemHolidaysForDate(
+      2034,
+      2,
+      19,
+      overrides: overrides,
+    );
+    expect(editedTet.any((h) => h.title == 'Tết Giáp Dần / Mùng 1 Tết'), isTrue);
+
+    final hiddenNationalDay = VietnameseLunarCalendar.getSystemHolidaysForDate(
+      2034,
+      9,
+      2,
+      overrides: overrides,
+    );
+    expect(hiddenNationalDay, isEmpty);
+
+    // 5/5 ÂL năm 2034 rơi vào 20/06/2034
+    final doanNgoLunar = VietnameseLunarCalendar.convertSolarToLunar(20, 6, 2034);
+    expect(doanNgoLunar.day, 5);
+    expect(doanNgoLunar.month, 5);
+    final customDoanNgo = VietnameseLunarCalendar.getSystemHolidaysForDate(
+      2034,
+      6,
+      20,
+      overrides: overrides,
+    );
+    expect(customDoanNgo.any((h) => h.title == 'Tết Đoan Ngọ'), isTrue);
+  });
+
+  testWidgets(
+    'KeyboardDismissWrapper keeps focus when tapping Copy/Paste toolbar inside TextFieldTapRegion',
+    (tester) async {
+      final focusNode = FocusNode();
+      bool copyTapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          builder: (context, child) => KeyboardDismissWrapper(
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: Scaffold(
+            body: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: TextField(focusNode: focusNode),
+                ),
+                // Mô phỏng nút Copy/Paste trên thanh công cụ nổi ngoài Rect của TextField
+                TextFieldTapRegion(
+                  child: FilledButton(
+                    key: const ValueKey('mock_copy_toolbar_btn'),
+                    onPressed: () => copyTapped = true,
+                    child: const Text('Sao chép'),
+                  ),
+                ),
+                const Expanded(
+                  child: SizedBox.expand(key: ValueKey('outside_empty')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      // Chạm nút Copy thuộc TextFieldTapRegion -> KHÔNG bị mất focus & thực thi copy thành công
+      await tester.tap(find.byKey(const ValueKey('mock_copy_toolbar_btn')));
+      await tester.pump();
+      expect(copyTapped, isTrue);
+      expect(focusNode.hasFocus, isTrue);
+
+      // Chạm ra vùng trống ngoài cùng -> lập tức mất focus
+      await tester.tapAt(const Offset(400, 420));
+      await tester.pump();
+      expect(focusNode.hasFocus, isFalse);
+
+      focusNode.dispose();
+    },
+  );
+
+  test('AuthService username validation & VisualIcons presets work accurately', () {
+    expect(AuthService.normalizeUsername(' @MinhAnh.09 '), 'minhanh.09');
+    expect(AuthService.validateUsername('minhanh_2026'), isNull);
+    expect(AuthService.validateUsername('ab'), isNotNull);
+    expect(AuthService.validateUsername('co dau cach'), isNotNull);
+    expect(AuthService.validateUsername('.leadingdot'), isNotNull);
+    expect(AuthService.validateUsername('double..dot'), isNotNull);
+
+    expect(VisualIcons.resolve(iconKey: 'book').key, 'book');
+    expect(VisualIcons.resolve(fallbackText: 'Chạy bộ sáng').key, 'run');
+    expect(VisualIcons.resolve(fallbackText: 'Du lịch Đà Lạt').key, 'plane');
+  });
+
+  testWidgets(
+    'XpStreakCard renders 5 streak boxes & ActivitiesCard hides outside 4 counters',
+    (tester) async {
+      final today = AppDateUtils.todayIso();
+      final summary = GamificationSummary.compute(
+        totalXp: 120,
+        activeDateSet: {today},
+      );
+
+      const act = ActivityModel(
+        id: 'a1',
+        name: 'Đọc sách mỗi tối',
+        colorHex: '#F59E0B',
+        iconKey: 'book',
+        showWeek: true,
+        showMonth: true,
+        showYear: true,
+        showTotal: true,
+        isArchived: false,
+      );
+      final logs = [
+        ActivityLogModel(
+          id: 'l1',
+          activityId: 'a1',
+          loggedDate: today,
+          count: 1,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: ListView(
+              children: [
+                XpStreakCard(summary: summary),
+                ActivitiesCard(
+                  selectedDate: today,
+                  activities: const [act],
+                  allLogs: logs,
+                  activitiesStream: Stream.value(const [act]),
+                  logsStream: Stream.value(logs),
+                  onCreateActivity: ({
+                    required name,
+                    required colorHex,
+                    iconKey,
+                    required showWeek,
+                    required showMonth,
+                    required showYear,
+                    required showTotal,
+                  }) async {},
+                  onUpdateActivity: ({
+                    required activityId,
+                    required name,
+                    required colorHex,
+                    iconKey,
+                    required showWeek,
+                    required showMonth,
+                    required showYear,
+                    required showTotal,
+                  }) async {},
+                  onArchiveActivity: (_, _) async {},
+                  onDeleteActivity: (_) async {},
+                  onLogActivity: ({
+                    required activityId,
+                    required activityName,
+                    required loggedDate,
+                    loggedTime,
+                    note,
+                  }) async {},
+                  onDeleteLog: (_) async {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Streak chỉ có 5 ô (1 ô active hôm nay + 4 ô dấu chấm '·')
+      expect(find.text('Nay'), findsOneWidget);
+      expect(find.text('·'), findsNWidgets(4));
+      expect(find.text('ngày streak'), findsOneWidget);
+
+      // Ngoài thẻ Hoạt động KHÔNG hiện 4 bộ đếm, bỏ chữ "Ngày " ở phụ đề, có biểu tượng sách đa sắc
+      expect(find.text(AppDateUtils.formatVn(today)), findsOneWidget);
+      expect(find.text('Ngày ${AppDateUtils.formatVn(today)}'), findsNothing);
+      expect(find.text('Đọc sách mỗi tối'), findsOneWidget);
+      expect(find.byType(VisualIconBadge), findsOneWidget);
+      expect(find.textContaining('Tuần:'), findsNothing);
+      expect(find.textContaining('Tổng:'), findsNothing);
+    },
+  );
+
+  test(
+    'BMI handles meters unit, BackupService round-trips JSON+photos & password reset requires verified email',
+    () {
+      // 1. BMI với chiều cao nhập bằng mét (1.70 m) không còn bị chia thêm 100
+      final bmiMeters = BmiInfo.compute(
+        weightKg: 62,
+        heightCm: 1.70,
+        heightUnit: 'm',
+      );
+      expect(bmiMeters, isNotNull);
+      expect(bmiMeters!.bmi, 21.5);
+      expect(bmiMeters.label, 'Cân đối');
+
+      // 2. Điều kiện Quên mật khẩu bắt buộc email đã xác thực
+      expect(AuthService.canRequestPasswordReset(emailVerified: null), isFalse);
+      expect(AuthService.canRequestPasswordReset(emailVerified: false), isFalse);
+      expect(AuthService.canRequestPasswordReset(emailVerified: true), isTrue);
+
+      // 3. Xuất & Nhập gói sao lưu JSON (dữ liệu + ảnh HD local)
+      final encoded = BackupService.encodePayload(
+        exportedAtIso: '2026-11-30T18:00:00Z',
+        collections: {
+          'journal_entries': [
+            {
+              'id': 'j1',
+              'data': {'content': 'Một ngày tuyệt vời', 'entryDate': '2026-11-30'},
+            },
+          ],
+        },
+        photosBase64: const {'m1_0': 'AQID'},
+      );
+      final decoded = BackupService.decodePayload(encoded);
+      expect(decoded.exportedAtIso, '2026-11-30T18:00:00Z');
+      expect(decoded.collections['journal_entries']?.length, 1);
+      expect(decoded.photosBase64['m1_0'], 'AQID');
+      expect(
+        () => BackupService.decodePayload('{"format":"unknown"}'),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'StatsTab syncs active days with Journal, Moments & LifeGoals',
+    (tester) async {
+      final year = DateTime.now().year;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: StatsTab(
+              activities: const [],
+              allActivityLogs: const [],
+              allTodos: const [],
+              allGoals: const [],
+              metrics: const [],
+              allMetricLogs: const [],
+              allJournalEntries: [
+                JournalEntryModel(
+                  id: 'j1',
+                  content: 'Dòng nhật ký test',
+                  entryDate: '$year-05-10',
+                  writtenTime: '09:00',
+                ),
+              ],
+              allMoments: [
+                MomentModel(
+                  id: 'm1',
+                  caption: 'Kỷ niệm test',
+                  momentDate: '$year-06-15',
+                  momentTime: '17:00',
+                  photoIds: const ['p1', 'p2'],
+                ),
+              ],
+              allLifeGoals: const [
+                LifeGoalModel(
+                  id: 'lg1',
+                  title: 'Mục tiêu lớn',
+                  isCompleted: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 2 ngày tích cực từ Nhật ký (10/05) + Khoảnh khắc (15/06)
+      expect(find.text('Ngày tích cực'), findsOneWidget);
+      expect(find.text('Việc đã xong'), findsOneWidget);
+      expect(find.textContaining('Tăng trưởng năm'), findsNothing);
+      expect(find.text('2'), findsWidgets);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(find.text('Dòng nhật ký'), findsOneWidget);
+      expect(find.text('2 ảnh lưu'), findsOneWidget);
+      expect(find.text('1/1'), findsOneWidget);
+    },
+  );
+
+  test(
+    'Username 7-day cooldown & LifeGoal categories/steps progress work accurately',
+    () {
+      final now = DateTime(2026, 11, 30, 12, 0);
+      expect(AuthService.remainingUsernameCooldownDays(null, now), 0);
+      expect(
+        AuthService.remainingUsernameCooldownDays(
+          now.subtract(const Duration(hours: 12)),
+          now,
+        ),
+        7,
+      );
+      expect(
+        AuthService.remainingUsernameCooldownDays(
+          now.subtract(const Duration(days: 2)),
+          now,
+        ),
+        5,
+      );
+      expect(
+        AuthService.remainingUsernameCooldownDays(
+          now.subtract(const Duration(days: 6)),
+          now,
+        ),
+        1,
+      );
+      expect(
+        AuthService.remainingUsernameCooldownDays(
+          now.subtract(const Duration(days: 7)),
+          now,
+        ),
+        0,
+      );
+
+      const goal = LifeGoalModel(
+        id: 'lg-year',
+        title: 'Hoàn thành dự án cá nhân',
+        category: LifeGoalCategory.year,
+        targetMilestone: 'Năm 2026',
+        steps: [
+          LifeGoalStep(id: 's1', title: 'Lên kiến trúc tổng thể', isDone: true),
+          LifeGoalStep(id: 's2', title: 'Phát hành phiên bản ổn định', isDone: false),
+        ],
+        isCompleted: false,
+      );
+      expect(goal.category, LifeGoalCategory.year);
+      expect(LifeGoalCategory.year.shortLabel, 'Trong năm');
+      expect(goal.completedStepsCount, 1);
+      expect(goal.stepProgress, 0.5);
+    },
+  );
+
+  testWidgets(
+    'JournalTab scopes Permanent Notes strictly by selected Section',
+    (tester) async {
+      final today = AppDateUtils.todayIso();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: today,
+              journalEntries: const [],
+              futureLetters: const [],
+              permanentNoteSections: const [
+                PermanentNoteSectionModel(
+                  id: 'sec-study',
+                  title: 'Học tập',
+                  colorHex: '#F97316',
+                  iconKey: 'school',
+                ),
+              ],
+              permanentNotes: const [
+                PermanentNoteModel(
+                  id: 'n-general',
+                  title: 'Ghi chú chung số 1',
+                  content: 'Chỉ hiện trong Ghi chú chung',
+                  colorHex: '#14B8A6',
+                ),
+                PermanentNoteModel(
+                  id: 'n-study',
+                  title: 'Ghi chú Ôn thi IELTS',
+                  content: 'Luyện nghe và đọc mỗi tối',
+                  colorHex: '#F97316',
+                  sectionId: 'sec-study',
+                ),
+              ],
+              lifeGoalSections: const [
+                LifeGoalSectionModel(
+                  id: 'sec-fin',
+                  title: 'Tài chính',
+                  colorHex: '#F59E0B',
+                  iconKey: 'money',
+                ),
+              ],
+              lifeGoals: const [
+                LifeGoalModel(
+                  id: 'lg-custom',
+                  title: 'Tiết kiệm quỹ khẩn cấp',
+                  category: LifeGoalCategory.lifetime,
+                  sectionId: 'sec-fin',
+                  isCompleted: false,
+                ),
+                LifeGoalModel(
+                  id: 'lg-year-1',
+                  title: 'Đọc xong 24 cuốn sách',
+                  category: LifeGoalCategory.year,
+                  isCompleted: false,
+                ),
+              ],
+              onAddJournalEntry: ({required content, required entryDate}) async {},
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const <String, Uint8List>{},
+                removedMediaIds = const <String>[],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps = const <LifeGoalStep>[],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps,
+              }) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -650));
+      await tester.pumpAndSettle();
+
+      // Mặc định ở "Ghi chú chung": chỉ thấy ghi chú chung, KHÔNG thấy ghi chú của Học tập
+      expect(find.text('Ghi chú chung số 1'), findsOneWidget);
+      expect(find.text('Ghi chú Ôn thi IELTS'), findsNothing);
+
+      // Chạm vào phần "Học tập": chuyển sang chỉ hiện ghi chú của Học tập, ẩn ghi chú chung
+      await tester.tap(find.text('Học tập'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ghi chú Ôn thi IELTS'), findsOneWidget);
+      expect(find.text('Ghi chú chung số 1'), findsNothing);
+
+      // Cuộn xuống Mục tiêu Cuộc đời: kiểm tra đổi chữ "Trong năm" và tách biệt hoàn toàn Phần tùy chỉnh khỏi "Cả đời"
+      await tester.drag(find.byType(ListView).first, const Offset(0, -650));
+      await tester.pumpAndSettle();
+      expect(find.text('Trong năm'), findsWidgets);
+      expect(find.text('Của năm'), findsNothing);
+      expect(find.text('Tiết kiệm quỹ khẩn cấp'), findsOneWidget);
+
+      // Chạm "Cả đời": mục tiêu thuộc phần tùy chỉnh "Tài chính" KHÔNG được xuất hiện trong "Cả đời"
+      await tester.tap(find.text('Cả đời'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tiết kiệm quỹ khẩn cấp'), findsNothing);
+
+      // Chạm "Tài chính": chỉ hiện mục tiêu của phần "Tài chính"
+      await tester.tap(find.text('Tài chính').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Tiết kiệm quỹ khẩn cấp'), findsOneWidget);
+      expect(find.text('Đọc xong 24 cuốn sách'), findsNothing);
+    },
+  );
+
+  test(
+    'Color helpers, FriendshipModel.pairId & LifeGoalCategory (without beforeAge) work accurately',
+    () {
+      expect(colorToHex(colorFromHex('#29B6F6')), '#29B6F6');
+      expect(colorToHex(colorFromHex('#ff5733')), '#FF5733');
+
+      expect(FriendshipModel.pairId('uid_b', 'uid_a'), 'uid_a_uid_b');
+      expect(FriendshipModel.pairId('uid_a', 'uid_b'), 'uid_a_uid_b');
+
+      // Đã bỏ mục "Trước tuổi" — chỉ còn Của năm, 1–3 năm, Cả đời
+      expect(LifeGoalCategory.values.length, 3);
+      expect(
+        LifeGoalCategory.values.any((c) => c.shortLabel.contains('tuổi')),
+        isFalse,
+      );
+      expect(
+        LifeGoalCategory.fromFirestore('BEFORE_AGE'),
+        LifeGoalCategory.lifetime,
+      );
+    },
+  );
+
+  testWidgets(
+    'ColorPickerRow opens full-spectrum HSV color picker & FriendsTab renders Friends + Red Admin Broadcasts',
+    (tester) async {
+      String pickedHex = '#29B6F6';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: ColorPickerRow(
+              selectedHex: pickedHex,
+              label: 'Chọn màu:',
+              onChanged: (h) => pickedHex = h,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn mọi màu'), findsOneWidget);
+
+      await tester.tap(find.text('Chọn mọi màu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn màu tự do'), findsOneWidget);
+      expect(find.text('Dùng màu này'), findsOneWidget);
+      await tester.tap(find.text('Dùng màu này'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: FriendsTab(
+              currentUid: 'me',
+              currentDisplayName: 'Minh Anh',
+              currentUsername: 'minhanh',
+              friendships: const [
+                FriendshipModel(
+                  id: 'f1',
+                  users: ['me', 'u2'],
+                  requesterUid: 'me',
+                  requesterName: 'Minh Anh',
+                  requesterUsername: 'minhanh',
+                  recipientUid: 'u2',
+                  recipientName: 'Tuấn Vũ',
+                  recipientUsername: 'tuanvu',
+                  status: 'accepted',
+                ),
+              ],
+              disciplineGroups: [
+                DisciplineGroupModel(
+                  id: 'g1',
+                  title: 'Chạy bộ 30 ngày',
+                  activityName: 'Chạy bộ',
+                  colorHex: '#10B981',
+                  iconKey: 'run',
+                  targetDays: 30,
+                  creatorUid: 'me',
+                  creatorName: 'Minh Anh',
+                  memberUids: const ['me', 'u2'],
+                  memberNames: const {'me': 'Minh Anh', 'u2': 'Tuấn Vũ'},
+                  memberCheckIns: {
+                    'me': [AppDateUtils.todayIso()],
+                    'u2': const [],
+                  },
+                ),
+              ],
+              friendMessages: const [
+                FriendMessageModel(
+                  id: 'm1',
+                  fromUid: 'u2',
+                  fromName: 'Tuấn Vũ',
+                  fromUsername: 'tuanvu',
+                  toUid: 'me',
+                  toName: 'Minh Anh',
+                  participants: ['u2', 'me'],
+                  type: FriendMessageType.activityNudge,
+                  title: 'Gợi ý hoạt động: Chạy bộ',
+                  content: 'Chạy 5km cùng mình nha!',
+                  suggestedActivityName: 'Chạy bộ',
+                  suggestedActivityColor: '#10B981',
+                ),
+              ],
+              myActivities: const [],
+              onFindUserByUsername: (_) async => null,
+              onSendFriendRequest: (_) async {},
+              onAcceptFriendRequest: (_) async {},
+              onRemoveFriendship: (_) async {},
+              onSendFriendMessage: ({
+                required toUid,
+                required toName,
+                toUsername,
+                required type,
+                required title,
+                required content,
+                deliverDate,
+                suggestedActivityName,
+                suggestedActivityColor,
+                suggestedActivityIcon,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onMarkFriendMessageRead: (_) async {},
+              onDeleteFriendMessage: (_) async {},
+              onAdoptSuggestedActivity: ({
+                required name,
+                required colorHex,
+                iconKey,
+              }) async {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.text('Bạn bè LifeLog'), findsOneWidget);
+      expect(find.text('Thử thách Nhóm Kỷ luật'), findsOneWidget);
+      expect(find.text('1 nhóm'), findsOneWidget);
+      expect(find.textContaining('Check-in chung'), findsNothing);
+      expect(find.text('Chạy bộ 30 ngày'), findsOneWidget);
+      expect(find.text('✓ Đã xong'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+      await tester.pumpAndSettle();
+      expect(find.text('Tuấn Vũ'), findsOneWidget);
+      expect(find.text('Gửi thư'), findsOneWidget);
+      expect(find.text('Gửi thư / Hẹn ngày'), findsNothing);
+      expect(find.text('Gợi ý hoạt động'), findsOneWidget);
+      expect(find.text('Nhắc / Gợi ý'), findsNothing);
+    },
+  );
+
+  test(
+    '3-tier Admin RBAC enforces unique Super Admin (17vovanloi@gmail.com) & scheduled friend letter rules',
+    () {
+      expect(isSuperAdminEmail('17vovanloi@gmail.com'), isTrue);
+      expect(isSuperAdminEmail('17VOVANLOI@GMAIL.COM'), isTrue);
+      expect(isSuperAdminEmail('other@gmail.com'), isFalse);
+
+      // Chỉ duy nhất Super Admin mới được gỡ quyền Admin khác
+      expect(
+        UserRole.canRevokeAdmin(
+          actorRole: UserRole.superAdmin,
+          targetRole: UserRole.admin,
+          targetEmail: 'admin2@gmail.com',
+        ),
+        isTrue,
+      );
+      // Các Admin thường TUYỆT ĐỐI không thể gỡ quyền lẫn nhau
+      expect(
+        UserRole.canRevokeAdmin(
+          actorRole: UserRole.admin,
+          targetRole: UserRole.admin,
+          targetEmail: 'admin2@gmail.com',
+        ),
+        isFalse,
+      );
+      // Không ai được gỡ quyền Super Admin
+      expect(
+        UserRole.canRevokeAdmin(
+          actorRole: UserRole.superAdmin,
+          targetRole: UserRole.superAdmin,
+          targetEmail: '17vovanloi@gmail.com',
+        ),
+        isFalse,
+      );
+      // Admin thường vẫn có thể nâng Thành viên -> Admin
+      expect(
+        UserRole.canGrantAdmin(
+          actorRole: UserRole.admin,
+          targetRole: UserRole.user,
+        ),
+        isTrue,
+      );
+
+      // Thư hẹn ngày bạn bè: khóa trước ngày mở, mở đúng ngày hẹn
+      const scheduled = FriendMessageModel(
+        id: 'fm-sched',
+        fromUid: 'u1',
+        fromName: 'An',
+        toUid: 'u2',
+        toName: 'Bình',
+        participants: ['u1', 'u2'],
+        type: FriendMessageType.letter,
+        title: 'Chúc mừng sinh nhật',
+        content: 'Bí mật sinh nhật',
+        deliverDate: '2026-12-25',
+      );
+      expect(scheduled.isScheduled, isTrue);
+      expect(scheduled.isDelivered(DateTime(2026, 12, 20)), isFalse);
+      expect(scheduled.daysUntilDelivery(DateTime(2026, 12, 20)), 5);
+      expect(scheduled.isDelivered(DateTime(2026, 12, 25)), isTrue);
+    },
+  );
+
+  testWidgets(
+    'AdminTab allows ONLY Super Admin to revoke Admin & hides revoke for normal Admin',
+    (tester) async {
+      const sampleAccounts = [
+        ManagedAccountModel(
+          uid: 'super-1',
+          email: '17vovanloi@gmail.com',
+          displayName: 'Võ Văn Lợi',
+          username: 'voloi04',
+          role: UserRole.superAdmin,
+        ),
+        ManagedAccountModel(
+          uid: 'adm-2',
+          email: 'mod@gmail.com',
+          displayName: 'Admin Phụ',
+          username: 'mod01',
+          role: UserRole.admin,
+        ),
+        ManagedAccountModel(
+          uid: 'usr-3',
+          email: 'member@gmail.com',
+          displayName: 'Thành Viên A',
+          username: 'membera',
+          role: UserRole.user,
+        ),
+      ];
+
+      // 1. Khi đăng nhập bằng Admin của Admin (17vovanloi@gmail.com) -> thấy nút "Gỡ quyền Admin"
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: AdminTab(
+              currentUid: 'super-1',
+              currentEmail: '17vovanloi@gmail.com',
+              currentRole: UserRole.superAdmin,
+              accounts: sampleAccounts,
+              systemAnnouncements: const [],
+              onPublishSystemAnnouncement: ({
+                required title,
+                required content,
+              }) async {},
+              onDeleteSystemAnnouncement: (_) async {},
+              onUpdateAccountRole: ({
+                required target,
+                required newRole,
+              }) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Admin của Admin'), findsOneWidget);
+      expect(find.text('Admin của Admin (Tối cao)'), findsNothing);
+      expect(find.text('Phát Thông báo Hệ thống'), findsOneWidget);
+      expect(find.textContaining('(Màu đỏ)'), findsNothing);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(find.text('Quản lý Tài khoản (3)'), findsOneWidget);
+      expect(
+        find.text('Bạn có quyền cấp & gỡ Admin cho mọi tài khoản'),
+        findsNothing,
+      );
+      expect(find.text('Gỡ quyền Admin'), findsOneWidget);
+      expect(find.text('Cấp quyền Admin'), findsOneWidget);
+
+      // 2. Khi đăng nhập bằng Admin thường -> KHÔNG thể gỡ quyền Admin khác!
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: AdminTab(
+              currentUid: 'adm-99',
+              currentEmail: 'another_admin@gmail.com',
+              currentRole: UserRole.admin,
+              accounts: sampleAccounts,
+              systemAnnouncements: const [],
+              onPublishSystemAnnouncement: ({
+                required title,
+                required content,
+              }) async {},
+              onDeleteSystemAnnouncement: (_) async {},
+              onUpdateAccountRole: ({
+                required target,
+                required newRole,
+              }) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(find.text('Gỡ quyền Admin'), findsNothing);
+      expect(
+        find.text('Chỉ Admin tối cao mới có thể gỡ quyền'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  test(
+    'DisciplineGroup streakAtDate/bestStreak, FriendMessage per-user archive, & AdminSupportMessage read/done receipts',
+    () {
+      final group = DisciplineGroupModel(
+        id: 'g-proof',
+        title: 'Đọc sách 30 ngày',
+        activityName: 'Đọc sách',
+        colorHex: '#10B981',
+        creatorUid: 'u1',
+        creatorName: 'An',
+        memberUids: const ['u1'],
+        memberNames: const {'u1': 'An'},
+        memberCheckIns: const {
+          'u1': ['2026-11-28', '2026-11-29', '2026-11-30'],
+        },
+        memberProofs: {
+          'u1': {
+            '2026-11-30': DisciplineCheckInEntry(
+              dateIso: '2026-11-30',
+              completedAt: DateTime(2026, 11, 30, 21, 15),
+              mediaItems: const [
+                NoteMediaAttachment(id: 'p-img-1', type: 'image'),
+              ],
+            ),
+          },
+        },
+        createdAt: DateTime(2026, 11, 1),
+      );
+      expect(group.memberStreakAtDate('u1', '2026-11-30'), 3);
+      expect(group.memberStreakAtDate('u1', '2026-11-29'), 2);
+      expect(group.memberBestStreak('u1'), 3);
+      expect(group.hasProofMediaOn('u1', '2026-11-30'), isTrue);
+      expect(group.hasProofMediaOn('u1', '2026-11-29'), isFalse);
+
+      const friendMsg = FriendMessageModel(
+        id: 'fm-arch',
+        fromUid: 'u1',
+        fromName: 'An',
+        toUid: 'u2',
+        toName: 'Bình',
+        participants: ['u1', 'u2'],
+        type: FriendMessageType.letter,
+        title: 'Chào bạn',
+        content: 'Cố lên nhé!',
+        archivedByUids: ['u2'],
+        mediaItems: [NoteMediaAttachment(id: 'fm-v1', type: 'video')],
+      );
+      expect(friendMsg.isArchivedFor('u2'), isTrue);
+      expect(friendMsg.isArchivedFor('u1'), isFalse);
+      expect(friendMsg.hasMedia, isTrue);
+      expect(friendMsg.videoCount, 1);
+
+      final support = AdminSupportMessageModel(
+        id: 'sup-1',
+        senderUid: 'u9',
+        senderName: 'Minh',
+        title: 'Góp ý tính năng mới',
+        content: 'Mong có thêm biểu đồ.',
+        readBy: {
+          'adm-1': AdminReadReceipt(
+            adminUid: 'adm-1',
+            adminName: 'Võ Văn Lợi',
+            readAt: DateTime(2026, 11, 30, 22, 0),
+          ),
+        },
+        isDone: true,
+        doneByUid: 'adm-1',
+        doneByName: 'Võ Văn Lợi',
+        doneAt: DateTime(2026, 11, 30, 22, 5),
+      );
+      expect(support.hasReadBy('adm-1'), isTrue);
+      expect(support.hasReadBy('adm-2'), isFalse);
+      expect(support.sortedReaders.first.adminName, 'Võ Văn Lợi');
+      expect(support.isDone, isTrue);
+    },
+  );
+
+  testWidgets(
+    'LifeGoal detail syncs steps->complete live, DisciplineGroup hides cham de huy, & AdminTab renders User Inbox read/done',
+    (tester) async {
+      final today = AppDateUtils.todayIso();
+      List<LifeGoalStep>? savedSteps;
+
+      // 1. JournalTab: tick bước cuối cùng trong lộ trình -> tự đánh dấu "Đã chinh phục 🏆" + hiện nút Lưu trữ
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: today,
+              journalEntries: const [],
+              futureLetters: const [],
+              lifeGoals: const [
+                LifeGoalModel(
+                  id: 'lg-sync',
+                  title: 'Chạy giải Marathon 42km',
+                  category: LifeGoalCategory.year,
+                  steps: [
+                    LifeGoalStep(id: 's1', title: 'Chạy 10km', isDone: true),
+                    LifeGoalStep(id: 's2', title: 'Chạy 42km', isDone: false),
+                  ],
+                  isCompleted: false,
+                ),
+              ],
+              onAddJournalEntry: ({required content, required entryDate}) async {},
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const <String, Uint8List>{},
+                removedMediaIds = const <String>[],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps = const <LifeGoalStep>[],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps,
+              }) async {},
+              onUpdateLifeGoalSteps: (_, steps) async {
+                savedSteps = steps;
+              },
+              onArchiveLifeGoal: (_, _) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -1100));
+      await tester.pumpAndSettle();
+
+      // Giao diện sổ kẻ dòng tối giản: lộ trình hiện ngay bên ngoài (Header 2 in nghiêng) & có thể tick trực tiếp
+      expect(find.text('Chạy 42km'), findsOneWidget);
+      final inlineStepText = tester.widget<Text>(find.text('Chạy 42km'));
+      expect(inlineStepText.style?.fontStyle, FontStyle.italic);
+
+      await tester.tap(find.text('Chạy giải Marathon 42km'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chạy 42km'), findsWidgets);
+      expect(find.text('Đã chinh phục 🏆'), findsNothing);
+
+      // Tick bước cuối cùng trong chi tiết -> tự đồng bộ sang Đã chinh phục + hiện nút Lưu trữ
+      await tester.tap(find.text('Chạy 42km').last);
+      await tester.pumpAndSettle();
+      expect(savedSteps?.every((s) => s.isDone), isTrue);
+      expect(find.text('Đã chinh phục 🏆'), findsOneWidget);
+      expect(find.text('Lưu trữ'), findsOneWidget);
+      await tester.tap(find.text('Đóng'));
+      await tester.pumpAndSettle();
+
+      // 2. FriendsTab: kiểm tra ngày tạo nhóm, nút Mời bạn bè, Tải minh chứng, Gửi thư Admin & KHÔNG có "chạm để hủy"
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: FriendsTab(
+              currentUid: 'me',
+              currentDisplayName: 'Minh Anh',
+              friendships: const [],
+              friendMessages: const [],
+              disciplineGroups: [
+                DisciplineGroupModel(
+                  id: 'g-ui',
+                  title: 'Dậy sớm 5h',
+                  activityName: 'Dậy sớm',
+                  colorHex: '#10B981',
+                  creatorUid: 'me',
+                  creatorName: 'Minh Anh',
+                  memberUids: const ['me'],
+                  memberNames: const {'me': 'Minh Anh'},
+                  memberCheckIns: {
+                    'me': [today],
+                  },
+                  createdAt: DateTime(2026, 11, 20),
+                ),
+              ],
+              myActivities: const [],
+              onFindUserByUsername: (_) async => null,
+              onSendFriendRequest: (_) async {},
+              onAcceptFriendRequest: (_) async {},
+              onRemoveFriendship: (_) async {},
+              onSendFriendMessage: ({
+                required toUid,
+                required toName,
+                toUsername,
+                required type,
+                required title,
+                required content,
+                deliverDate,
+                suggestedActivityName,
+                suggestedActivityColor,
+                suggestedActivityIcon,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onMarkFriendMessageRead: (_) async {},
+              onArchiveFriendMessage: (_, _) async {},
+              onDeleteFriendMessage: (_) async {},
+              onAdoptSuggestedActivity: ({
+                required name,
+                required colorHex,
+                iconKey,
+              }) async {},
+              onSaveDisciplineCheckInProof: ({
+                required group,
+                required mediaItems,
+                required mediaBytesToSave,
+                note,
+              }) async {},
+              onSendMessageToAdmins: ({
+                required title,
+                required content,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Tạo ngày 20/11/2026'), findsOneWidget);
+      expect(find.text('Mời bạn bè'), findsOneWidget);
+      expect(find.text('Tải minh chứng'), findsOneWidget);
+
+      await tester.tap(find.text('Dậy sớm 5h'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã Check-in hoàn thành hôm nay'), findsOneWidget);
+      expect(find.textContaining('chạm để hủy'), findsNothing);
+      expect(find.textContaining('Tải minh chứng Ảnh / Video'), findsOneWidget);
+      await tester.tap(find.text('Đóng'));
+      await tester.pumpAndSettle();
+
+      // 3. AdminTab: hiển thị Hộp thư từ Người dùng kèm Admin đã đọc & Admin đã Done
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: AdminTab(
+              currentUid: 'adm-2',
+              currentEmail: 'mod@gmail.com',
+              currentRole: UserRole.admin,
+              accounts: const [],
+              systemAnnouncements: const [],
+              userSupportMessages: [
+                AdminSupportMessageModel(
+                  id: 'sup-ui',
+                  senderUid: 'u9',
+                  senderName: 'Lan Anh',
+                  title: 'Đề xuất giao diện mới',
+                  content: 'App rất mượt!',
+                  readBy: {
+                    'super-1': AdminReadReceipt(
+                      adminUid: 'super-1',
+                      adminName: 'Võ Văn Lợi',
+                      readAt: DateTime(2026, 11, 30, 22, 10),
+                    ),
+                  },
+                  isDone: true,
+                  doneByUid: 'super-1',
+                  doneByName: 'Võ Văn Lợi',
+                  doneAt: DateTime(2026, 11, 30, 22, 12),
+                ),
+              ],
+              onPublishSystemAnnouncement: ({
+                required title,
+                required content,
+              }) async {},
+              onDeleteSystemAnnouncement: (_) async {},
+              onUpdateAccountRole: ({
+                required target,
+                required newRole,
+              }) async {},
+              onToggleSupportMessageDone: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+      await tester.pumpAndSettle();
+      expect(find.text('Hộp thư từ Người dùng (1)'), findsOneWidget);
+      expect(find.text('Đề xuất giao diện mới'), findsOneWidget);
+      expect(find.text('👁 Đã đọc: Võ Văn Lợi'), findsOneWidget);
+      expect(find.text('✅ Done bởi Võ Văn Lợi'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Famous quotes replace legacy 2 quotes & FriendsTab renders pending Discipline Group invitations',
+    (tester) async {
+      // 1. Kho câu nói nổi tiếng phong phú & đã xóa hẳn 2 câu mặc định cũ
+      expect(kSystemFallbackQuotes.length, greaterThanOrEqualTo(20));
+      final authors = kSystemFallbackQuotes.map((q) => q.author).join(' | ');
+      expect(authors, contains('Albert Einstein'));
+      expect(authors, contains('Leonardo da Vinci'));
+      expect(authors, contains('Iron Man'));
+      expect(authors, contains('Conan'));
+      expect(authors, contains('Cristiano Ronaldo'));
+      expect(
+        kSystemFallbackQuotes.any(
+          (q) => q.content.contains('Kỷ luật nhỏ mỗi ngày'),
+        ),
+        isFalse,
+      );
+      expect(
+        kSystemFallbackQuotes.any(
+          (q) => q.content.contains('Mỗi ngày tiến bộ 1%'),
+        ),
+        isFalse,
+      );
+
+      // 2. Lời mời tham gia Nhóm Kỷ luật chờ đối phương chấp nhận / từ chối
+      DisciplineGroupModel? acceptedGroup;
+      String? declinedGroupId;
+      final pendingGroup = DisciplineGroupModel(
+        id: 'g-pending-1',
+        title: 'Code Flutter 30 ngày',
+        activityName: 'Học Code',
+        colorHex: '#0284C7',
+        iconKey: 'code',
+        targetDays: 30,
+        creatorUid: 'u2',
+        creatorName: 'Tuấn Vũ',
+        memberUids: const ['u2'],
+        memberNames: const {'u2': 'Tuấn Vũ'},
+        memberCheckIns: const {},
+        invitedUids: const ['me'],
+        invitedNames: const {'me': 'Minh Anh'},
+      );
+      expect(pendingGroup.isInvited('me'), isTrue);
+      expect(pendingGroup.isMember('me'), isFalse);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: FriendsTab(
+              currentUid: 'me',
+              currentDisplayName: 'Minh Anh',
+              friendships: const [],
+              friendMessages: const [],
+              disciplineGroups: const [],
+              invitedDisciplineGroups: [pendingGroup],
+              myActivities: const [],
+              onFindUserByUsername: (_) async => null,
+              onSendFriendRequest: (_) async {},
+              onAcceptFriendRequest: (_) async {},
+              onRemoveFriendship: (_) async {},
+              onSendFriendMessage: ({
+                required toUid,
+                required toName,
+                toUsername,
+                required type,
+                required title,
+                required content,
+                deliverDate,
+                suggestedActivityName,
+                suggestedActivityColor,
+                suggestedActivityIcon,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onMarkFriendMessageRead: (_) async {},
+              onDeleteFriendMessage: (_) async {},
+              onAdoptSuggestedActivity: ({
+                required name,
+                required colorHex,
+                iconKey,
+              }) async {},
+              onAcceptDisciplineGroupInvite: (g) async {
+                acceptedGroup = g;
+              },
+              onDeclineDisciplineGroupInvite: (id) async {
+                declinedGroupId = id;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lời mời tham gia nhóm (1)'), findsOneWidget);
+      expect(find.text('Code Flutter 30 ngày'), findsOneWidget);
+      expect(find.text('Chấp nhận'), findsOneWidget);
+      expect(find.text('Từ chối'), findsOneWidget);
+
+      await tester.tap(find.text('Chấp nhận'));
+      await tester.pumpAndSettle();
+      expect(acceptedGroup?.id, 'g-pending-1');
+
+      await tester.tap(find.text('Từ chối'));
+      await tester.pumpAndSettle();
+      expect(declinedGroupId, 'g-pending-1');
+    },
+  );
+}

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="LifeLog — Nhật ký cá nhân, Kỷ luật, Khoảnh khắc & Mục tiêu cuộc đời.">
+  <meta name="google-signin-client_id" content="396370330119-4ee04db0763ic75dn9mc1377tk18cfqq.apps.googleusercontent.com">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="LifeLog">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>LifeLog</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: linear-gradient(135deg, #F0F9FF 0%, #E0F2FE 50%, #FFFBEB 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #lifelog-boot {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      color: #0284C7;
+      font-weight: 700;
+    }
+    .ll-spinner {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 3px solid rgba(56, 189, 248, 0.28);
+      border-top-color: #0284C7;
+      animation: ll-spin 0.8s linear infinite;
+    }
+    @keyframes ll-spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="lifelog-boot">
+    <div class="ll-spinner"></div>
+    <div>Đang khởi chạy LifeLog...</div>
+  </div>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
