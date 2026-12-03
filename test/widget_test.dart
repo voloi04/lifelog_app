@@ -2759,6 +2759,40 @@ void main() {
           plans.firstWhere((p) => p.id == NotificationService.idTodo20h);
       expect(todoPlan.scheduledAt.hour, 19);
       expect(todoPlan.scheduledAt.minute, 30);
+      expect(todoPlan.body, contains('• Đọc 20 trang sách'));
+
+      // Ma Trận Eisenhower hiển thị cả ghi chú chi tiết trong nội dung thông báo
+      final matrixPlans = NotificationService.buildScheduledPlans(
+        now: refNow,
+        todos: const [],
+        gamification: GamificationSummary.compute(
+          totalXp: 50,
+          activeDateSet: const {},
+        ),
+        counters: const [],
+        goals: [
+          EisenhowerGoalModel(
+            id: 'g-note',
+            title: 'Nộp báo cáo cuối quý',
+            note: 'Đính kèm bảng doanh thu tháng 12 & gửi cho quản lý',
+            quadrant: EisenhowerQuadrant.doFirst,
+            dueDate: DateTime(2026, 12, 3, 17, 0),
+            remindBeforeMinutes: 30,
+            isCompleted: false,
+          ),
+        ],
+        futureLetters: const [],
+        friendMessages: const [],
+        currentUid: 'u1',
+      );
+      final matrixPlan = matrixPlans.firstWhere(
+        (p) => p.payload == NotificationService.payloadEisenhower,
+      );
+      expect(matrixPlan.body, contains('Q1'));
+      expect(
+        matrixPlan.body,
+        contains('Chi tiết: Đính kèm bảng doanh thu tháng 12 & gửi cho quản lý'),
+      );
 
       final streakPlan =
           plans.firstWhere((p) => p.id == NotificationService.idStreak23hToday);
@@ -3267,6 +3301,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Sáng'), findsOneWidget);
       expect(find.text('Tối'), findsOneWidget);
+      expect(find.text('Mỗi ngày một dấu ấn đáng nhớ'), findsNothing);
+      expect(find.text('LifeLog v1.1'), findsNothing);
       await tester.tap(find.text('Tối'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sáng'));

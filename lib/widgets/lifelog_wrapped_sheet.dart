@@ -1021,61 +1021,36 @@ class _LifeLogWrappedSheetBodyState extends State<_LifeLogWrappedSheetBody>
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 12),
-
-                                  // Dải Top Cảm xúc & Chữ ký chân thẻ
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 9,
+                                  if (stats.topMoods.isNotEmpty) ...[
+                                    const SizedBox(height: 12),
+                                    // Dải Top Cảm xúc (chỉ hiện khi có dữ liệu cảm xúc, gọn gàng không chèn chữ thừa)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: glassBg,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: glassBorder),
+                                      ),
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        children: [
+                                          for (final entry in stats.topMoods)
+                                            Text(
+                                              '${entry.key.emoji} ${entry.key.label} (${entry.value})',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: primaryFg,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: glassBg,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: glassBorder),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: stats.topMoods.isNotEmpty
-                                              ? Wrap(
-                                                  spacing: 6,
-                                                  runSpacing: 4,
-                                                  children: [
-                                                    for (final entry
-                                                        in stats.topMoods)
-                                                      Text(
-                                                        '${entry.key.emoji} ${entry.key.label} (${entry.value})',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: primaryFg,
-                                                        ),
-                                                      ),
-                                                  ],
-                                                )
-                                              : Text(
-                                                  'Mỗi ngày một dấu ấn đáng nhớ',
-                                                  style: TextStyle(
-                                                    fontSize: 11.2,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: secondaryFg,
-                                                  ),
-                                                ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          'LifeLog v1.1',
-                                          style: AppTheme.monoStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: accentHero,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                  ],
                                 ],
                               ),
                             ),

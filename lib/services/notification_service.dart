@@ -491,10 +491,13 @@ class NotificationService {
     if (todoReminderEnabled &&
         pendingTodayTodos.isNotEmpty &&
         todayTodoRemindAt.isAfter(now)) {
-      final preview = pendingTodayTodos.take(2).map((t) => t.title).join(' · ');
-      final more = pendingTodayTodos.length > 2
-          ? ' (+${pendingTodayTodos.length - 2} việc khác)'
-          : '';
+      final todoLines = pendingTodayTodos
+          .take(5)
+          .map((t) => '• ${t.title.trim()}')
+          .toList();
+      if (pendingTodayTodos.length > 5) {
+        todoLines.add('...và ${pendingTodayTodos.length - 5} việc khác');
+      }
       final hm = fmtHm(todoReminderHour, todoReminderMinute);
       plans.add(
         ScheduledReminderPlan(
@@ -502,7 +505,7 @@ class NotificationService {
           scheduledAt: todayTodoRemindAt,
           title:
               '⏰ $hm rồi! Còn ${pendingTodayTodos.length} việc hôm nay chưa xong',
-          body: '$preview$more',
+          body: todoLines.join('\n'),
           channelId: _channelRemindersId,
           channelName: _channelRemindersName,
           payload: payloadTodo,
@@ -525,13 +528,16 @@ class NotificationService {
     if (streakReminderEnabled &&
         !todayActive &&
         todayStreakRemindAt.isAfter(now)) {
+      final shieldNote = gamification.streakFreezesAvailable > 0
+          ? '\n❄️ Khiên băng hiện có: ${gamification.streakFreezesAvailable}/2'
+          : '';
       plans.add(
         ScheduledReminderPlan(
           id: idStreak23hToday,
           scheduledAt: todayStreakRemindAt,
           title: '🔥 $streakHm rồi! Giữ chuỗi Streak của bạn',
           body: gamification.currentStreak > 0
-              ? 'Đừng để đứt chuỗi ${gamification.currentStreak} ngày! Hãy làm 1 hoạt động nhỏ hoặc viết nhật ký trước 0h nhé.'
+              ? 'Đừng để đứt chuỗi ${gamification.currentStreak} ngày! Hãy làm 1 hoạt động nhỏ, tick việc hoặc viết 1 dòng nhật ký trước 0h nhé.$shieldNote'
               : 'Sắp sang ngày mới rồi — hãy ghi nhận 1 hoạt động để khởi tạo chuỗi Streak!',
           channelId: _channelRemindersId,
           channelName: _channelRemindersName,
@@ -593,6 +599,11 @@ class NotificationService {
           ? EisenhowerGoalModel.formatRemindBeforeLabel(mins)
               .replaceFirst('Trước ', '')
           : '';
+      final noteClean = (g.note ?? '').trim();
+      final detailLines = <String>[
+        '${g.quadrant.code} (${g.quadrant.title}) · Hạn ${AppDateUtils.formatDateTimeVn(g.dueDate!)}',
+        if (noteClean.isNotEmpty) 'Chi tiết: $noteClean',
+      ];
       plans.add(
         ScheduledReminderPlan(
           id: _stableId(300000, g.id),
@@ -600,8 +611,7 @@ class NotificationService {
           title: mins > 0
               ? '⏰ Còn $beforeText đến hạn: ${g.title}'
               : '⏰ Đến hạn Ma Trận: ${g.title}',
-          body:
-              '${g.quadrant.code} (${g.quadrant.title}) · Hạn ${AppDateUtils.formatDateTimeVn(g.dueDate!)}',
+          body: detailLines.join('\n'),
           channelId: _channelRemindersId,
           channelName: _channelRemindersName,
           payload: payloadEisenhower,
@@ -741,6 +751,7 @@ class NotificationService {
   NotificationDetails _buildDetails({
     required String channelId,
     required String channelName,
+    required String title,
     required String body,
     Importance importance = Importance.high,
   }) {
@@ -755,7 +766,10 @@ class NotificationService {
         autoCancel: true,
         playSound: true,
         enableVibration: true,
-        styleInformation: BigTextStyleInformation(body),
+        styleInformation: BigTextStyleInformation(
+          body,
+          contentTitle: title,
+        ),
       ),
       iOS: const DarwinNotificationDetails(
         presentAlert: true,
@@ -782,6 +796,7 @@ class NotificationService {
         notificationDetails: _buildDetails(
           channelId: channelId,
           channelName: channelName,
+          title: title,
           body: body,
           importance: importance,
         ),
@@ -820,6 +835,7 @@ class NotificationService {
     final details = _buildDetails(
       channelId: plan.channelId,
       channelName: plan.channelName,
+      title: plan.title,
       body: plan.body,
       importance: plan.channelId == _channelRemindersId
           ? Importance.max
@@ -983,7 +999,8 @@ class NotificationService {
           eventKey: 'fl_arrived_${l.id}',
           notifBase: 550000,
           title: '💌 Thư từ quá khứ đã tới!',
-          body: l.title,
+          body:
+              '"${l.title}" — gửi từ ngày ${AppDateUtils.formatVn(l.writtenDate)}. Chạm để mở đọc ngay!',
           channelId: _channelSocialId,
           channelName: _channelSocialName,
           payload: '$payloadFutureLetterPrefix${l.id}',
@@ -1030,13 +1047,16 @@ class NotificationService {
           payload: '$payloadFriendNudgePrefix${msg.id}',
         );
       } else {
+        final msgPreview = msg.content.trim();
         await fireOnce(
           eventKey: 'fm_letter_${msg.id}',
           notifBase: 650000,
           title: msg.isScheduled
               ? '💌 Thư hẹn ngày từ ${msg.fromName} đã mở!'
               : '✉️ Thư mới từ ${msg.fromName}',
-          body: msg.title,
+          body: msgPreview.isNotEmpty
+              ? '${msg.title}\n$msgPreview'
+              : msg.title,
           channelId: _channelSocialId,
           channelName: _channelSocialName,
           payload: '$payloadFriendLetterPrefix${msg.id}',
@@ -1076,11 +1096,14 @@ class NotificationService {
     if (isAdmin) {
       for (final sup in adminSupportMessages) {
         if (sup.isDone || sup.hasReadBy(currentUid)) continue;
+        final supContent = sup.content.trim();
         await fireOnce(
           eventKey: 'adm_sup_${sup.id}',
           notifBase: 800000,
           title: '📩 Thư mới từ người dùng ${sup.senderName}',
-          body: sup.title,
+          body: supContent.isNotEmpty
+              ? '${sup.title}\n$supContent'
+              : sup.title,
           channelId: _channelAdminId,
           channelName: _channelAdminName,
           importance: Importance.max,
