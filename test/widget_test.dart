@@ -3964,12 +3964,23 @@ void main() {
       expect(AppTheme.monoStyle().fontFamily, 'JetBrainsMono');
 
       // Reload từ bộ nhớ máy phải giữ nguyên JetBrainsMono
+      await tc.setFontScale(0.85);
+      expect(tc.fontScale, 0.85);
+      expect(tc.fontScalePercentLabel, '85%');
+      await tc.setFontScale(0.2); // clamp tối thiểu 0.80
+      expect(tc.fontScale, ThemeController.minFontScale);
+      await tc.setFontScale(2.5); // clamp tối đa 1.20
+      expect(tc.fontScale, ThemeController.maxFontScale);
+      await tc.setFontScale(0.92);
+
       final tcReloaded = ThemeController();
       await tcReloaded.load();
       expect(tcReloaded.fontFamily, 'JetBrainsMono');
+      expect(tcReloaded.fontScale, 0.92);
 
       // Trả lại mặc định cho các test sau
       await tcReloaded.selectFont('NunitoSans');
+      await tcReloaded.setFontScale(1.0);
       expect(AppTheme.activeFontFamily, 'NunitoSans');
     },
   );
@@ -4101,6 +4112,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      // Đã loại bỏ dòng nhãn "CẤP x/100 · BẬC x..." gây lệch bố cục & giữ tổng XP gọn đẹp bên trái
+      expect(find.textContaining('CẤP '), findsNothing);
+      expect(find.text(summary.rankTitle), findsOneWidget);
+      expect(find.text('600 XP'), findsOneWidget);
 
       // Nhấn biểu tượng ổ khóa trên thẻ Level
       expect(find.byKey(const Key('achievements_vault_lock_btn')), findsOneWidget);

@@ -421,133 +421,78 @@ class _XpStreakCardState extends State<XpStreakCard>
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => _openRankShowcase(context, tier),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              borderRadius:
-                                                  BorderRadius.circular(99),
-                                              color: tier.usesDarkLuxurySurface
-                                                  ? Colors.white
-                                                      .withValues(alpha: 0.13)
-                                                  : tier.accentColor.withValues(
-                                                      alpha:
-                                                          isDark ? 0.22 : 0.11,
-                                                    ),
-                                              border: Border.all(
-                                                color:
-                                                    tier.usesDarkLuxurySurface
-                                                        ? tier.accentLightText
-                                                            .withValues(
-                                                              alpha: 0.45,
-                                                            )
-                                                        : tier.accentColor
-                                                            .withValues(
-                                                              alpha: 0.26,
-                                                            ),
-                                              ),
-                                            ),
-                                            child: Text(
-                                              summary.isMaxLevel
-                                                  ? 'CẤP TỐI ĐA ${summary.maxLevel} · ĐỘC TÔN'
-                                                  : 'CẤP ${summary.level}/${summary.maxLevel} · ${tier.shortTag.toUpperCase()}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: 0.5,
-                                                color: tierLabelColor,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      summary.rankTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.25,
-                                        color: primaryTextColor,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _openRankShowcase(context, tier),
+                          child: Text(
+                            summary.rankTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.25,
+                              color: primaryTextColor,
                             ),
-                            const SizedBox(width: 6),
-                            BouncyTap(
-                              scaleDown: 0.94,
-                              onTap: () => _openRankShowcase(context, tier),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9.5,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: tier.usesDarkLuxurySurface
-                                      ? Colors.white.withValues(alpha: 0.14)
-                                      : (isDark
-                                          ? tier.accentColor
-                                              .withValues(alpha: 0.22)
-                                          : Colors.white
-                                              .withValues(alpha: 0.85)),
-                                  borderRadius: BorderRadius.circular(99),
-                                  border: Border.all(
-                                    color: tier.usesDarkLuxurySurface
-                                        ? tier.accentLightText
-                                            .withValues(alpha: 0.50)
-                                        : tier.accentColor
-                                            .withValues(alpha: 0.36),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.bolt_rounded,
-                                      size: 14,
-                                      color: tier.tierNumber == 7
-                                          ? const Color(0xFFE879F9)
-                                          : AppTheme.accentAmber,
-                                    ),
-                                    const SizedBox(width: 2),
-                                    AnimatedCountText(
-                                      value: summary.totalXp,
-                                      suffix: ' XP',
-                                      style: AppTheme.monoStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: tierLabelColor,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 5),
+                        // Tổng kinh nghiệm đã nhận (all) căn trái cân đối bên dưới danh hiệu
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: BouncyTap(
+                            scaleDown: 0.94,
+                            onTap: () => _openRankShowcase(context, tier),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9.5,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tier.usesDarkLuxurySurface
+                                    ? Colors.white.withValues(alpha: 0.14)
+                                    : (isDark
+                                        ? tier.accentColor
+                                            .withValues(alpha: 0.22)
+                                        : Colors.white
+                                            .withValues(alpha: 0.88)),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: tier.usesDarkLuxurySurface
+                                      ? tier.accentLightText
+                                          .withValues(alpha: 0.50)
+                                      : tier.accentColor
+                                          .withValues(alpha: 0.36),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    size: 13.5,
+                                    color: tier.tierNumber == 7
+                                        ? const Color(0xFFE879F9)
+                                        : AppTheme.accentAmber,
+                                  ),
+                                  const SizedBox(width: 2.5),
+                                  AnimatedCountText(
+                                    value: summary.totalXp,
+                                    suffix: ' XP',
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: tierLabelColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
 
                         // Thanh tiến độ EXP phát sáng đồng bộ với bậc hiện tại
                         Container(

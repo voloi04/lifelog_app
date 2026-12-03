@@ -339,6 +339,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                          decoration: BoxDecoration(
+                            color: dark
+                                ? AppTheme.darkSubtleSurface
+                                : AppTheme.lightSubtleSurface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: dark
+                                  ? AppTheme.darkBorder
+                                  : AppTheme.lightBorder,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.format_size_rounded,
+                                    size: 16,
+                                    color: AppTheme.aquaSplashDeep,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Text(
+                                    'Kích thước chữ',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    widget.themeController.fontScalePercentLabel,
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.aquaSplashDeep,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  const Text(
+                                    'A',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Slider(
+                                      value: widget.themeController.fontScale,
+                                      min: ThemeController.minFontScale,
+                                      max: ThemeController.maxFontScale,
+                                      divisions: 16,
+                                      activeColor: AppTheme.aquaSplashDeep,
+                                      onChanged: (v) {
+                                        widget.themeController.setFontScale(v);
+                                      },
+                                    ),
+                                  ),
+                                  const Text(
+                                    'A',
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                       Expanded(
                         child: ListView.separated(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
@@ -3321,6 +3398,159 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 },
                               ),
                             ),
+                            const Divider(height: 20),
+                            // Tùy chỉnh kích thước chữ (0.80x – 1.20x) để cân chỉnh với các bộ font to/nhỏ
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.format_size_rounded,
+                                  size: 20,
+                                  color: AppTheme.primaryDeep,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Kích thước chữ',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Thu nhỏ hoặc phóng to chữ cho vừa mắt với từng font',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8.5,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryBrand.withValues(
+                                      alpha: darkNow ? 0.22 : 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    widget.themeController.fontScalePercentLabel,
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: darkNow
+                                          ? AppTheme.babyBlueMid
+                                          : AppTheme.primaryDeep,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Text(
+                                  'A',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Slider(
+                                    value: widget.themeController.fontScale,
+                                    min: ThemeController.minFontScale,
+                                    max: ThemeController.maxFontScale,
+                                    divisions: 16,
+                                    activeColor: AppTheme.primaryDeep,
+                                    onChanged: (val) {
+                                      widget.themeController.setFontScale(val);
+                                    },
+                                  ),
+                                ),
+                                Text(
+                                  'A',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: darkNow
+                                        ? Colors.grey.shade200
+                                        : const Color(0xFF1E293B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            SizedBox(
+                              height: 32,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount:
+                                    ThemeController.fontScalePresets.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 6),
+                                itemBuilder: (_, idx) {
+                                  final preset =
+                                      ThemeController.fontScalePresets[idx];
+                                  final active =
+                                      (widget.themeController.fontScale -
+                                                  preset.scale)
+                                              .abs() <
+                                          0.015;
+                                  return InkWell(
+                                    borderRadius: BorderRadius.circular(99),
+                                    onTap: () async {
+                                      HapticFeedback.selectionClick();
+                                      await widget.themeController
+                                          .setFontScale(preset.scale);
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 160),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? AppTheme.primaryDeep
+                                            : (darkNow
+                                                ? AppTheme.darkSubtleSurface
+                                                : AppTheme.lightSubtleSurface),
+                                        borderRadius: BorderRadius.circular(99),
+                                        border: Border.all(
+                                          color: active
+                                              ? AppTheme.primaryDeep
+                                              : (darkNow
+                                                  ? AppTheme.darkBorder
+                                                  : AppTheme.lightBorder),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${preset.label} (${(preset.scale * 100).round()}%)',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: active
+                                              ? Colors.white
+                                              : (darkNow
+                                                  ? Colors.grey.shade300
+                                                  : const Color(0xFF475569)),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
                           ],
                         );
                       },
@@ -4031,7 +4261,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       ),
                                     ),
                                     Text(
-                                      'Võ Văn Lợi · Super Admin',
+                                      'Võ Văn Lợi',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w800,

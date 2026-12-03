@@ -20,11 +20,23 @@ class AppFontOption {
   final String sampleText;
 }
 
-/// Quản lý chế độ Sáng / Tối (mặc định Light Mode) và **Bộ chọn 7 Font chữ ứng dụng**
-/// (gồm Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Quicksand, Lora, Lexend, Be Vietnam Pro).
+/// Quản lý chế độ Sáng / Tối (mặc định Light Mode), **Bộ chọn 7 Font chữ ứng dụng**
+/// và **Kích thước chữ (`0.80x – 1.20x`)** giúp cân chỉnh vừa mắt với từng kiểu font.
 class ThemeController extends ChangeNotifier {
   static const String _prefKey = 'lifelog_theme_mode';
   static const String _fontPrefKey = 'lifelog_font_family_v1';
+  static const String _fontScalePrefKey = 'lifelog_font_scale_v1';
+
+  static const double minFontScale = 0.80;
+  static const double maxFontScale = 1.20;
+
+  static const List<({double scale, String label})> fontScalePresets = [
+    (scale: 0.85, label: 'Nhỏ gọn'),
+    (scale: 0.92, label: 'Hơi nhỏ'),
+    (scale: 1.00, label: 'Chuẩn'),
+    (scale: 1.08, label: 'Hơi lớn'),
+    (scale: 1.16, label: 'Lớn'),
+  ];
 
   static const List<AppFontOption> availableFonts = <AppFontOption>[
     AppFontOption(
@@ -80,10 +92,13 @@ class ThemeController extends ChangeNotifier {
 
   ThemeMode _themeMode = ThemeMode.light;
   String _fontFamily = AppTheme.sansFontFamily;
+  double _fontScale = 1.0;
 
   ThemeMode get themeMode => _themeMode;
   bool get isDark => _themeMode == ThemeMode.dark;
   String get fontFamily => _fontFamily;
+  double get fontScale => _fontScale;
+  String get fontScalePercentLabel => '${(_fontScale * 100).round()}%';
 
   AppFontOption get currentFontOption => optionForFamily(_fontFamily);
 
@@ -106,6 +121,8 @@ class ThemeController extends ChangeNotifier {
     final savedFont = prefs.getString(_fontPrefKey);
     _fontFamily = optionForFamily(savedFont).family;
     AppTheme.activeFontFamily = _fontFamily;
+    final savedScale = prefs.getDouble(_fontScalePrefKey);
+    _fontScale = (savedScale ?? 1.0).clamp(minFontScale, maxFontScale);
     notifyListeners();
   }
 
@@ -124,5 +141,15 @@ class ThemeController extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_fontPrefKey, option.family);
+  }
+
+  Future<void> setFontScale(double scale) async {
+    final normalized =
+        (scale.clamp(minFontScale, maxFontScale) * 100).round() / 100.0;
+    if ((_fontScale - normalized).abs() < 0.001) return;
+    _fontScale = normalized;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_fontScalePrefKey, normalized);
   }
 }

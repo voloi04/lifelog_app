@@ -79,11 +79,16 @@ class LifeLogApp extends StatelessWidget {
           // Trên trình duyệt máy tính màn hình rộng (> 580px), tự đóng khung tỉ lệ điện thoại
           // gọn gàng ở giữa màn hình để xem & trải nghiệm chuẩn xác như máy thật.
           builder: (context, child) {
-            Widget content = KeyboardDismissWrapper(
-              child: child ?? const SizedBox.shrink(),
+            final mq = MediaQuery.of(context);
+            Widget content = MediaQuery(
+              data: mq.copyWith(
+                textScaler: TextScaler.linear(themeController.fontScale),
+              ),
+              child: KeyboardDismissWrapper(
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
             if (kIsWeb) {
-              final mq = MediaQuery.of(context);
               if (mq.size.width > 580) {
                 final isDark = themeController.isDark;
                 content = ColoredBox(
