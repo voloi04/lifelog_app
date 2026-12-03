@@ -11,6 +11,7 @@ import '../../models/journal_entry_model.dart';
 import '../../models/life_goal_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../widgets/color_picker_row.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/note_video_player_dialog.dart';
 import '../../widgets/premium_ui.dart';
 import 'future_mailbox_sheet.dart';
@@ -285,7 +286,7 @@ class _JournalTabState extends State<JournalTab> {
 
   Future<void> _pickJournalDate() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final picked = await showDatePicker(
+    final picked = await showCuteDatePicker(
       context: context,
       initialDate: AppDateUtils.parseIsoDate(_viewingJournalDate),
       firstDate: DateTime(2000),
@@ -443,7 +444,7 @@ class _JournalTabState extends State<JournalTab> {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
-                          gradient: AppTheme.brandButtonGradient,
+                          gradient: AppTheme.cutePinkGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
@@ -4512,10 +4513,10 @@ class _JournalTabState extends State<JournalTab> {
                       height: 42,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(14),
-                        gradient: AppTheme.tealGradient,
+                        gradient: AppTheme.amberGradient,
                         boxShadow: [
                           BoxShadow(
-                            color: AppTheme.accentTeal.withValues(alpha: 0.28),
+                            color: AppTheme.accentAmber.withValues(alpha: 0.30),
                             blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
@@ -4562,11 +4563,11 @@ class _JournalTabState extends State<JournalTab> {
                         ),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(13),
-                          gradient: AppTheme.tealGradient,
+                          gradient: AppTheme.amberGradient,
                           boxShadow: [
                             BoxShadow(
                               color:
-                                  AppTheme.accentTeal.withValues(alpha: 0.28),
+                                  AppTheme.accentAmber.withValues(alpha: 0.30),
                               blurRadius: 10,
                               offset: const Offset(0, 3),
                             ),

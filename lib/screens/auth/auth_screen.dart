@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/premium_ui.dart';
 
 /// Màn hình Đăng nhập / Đăng ký tông Baby Blue hiện đại:
@@ -57,7 +58,7 @@ class _AuthScreenState extends State<AuthScreen>
   Future<void> _pickBirthDate() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showCuteDatePicker(
       context: context,
       initialDate: _birthDate ?? DateTime(now.year - 20, 1, 1),
       firstDate: DateTime(1920, 1, 1),

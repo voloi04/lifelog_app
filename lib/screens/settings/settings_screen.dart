@@ -902,6 +902,108 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _confirmAndResetAllData() async {
+    final confirmCtrl = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final isReady = confirmCtrl.text.trim().toUpperCase() == 'RESET';
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            title: const Row(
+              children: [
+                Icon(
+                  Icons.restart_alt_rounded,
+                  color: AppTheme.accentCoral,
+                  size: 22,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Đặt lại dữ liệu để bắt đầu từ đầu?',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Thao tác này sẽ xóa sạch toàn bộ dữ liệu thử nghiệm: Việc cần làm, Hoạt động (+1), Ma Trận, Đếm ngày, Chỉ số, Sự kiện Lịch, Nhật ký, Ghi chú Vĩnh viễn, Mục tiêu, Khoảnh khắc, Thư tương lai và ảnh/video local để đưa bạn về Cấp 1 · 0 XP · 0 Streak.',
+                    style: TextStyle(fontSize: 12.5, height: 1.45),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tài khoản đăng nhập, @username, Avatar, Lý lịch cá nhân, Quyền Admin và Danh sách bạn bè vẫn được GIỮ NGUYÊN.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: confirmCtrl,
+                    onChanged: (_) => setDlgState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Nhập chữ RESET để xác nhận',
+                      hintText: 'RESET',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Hủy'),
+              ),
+              FilledButton(
+                onPressed: !isReady ? null : () => Navigator.pop(ctx, true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.accentCoral,
+                ),
+                child: const Text(
+                  'Xóa & Bắt đầu mới',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    confirmCtrl.dispose();
+    if (confirmed != true) return;
+
+    setState(() => _busyBackup = true);
+    try {
+      final deleted = await widget.repo.resetAllPersonalData();
+      await _loadLocalPhotoStats();
+      _toast(
+        'Đã đặt lại sạch $deleted mục dữ liệu! Chúc bạn khởi đầu mới thật rực rỡ từ Cấp 1!',
+        color: AppTheme.accentEmerald,
+      );
+    } catch (e) {
+      _toast(
+        'Không thể đặt lại dữ liệu: $e',
+        color: AppTheme.accentCoral,
+      );
+    } finally {
+      if (mounted) setState(() => _busyBackup = false);
+    }
+  }
+
   // ===========================================================================
   // 4. HỒ SƠ LÝ LỊCH CÁ NHÂN & KHÓA BẢO MẬT MỞ APP
   // ===========================================================================
@@ -1781,7 +1883,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
-                            gradient: AppTheme.brandButtonGradient,
+                            gradient: AppTheme.cutePinkGradient,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Icon(
@@ -2930,14 +3032,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
-                        'Đóng gói kèm ảnh Khoảnh khắc HD khi xuất',
+                        'Đóng gói kèm ảnh Khoảnh khắc, Ghi chú & Thư Tương lai',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       subtitle: Text(
-                        'Giúp lưu trọn cả văn bản lẫn ảnh gốc lên Google Drive / máy tính để khôi phục sang máy mới.',
+                        '1 file duy nhất lưu trọn văn bản + toàn bộ ảnh HD (Khoảnh khắc, Ghi chú Vĩnh viễn, Thư gửi Tương lai) lên Google Drive để khôi phục sang máy mới.',
                         style: TextStyle(
                           fontSize: 11,
                           color: Colors.grey.shade500,
@@ -3014,6 +3116,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+
+              // ---------------------------------------------------------------
+              // 4B. ĐẶT LẠI DỮ LIỆU (BẮT ĐẦU LẠI TỪ ĐẦU)
+              // ---------------------------------------------------------------
+              OutlinedButton.icon(
+                onPressed: _busyBackup ? null : _confirmAndResetAllData,
+                icon: const Icon(
+                  Icons.restart_alt_rounded,
+                  size: 19,
+                  color: AppTheme.accentWarm,
+                ),
+                label: const Text(
+                  'Đặt lại toàn bộ dữ liệu (Bắt đầu lại từ đầu)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.accentWarm,
+                    fontSize: 13.5,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  side: BorderSide(
+                    color: AppTheme.accentWarm.withValues(alpha: 0.45),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
 
               // ---------------------------------------------------------------
               // 5. ĐĂNG XUẤT

@@ -25,6 +25,8 @@ import '../../models/social_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/lifelog_repository.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/cute_date_time_picker.dart';
+import '../../widgets/global_search_sheet.dart';
 import '../../widgets/premium_ui.dart';
 import '../admin/admin_tab.dart';
 import '../calendar/calendar_tab.dart';
@@ -102,12 +104,14 @@ class _HomeShellState extends State<HomeShell>
   List<LifeGoalModel> _lifeGoals = const [];
   List<MomentModel> _moments = const [];
   List<FriendshipModel> _friendships = const [];
+  List<PublicProfileModel> _publicProfiles = const [];
   List<FriendMessageModel> _friendMessages = const [];
   List<DisciplineGroupModel> _disciplineGroups = const [];
   List<DisciplineGroupModel> _invitedDisciplineGroups = const [];
   List<SystemAnnouncementModel> _systemAnnouncements = const [];
   Set<String> _readAnnouncementIds = const {};
   Set<String> _dismissedAnnouncementIds = const {};
+  Set<String> _dismissedSystemQuoteIds = const {};
   List<ManagedAccountModel> _managedAccounts = const [];
   List<AdminSupportMessageModel> _adminSupportMessages = const [];
   List<AdminSupportMessageModel> _mySentAdminMessages = const [];
@@ -347,6 +351,16 @@ class _HomeShellState extends State<HomeShell>
       }),
     );
     _subs.add(
+      _repo.watchDismissedSystemQuoteIds().listen((ids) {
+        if (mounted) setState(() => _dismissedSystemQuoteIds = ids);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchPublicProfiles().listen((profiles) {
+        if (mounted) setState(() => _publicProfiles = profiles);
+      }, onError: (_) {}),
+    );
+    _subs.add(
       _repo.watchMyAdminSupportMessages().listen((items) {
         if (mounted) setState(() => _mySentAdminMessages = items);
       }, onError: (_) {}),
@@ -501,16 +515,45 @@ class _HomeShellState extends State<HomeShell>
     );
   }
 
+  void _openGlobalSearchSheet() {
+    showGlobalSearchSheet(
+      context: context,
+      journalEntries: _journalEntries,
+      permanentNotes: _permanentNotes,
+      permanentNoteSections: _permanentNoteSections,
+      moments: _moments,
+      lifeGoals: _lifeGoals,
+      futureLetters: _futureLetters,
+      goals: _goals,
+      todos: _todos,
+      activities: _activities,
+      counters: _counters,
+      metrics: _metrics,
+      calendarEvents: _calendarEvents,
+      onNavigateToHit: (tabIndex, {isoDate, openMailbox = false}) {
+        if (isoDate != null && isoDate.isNotEmpty) {
+          setState(() => _selectedDate = isoDate);
+        }
+        if (openMailbox) {
+          _openMailboxSheet(initialChannel: 0);
+          return;
+        }
+        _switchTab(tabIndex);
+      },
+    );
+  }
+
   Future<void> _pickDate() async {
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
     final current =
         DateTime.tryParse('${_selectedDate}T00:00:00') ?? DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showCuteDatePicker(
       context: context,
       initialDate: current,
       firstDate: DateTime(1900),
       lastDate: DateTime(2100),
+      helpText: 'Chọn ngày xem trên LifeLog',
     );
     if (picked != null) {
       setState(() => _selectedDate = AppDateUtils.toIsoDate(picked));
@@ -523,8 +566,11 @@ class _HomeShellState extends State<HomeShell>
             widget.user.email?.split('@').first ??
             'LifeLog User')
         .trim();
+    final avatarSig = _avatarBytes == null || _avatarBytes!.isEmpty
+        ? '0'
+        : '${_avatarBytes!.length}_${_avatarBytes!.first}_${_avatarBytes!.last}';
     final sig =
-        '$displayName|${_username ?? ''}|${gamification.level}|${gamification.currentStreak}|${_avatarBytes?.length ?? 0}';
+        '$displayName|${_username ?? ''}|${gamification.level}|${gamification.currentStreak}|$avatarSig';
     if (sig == _lastPublicProfileSig) return;
     _lastPublicProfileSig = sig;
     _repo.syncPublicProfile(
@@ -1041,6 +1087,7 @@ class _HomeShellState extends State<HomeShell>
         selectedDate: _selectedDate,
         gamification: gamification,
         personalQuotes: _quotes,
+        dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
         todosForDay: todosForSelectedDay,
         activities: _activities,
         allActivityLogs: _activityLogs,
@@ -1054,6 +1101,24 @@ class _HomeShellState extends State<HomeShell>
           _showNotice('Đã thêm câu truyền cảm hứng');
         },
         onDeleteQuote: _repo.deleteQuote,
+        onDismissSystemQuote: (quoteId) async {
+          setState(() {
+            _dismissedSystemQuoteIds = {
+              ..._dismissedSystemQuoteIds,
+              quoteId,
+            };
+          });
+          await _repo.dismissSystemQuote(quoteId);
+          _showNotice('Đã xóa câu nói mặc định khỏi kho của bạn');
+        },
+        onRestoreSystemQuotes: () async {
+          setState(() => _dismissedSystemQuoteIds = const {});
+          await _repo.restoreAllSystemQuotes();
+          _showNotice(
+            'Đã khôi phục toàn bộ câu nói mặc định',
+            color: AppTheme.accentEmerald,
+          );
+        },
         onAddTodo: (title) async {
           await _repo.addTodo(title: title, targetDate: _selectedDate);
           if (!mounted) return;
@@ -1700,6 +1765,7 @@ class _HomeShellState extends State<HomeShell>
         currentDisplayName: currentDisplayName,
         currentUsername: _username,
         friendships: _friendships,
+        publicProfiles: _publicProfiles,
         friendMessages: _friendMessages,
         disciplineGroups: _disciplineGroups,
         invitedDisciplineGroups: _invitedDisciplineGroups,
@@ -2060,17 +2126,31 @@ class _HomeShellState extends State<HomeShell>
           ],
         ),
         actions: [
+          IconButton(
+            onPressed: _openGlobalSearchSheet,
+            tooltip: 'Tìm kiếm nhanh toàn app',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.search_rounded,
+              size: 22,
+              color: isDark ? AppTheme.aquaSplash : AppTheme.aquaSplashDeep,
+            ),
+          ),
           BouncyTap(
             onTap: _pickDate,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: isDark ? AppTheme.darkCardSurface : Colors.white,
+                color: isDark
+                    ? AppTheme.darkCardSurface
+                    : (isTodaySelected
+                        ? AppTheme.aquaSplashSoft
+                        : AppTheme.cutePinkSoft),
                 borderRadius: BorderRadius.circular(99),
                 border: Border.all(
                   color: isTodaySelected
-                      ? AppTheme.primaryBrand.withValues(alpha: 0.45)
-                      : (isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+                      ? AppTheme.aquaSplash.withValues(alpha: 0.85)
+                      : AppTheme.cutePink.withValues(alpha: 0.65),
                 ),
               ),
               child: Row(
@@ -2080,8 +2160,10 @@ class _HomeShellState extends State<HomeShell>
                     Icons.calendar_today_rounded,
                     size: 12,
                     color: isTodaySelected
-                        ? AppTheme.primaryDeep
-                        : AppTheme.accentWarm,
+                        ? (isDark
+                            ? AppTheme.aquaSplash
+                            : AppTheme.aquaSplashDeep)
+                        : AppTheme.cutePinkDeep,
                   ),
                   const SizedBox(width: 5),
                   Text(
@@ -2126,7 +2208,15 @@ class _HomeShellState extends State<HomeShell>
                 padding: const EdgeInsets.all(2),
                 decoration: const BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: AppTheme.brandButtonGradient,
+                  gradient: LinearGradient(
+                    colors: [
+                      AppTheme.aquaSplashDeep,
+                      AppTheme.aquaSplash,
+                      AppTheme.cutePink,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                 ),
                 child: CircleAvatar(
                   radius: 14.5,
@@ -2454,10 +2544,10 @@ class _ExpandableFloatingDock extends StatelessWidget {
                 height: 54,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: AppTheme.brandButtonGradient,
+                  gradient: AppTheme.aquaSplashGradient,
                   boxShadow: [
                     BoxShadow(
-                      color: AppTheme.primaryBrand.withValues(alpha: 0.34),
+                      color: AppTheme.aquaSplashDeep.withValues(alpha: 0.34),
                       blurRadius: 16,
                       offset: const Offset(0, 5),
                     ),

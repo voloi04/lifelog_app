@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,8 +11,10 @@ import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/color_picker_row.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
+import '../../widgets/xp_streak_card.dart';
 import '../journal/future_mailbox_sheet.dart';
 
 const List<({String name, String color, String icon, String prompt})>
@@ -91,6 +95,7 @@ class FriendsTab extends StatefulWidget {
     required this.currentDisplayName,
     this.currentUsername,
     required this.friendships,
+    this.publicProfiles = const <PublicProfileModel>[],
     required this.friendMessages,
     this.disciplineGroups = const <DisciplineGroupModel>[],
     this.invitedDisciplineGroups = const <DisciplineGroupModel>[],
@@ -123,6 +128,7 @@ class FriendsTab extends StatefulWidget {
   final String? currentUsername;
 
   final List<FriendshipModel> friendships;
+  final List<PublicProfileModel> publicProfiles;
   final List<FriendMessageModel> friendMessages;
   final List<DisciplineGroupModel> disciplineGroups;
   final List<DisciplineGroupModel> invitedDisciplineGroups;
@@ -211,6 +217,120 @@ class _FriendsTabState extends State<FriendsTab> {
   PublicProfileModel? _foundUser;
   String? _searchStatus;
   bool _showSentMessages = false;
+  final Set<String> _sendingSuggestionUids = <String>{};
+  final Map<String, Uint8List> _avatarCache = <String, Uint8List>{};
+
+  ImageProvider<Object>? _resolveProfileAvatar(PublicProfileModel? profile) {
+    if (profile == null) return null;
+    final b64 = (profile.avatarBase64 ?? '').trim();
+    if (b64.isNotEmpty) {
+      final cacheKey = '${profile.uid}_${b64.length}_${b64.hashCode}';
+      var bytes = _avatarCache[cacheKey];
+      if (bytes == null) {
+        try {
+          bytes = base64Decode(b64);
+          if (bytes.isNotEmpty) {
+            _avatarCache[cacheKey] = bytes;
+          }
+        } catch (_) {
+          bytes = null;
+        }
+      }
+      if (bytes != null && bytes.isNotEmpty) {
+        return MemoryImage(bytes);
+      }
+    }
+    final url = (profile.photoUrl ?? '').trim();
+    if (url.isNotEmpty) {
+      return NetworkImage(url);
+    }
+    return null;
+  }
+
+  Widget _buildTierAvatar({
+    required String displayName,
+    required PublicProfileModel? profile,
+    required RankTierVisual tier,
+    required bool isDark,
+    double radius = 22,
+  }) {
+    final avatarProvider = _resolveProfileAvatar(profile);
+    final initial = displayName.trim().isNotEmpty
+        ? displayName.trim()[0].toUpperCase()
+        : '?';
+    final level = profile?.level ?? 1;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          padding: EdgeInsets.all(tier.isLegendary ? 2.8 : 2.2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            // unslop-anything-ignore slop-gradient (vòng khung Avatar theo 8 cấp bậc Level, tím cho Huyền thoại)
+            gradient: LinearGradient(
+              colors: tier.badgeColors,
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            boxShadow: tier.auraIntensity >= 0.45
+                ? [
+                    // unslop-anything-ignore glow-shadow (hào quang vòng viền cấp độ bạn bè)
+                    BoxShadow(
+                      color: tier.accentColor.withValues(alpha: 0.34),
+                      blurRadius: tier.isLegendary ? 10 : 6,
+                    ),
+                  ]
+                : null,
+          ),
+          child: CircleAvatar(
+            radius: radius,
+            backgroundColor:
+                isDark ? AppTheme.darkCardSurface : Colors.white,
+            backgroundImage: avatarProvider,
+            child: avatarProvider == null
+                ? Text(
+                    initial,
+                    style: TextStyle(
+                      fontSize: radius * 0.68,
+                      fontWeight: FontWeight.w800,
+                      color: tier.accentColor,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+        Positioned(
+          right: -4,
+          bottom: -3,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+            decoration: BoxDecoration(
+              // unslop-anything-ignore slop-gradient (nhãn LV nhỏ trên góc avatar bạn bè)
+              gradient: LinearGradient(
+                colors: tier.badgeColors,
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: isDark ? AppTheme.darkCardSurface : Colors.white,
+                width: 1.5,
+              ),
+            ),
+            child: Text(
+              'Lv$level',
+              style: AppTheme.monoStyle(
+                fontSize: 8.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -450,7 +570,7 @@ class _FriendsTabState extends State<FriendsTab> {
                           children: [
                             OutlinedButton.icon(
                               onPressed: () async {
-                                final picked = await showDatePicker(
+                                final picked = await showCuteDatePicker(
                                   context: ctx,
                                   initialDate: scheduledDate,
                                   firstDate: minFuture,
@@ -1766,7 +1886,7 @@ class _FriendsTabState extends State<FriendsTab> {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
-                          gradient: AppTheme.lavenderGradient,
+                          gradient: AppTheme.streakDuoGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
@@ -3333,7 +3453,7 @@ class _FriendsTabState extends State<FriendsTab> {
         StaggeredFadeSlide(
           index: 2,
           child: DepthCard(
-            accentGlow: AppTheme.accentLavender,
+            accentGlow: AppTheme.streakDuoOrange,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -3343,7 +3463,7 @@ class _FriendsTabState extends State<FriendsTab> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        gradient: AppTheme.lavenderGradient,
+                        gradient: AppTheme.streakDuoGradient,
                         borderRadius: BorderRadius.circular(13),
                       ),
                       child: const Icon(
@@ -3393,7 +3513,7 @@ class _FriendsTabState extends State<FriendsTab> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          gradient: AppTheme.lavenderGradient,
+                          gradient: AppTheme.streakDuoGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Row(
@@ -3952,40 +4072,77 @@ class _FriendsTabState extends State<FriendsTab> {
                     itemBuilder: (ctx, idx) {
                       final f = acceptedFriends[idx];
                       final fUid = f.otherUid(widget.currentUid);
-                      final fName = f.otherName(widget.currentUid);
-                      final fUser = f.otherUsername(widget.currentUid);
+                      final profile = widget.publicProfiles
+                          .cast<PublicProfileModel?>()
+                          .firstWhere(
+                            (p) => p?.uid == fUid,
+                            orElse: () => null,
+                          );
+                      final fName = (profile?.displayName ?? '').trim().isNotEmpty
+                          ? profile!.displayName
+                          : f.otherName(widget.currentUid);
+                      final fUser = (profile?.username ?? '').trim().isNotEmpty
+                          ? profile!.username
+                          : f.otherUsername(widget.currentUid);
+                      final fLevel = profile?.level ?? 1;
+                      final fStreak = profile?.currentStreak ?? 0;
+                      final tier = RankTierVisual.forLevel(fLevel);
+                      final darkCard = isDark || tier.usesDarkLuxurySurface;
+                      final titleColor =
+                          darkCard ? Colors.white : const Color(0xFF0F172A);
+                      final handleColor =
+                          darkCard ? tier.accentLightText : tier.accentColor;
+
                       return Container(
-                        margin: const EdgeInsets.only(bottom: 9),
-                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(13),
                         decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.darkSubtleSurface
-                              : AppTheme.lightSubtleSurface,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: isDark
-                                ? AppTheme.darkBorder
-                                : AppTheme.lightBorder,
+                          // unslop-anything-ignore slop-gradient (khung bạn bè theo cấp bậc: nền nhung tím cho Huyền thoại)
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: isDark
+                                ? tier.darkSurfaceColors
+                                : tier.lightSurfaceColors,
                           ),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: tier.tierNumber >= 2
+                                ? tier.accentColor.withValues(
+                                    alpha: tier.isLegendary ? 0.85 : 0.55,
+                                  )
+                                : (isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder),
+                            width: tier.isLegendary
+                                ? 2.2
+                                : (tier.tierNumber >= 4 ? 1.8 : 1.3),
+                          ),
+                          boxShadow: tier.auraIntensity >= 0.45
+                              ? [
+                                  // unslop-anything-ignore glow-shadow (hào quang viền theo cấp bậc của bạn bè)
+                                  BoxShadow(
+                                    color: tier.auraColors.first.withValues(
+                                      alpha: tier.isLegendary ? 0.30 : 0.16,
+                                    ),
+                                    blurRadius: tier.isLegendary ? 14 : 9,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ]
+                              : null,
                         ),
                         child: Column(
                           children: [
                             Row(
                               children: [
-                                CircleAvatar(
-                                  radius: 20,
-                                  backgroundColor: AppTheme.primaryBrand
-                                      .withValues(alpha: 0.18),
-                                  child: Text(
-                                    fName[0].toUpperCase(),
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.primaryDeep,
-                                    ),
-                                  ),
+                                _buildTierAvatar(
+                                  displayName: fName,
+                                  profile: profile,
+                                  tier: tier,
+                                  isDark: darkCard,
+                                  radius: 22,
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -3995,20 +4152,125 @@ class _FriendsTabState extends State<FriendsTab> {
                                         fName,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 14,
+                                        style: TextStyle(
+                                          fontSize: 14.5,
                                           fontWeight: FontWeight.w800,
+                                          color: titleColor,
                                         ),
                                       ),
                                       if (fUser != null)
                                         Text(
                                           '@$fUser',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: AppTheme.monoStyle(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w700,
-                                            color: AppTheme.primaryDeep,
+                                            color: handleColor,
                                           ),
                                         ),
+                                      const SizedBox(height: 5),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7.5,
+                                              vertical: 2.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: tier.usesDarkLuxurySurface
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.14)
+                                                  : tier.accentColor.withValues(
+                                                      alpha:
+                                                          isDark ? 0.22 : 0.12,
+                                                    ),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                              border: Border.all(
+                                                color:
+                                                    tier.usesDarkLuxurySurface
+                                                        ? tier.accentLightText
+                                                            .withValues(
+                                                              alpha: 0.42,
+                                                            )
+                                                        : tier.accentColor
+                                                            .withValues(
+                                                              alpha: 0.28,
+                                                            ),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  tier.badgeIcon,
+                                                  size: 11,
+                                                  color: handleColor,
+                                                ),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  'LV.$fLevel · ${tier.title}',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: handleColor,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7.5,
+                                              vertical: 2.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              gradient: fStreak > 0
+                                                  ? AppTheme.streakDuoGradient
+                                                  : null,
+                                              color: fStreak > 0
+                                                  ? null
+                                                  : (darkCard
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.10,
+                                                        )
+                                                      : Colors.grey.shade200),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons
+                                                      .local_fire_department_rounded,
+                                                  size: 11.5,
+                                                  color: fStreak > 0
+                                                      ? Colors.white
+                                                      : Colors.grey.shade500,
+                                                ),
+                                                const SizedBox(width: 2.5),
+                                                Text(
+                                                  '$fStreak ngày',
+                                                  style: AppTheme.monoStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: fStreak > 0
+                                                        ? Colors.white
+                                                        : (darkCard
+                                                            ? Colors.white70
+                                                            : Colors
+                                                                .grey.shade600),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -4018,7 +4280,9 @@ class _FriendsTabState extends State<FriendsTab> {
                                   icon: Icon(
                                     Icons.person_remove_outlined,
                                     size: 19,
-                                    color: Colors.grey.shade500,
+                                    color: tier.usesDarkLuxurySurface
+                                        ? Colors.white70
+                                        : Colors.grey.shade500,
                                   ),
                                 ),
                               ],
@@ -4033,21 +4297,32 @@ class _FriendsTabState extends State<FriendsTab> {
                                       toName: fName,
                                       toUsername: fUser,
                                     ),
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.mail_outline_rounded,
                                       size: 16,
-                                      color: AppTheme.accentPink,
+                                      color: tier.usesDarkLuxurySurface
+                                          ? const Color(0xFFF5D0FE)
+                                          : AppTheme.accentPink,
                                     ),
-                                    label: const Text(
+                                    label: Text(
                                       'Gửi thư',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w800,
+                                        color: tier.usesDarkLuxurySurface
+                                            ? Colors.white
+                                            : null,
                                       ),
                                     ),
                                     style: OutlinedButton.styleFrom(
+                                      side: tier.usesDarkLuxurySurface
+                                          ? BorderSide(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.32),
+                                            )
+                                          : null,
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 9,
                                       ),
@@ -4104,6 +4379,221 @@ class _FriendsTabState extends State<FriendsTab> {
           ),
         ),
         const SizedBox(height: 14),
+
+        // =====================================================================
+        // 4B. ĐỀ XUẤT KẾT BẠN (GỢI Ý NGƯỜI DÙNG LIFELOG CHƯA KẾT BẠN)
+        // =====================================================================
+        Builder(
+          builder: (ctx) {
+            final connectedUids = <String>{
+              widget.currentUid,
+              for (final fs in widget.friendships)
+                fs.otherUid(widget.currentUid),
+            };
+            final suggestions = widget.publicProfiles
+                .where((p) => !connectedUids.contains(p.uid))
+                .take(10)
+                .toList();
+            if (suggestions.isEmpty) return const SizedBox.shrink();
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: StaggeredFadeSlide(
+                index: 4,
+                child: DepthCard(
+                  accentGlow: AppTheme.aquaSplashDeep,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              gradient: AppTheme.aquaSplashGradient,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.person_add_alt_1_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Đề xuất kết bạn (${suggestions.length})',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  'Những người bạn đang rèn kỷ luật trên LifeLog',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      ListView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: suggestions.length,
+                        itemBuilder: (ctx, idx) {
+                          final p = suggestions[idx];
+                          final tier = RankTierVisual.forLevel(p.level);
+                          final sending =
+                              _sendingSuggestionUids.contains(p.uid);
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppTheme.darkSubtleSurface
+                                  : AppTheme.lightSubtleSurface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: tier.tierNumber >= 2
+                                    ? tier.accentColor.withValues(alpha: 0.40)
+                                    : (isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.lightBorder),
+                                width: tier.isLegendary ? 1.7 : 1.1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                _buildTierAvatar(
+                                  displayName: p.displayName,
+                                  profile: p,
+                                  tier: tier,
+                                  isDark: isDark,
+                                  radius: 19,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        p.displayName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Row(
+                                        children: [
+                                          if ((p.username ?? '').isNotEmpty)
+                                            Flexible(
+                                              child: Text(
+                                                '@${p.username}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTheme.monoStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: tier.accentColor,
+                                                ),
+                                              ),
+                                            ),
+                                          if ((p.username ?? '').isNotEmpty)
+                                            const SizedBox(width: 6),
+                                          Icon(
+                                            Icons.local_fire_department_rounded,
+                                            size: 12,
+                                            color: p.currentStreak > 0
+                                                ? AppTheme.streakDuoRedOrange
+                                                : Colors.grey.shade400,
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            '${p.currentStreak} ngày',
+                                            style: AppTheme.monoStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: p.currentStreak > 0
+                                                  ? AppTheme.streakDuoRedOrange
+                                                  : Colors.grey.shade500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                FilledButton.icon(
+                                  onPressed: sending
+                                      ? null
+                                      : () async {
+                                          setState(() => _sendingSuggestionUids
+                                              .add(p.uid));
+                                          try {
+                                            await widget.onSendFriendRequest(p);
+                                          } finally {
+                                            if (mounted) {
+                                              setState(() =>
+                                                  _sendingSuggestionUids
+                                                      .remove(p.uid));
+                                            }
+                                          }
+                                        },
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppTheme.aquaSplashDeep,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 8,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    sending
+                                        ? Icons.hourglass_top_rounded
+                                        : Icons.person_add_rounded,
+                                    size: 14.5,
+                                    color: Colors.white,
+                                  ),
+                                  label: Text(
+                                    sending ? 'Đang gửi' : 'Kết bạn',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
 
         // =====================================================================
         // 5. THƯ & GỢI Ý TỪ BẠN BÈ (TICK ĐÃ XEM / LƯU TRỮ / XÓA / PHONG BÌ HẸN NGÀY)

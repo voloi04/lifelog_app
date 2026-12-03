@@ -8,6 +8,7 @@ import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/color_picker_row.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
 
@@ -143,7 +144,7 @@ Future<void> showFutureLetterComposerSheet(
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
-                          gradient: AppTheme.brandButtonGradient,
+                          gradient: AppTheme.cutePinkGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
@@ -216,7 +217,7 @@ Future<void> showFutureLetterComposerSheet(
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
                           onPressed: () async {
-                            final picked = await showDatePicker(
+                            final picked = await showCuteDatePicker(
                               context: ctx,
                               initialDate: deliverDt,
                               firstDate: effectiveMinDeliver,

@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/eisenhower_goal_model.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/premium_ui.dart';
 
 const List<({int minutes, String label})> _kRemindPresets = [
@@ -68,11 +69,12 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
         ? initial
         : now;
 
-    final pickedDate = await showDatePicker(
+    final pickedDate = await showCuteDatePicker(
       context: context,
       initialDate: initDate,
       firstDate: today,
       lastDate: DateTime(2100),
+      helpText: 'Chọn ngày hạn hoàn thành',
     );
     if (pickedDate == null || !context.mounted) return null;
 
@@ -80,9 +82,10 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
         ? TimeOfDay.fromDateTime(initial)
         : TimeOfDay.fromDateTime(now.add(const Duration(hours: 1)));
 
-    final pickedTime = await showTimePicker(
+    final pickedTime = await showCuteTimePicker(
       context: context,
       initialTime: initTime,
+      helpText: 'Chọn giờ hạn hoàn thành',
     );
     if (pickedTime == null) return null;
 
@@ -990,11 +993,11 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                         ),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(13),
-                          gradient: AppTheme.brandButtonGradient,
+                          gradient: AppTheme.aquaSplashGradient,
                           boxShadow: [
                             BoxShadow(
-                              color:
-                                  AppTheme.primaryBrand.withValues(alpha: 0.28),
+                              color: AppTheme.aquaSplashDeep
+                                  .withValues(alpha: 0.30),
                               blurRadius: 10,
                               offset: const Offset(0, 4),
                             ),

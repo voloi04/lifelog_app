@@ -6,6 +6,7 @@ import '../core/utils/date_utils.dart';
 import '../models/day_counter_model.dart';
 import '../services/notification_service.dart';
 import 'color_picker_row.dart';
+import 'cute_date_time_picker.dart';
 import 'premium_ui.dart';
 
 const List<({String title, CounterMode mode, String color})>
@@ -275,11 +276,12 @@ class DayCountersCard extends StatelessWidget {
                           // Chọn ngày mốc
                           OutlinedButton.icon(
                             onPressed: () async {
-                              final picked = await showDatePicker(
+                              final picked = await showCuteDatePicker(
                                 context: ctx,
                                 initialDate: AppDateUtils.parseIsoDate(refDate),
                                 firstDate: DateTime(1970),
                                 lastDate: DateTime(2100),
+                                helpText: 'Chọn mốc ngày đếm',
                               );
                               if (picked != null) {
                                 setModalState(() =>

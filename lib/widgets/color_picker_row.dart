@@ -6,18 +6,18 @@ import 'package:material_ui/material_ui.dart';
 const List<String> kVibrantHexColors = <String>[
   '#10B981', // Emerald
   '#14B8A6', // Teal
-  '#06B6D4', // Cyan
+  '#85CED1', // Aqua Splash (PANTONE 2027)
   '#29B6F6', // Baby Blue
   '#0EA5E9', // Sky
   '#3B82F6', // Blue
   '#6366F1', // Indigo
   '#8B5CF6', // Violet
   '#A855F7', // Purple
-  '#D946EF', // Fuchsia
+  '#F472B6', // Cute Pink
   '#EC4899', // Pink
   '#F43F5E', // Rose
   '#EF4444', // Red
-  '#F97316', // Orange
+  '#FF5E2B', // Flame Orange
   '#F59E0B', // Amber
   '#EAB308', // Yellow
   '#84CC16', // Lime

@@ -4,17 +4,32 @@ import 'package:material_ui/material_ui.dart';
 /// Mặc định Light Mode nền Baby Blue dịu nhẹ (#F0F9FF) kết hợp thẻ trắng tinh khôi;
 /// hỗ trợ chuyển mượt sang Dark Mode bầu trời đêm dịu mắt.
 class AppTheme {
-  // Bảng màu chủ đạo Baby Blue (lấy cảm hứng từ sắc xanh pastel #D5F2FF → #89CFF0 → #38BDF8)
+  // Bảng màu chủ đạo Baby Blue kết hợp PANTONE 2027 Aqua Splash (#85CED1) & Hồng Pastel
   static const Color babyBlueSoft = Color(0xFFD6F1FF); // Pastel Baby Blue nền nhẹ
   static const Color babyBlueMid = Color(0xFF7DD3FC); // Baby Blue tươi
   static const Color primaryBrand = Color(0xFF29B6F6); // Baby Blue chủ đạo sắc nét
   static const Color primaryDeep = Color(0xFF0284C7); // Sky sâu đảm bảo độ tương phản chữ
   static const Color primarySoft = Color(0xFF7DD3FC); // Sky pastel
 
+  // PANTONE 14-4812 Aqua Splash (Màu chủ đạo 2027) — tươi mát, trong trẻo cho các nút điểm nhấn
+  static const Color aquaSplash = Color(0xFF85CED1); // PANTONE 14-4812 Aqua Splash chuẩn
+  static const Color aquaSplashDeep = Color(0xFF269DA4); // Aqua đậm đảm bảo tương phản chữ trắng
+  static const Color aquaSplashSoft = Color(0xFFE3F7F8); // Nền tint Aqua Splash dịu nhẹ
+
+  // Hồng Pastel (Cute Pink) giúp cân bằng bớt tông xanh, tạo cảm giác thân thiện & dễ thương
+  static const Color cutePink = Color(0xFFF472B6); // Hồng kẹo ngọt
+  static const Color cutePinkDeep = Color(0xFFEC4899); // Hồng tươi nổi bật
+  static const Color cutePinkSoft = Color(0xFFFCE7F3); // Nền tint hồng pastel
+
+  // Tông Đỏ-Cam rực lửa kiểu Duolingo dành riêng cho Streak
+  static const Color streakDuoYellow = Color(0xFFFFC800);
+  static const Color streakDuoOrange = Color(0xFFFF7A00);
+  static const Color streakDuoRedOrange = Color(0xFFFF4B2B);
+
   static const Color accentEmerald = Color(0xFF10B981); // Xanh ngọc hoàn thành / Hoạt động
   static const Color accentTeal = Color(0xFF14B8A6); // Xanh ngọc lam / Chỉ số
   static const Color accentWarm = Color(0xFFD97706); // Hổ phách ấm / Mục tiêu lớn
-  static const Color accentAmber = Color(0xFFF59E0B); // Vàng nắng / Streak / Đếm ngày
+  static const Color accentAmber = Color(0xFFF59E0B); // Vàng nắng / Đếm ngày
   static const Color accentOrange = Color(0xFFF97316); // Cam rực rỡ / Lịch
   static const Color accentCoral = Color(0xFFE11D48); // Đỏ san hô / Việc làm / Q1
   static const Color accentPink = Color(0xFFEC4899); // Hồng pastel rực / Thư tương lai
@@ -39,7 +54,11 @@ class AppTheme {
   static const Color lightBorder = Color(0xFFD7ECF9);
   static const Color darkBorder = Color(0xFF1F3040);
 
-  static const String sansFontFamily = 'BeVietnamPro';
+  // Font toàn app: Nunito Sans hiện đại, hỗ trợ 100% tiếng Việt chuẩn sắc nét
+  static const String sansFontFamily = 'NunitoSans';
+  static const List<String> sansFontFallback = <String>[
+    'BeVietnamPro',
+  ];
   static const String monoFontFamily = 'JetBrainsMono';
 
   /// Gradient thương hiệu Baby Blue nhẹ nhàng, tươi sáng
@@ -57,6 +76,36 @@ class AppTheme {
     colors: [
       Color(0xFF0EA5E9),
       Color(0xFF38BDF8),
+    ],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  /// Gradient PANTONE 2027 Aqua Splash (#85CED1) nổi bật trên nút hành động
+  static const LinearGradient aquaSplashGradient = LinearGradient(
+    colors: [
+      Color(0xFF229BA3),
+      Color(0xFF4FC1C6),
+      Color(0xFF85CED1),
+    ],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  /// Gradient Hồng Pastel dễ thương cho điểm nhấn cảm xúc & kỷ niệm
+  // unslop-anything-ignore slop-gradient (màu hồng pastel do người dùng yêu cầu để cân bằng bớt màu xanh)
+  static const LinearGradient cutePinkGradient = LinearGradient(
+    colors: [Color(0xFFEC4899), Color(0xFFF472B6)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  /// Gradient Đỏ-Cam bùng cháy kiểu Duolingo dành cho Streak
+  static const LinearGradient streakDuoGradient = LinearGradient(
+    colors: [
+      Color(0xFFFF9600),
+      Color(0xFFFF5E2B),
+      Color(0xFFFF3B1F),
     ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -81,8 +130,9 @@ class AppTheme {
     end: Alignment.bottomRight,
   );
 
+  // unslop-anything-ignore slop-gradient (màu hồng pastel cho phân khu Khoảnh khắc & Thư tương lai)
   static const LinearGradient pinkGradient = LinearGradient(
-    colors: [Color(0xFFE11D48), Color(0xFFFB7185)],
+    colors: [Color(0xFFEC4899), Color(0xFFF472B6)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -94,12 +144,12 @@ class AppTheme {
   );
 
   static const LinearGradient tealGradient = LinearGradient(
-    colors: [Color(0xFF06B6D4), Color(0xFF14B8A6)],
+    colors: [Color(0xFF269DA4), Color(0xFF85CED1)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
-  /// Font số hiện đại (JetBrains Mono + tabular figures) cho XP, Level, Streak, Ngày tháng
+  /// Font số Nunito Sans đồng bộ toàn app + tabular figures cho XP, Level, Streak, Ngày tháng
   static TextStyle monoStyle({
     double fontSize = 13,
     FontWeight fontWeight = FontWeight.w700,
@@ -108,7 +158,8 @@ class AppTheme {
     double? height,
   }) {
     return TextStyle(
-      fontFamily: monoFontFamily,
+      fontFamily: sansFontFamily,
+      fontFamilyFallback: sansFontFallback,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -154,11 +205,13 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       fontFamily: sansFontFamily,
+      fontFamilyFallback: sansFontFallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryBrand,
         brightness: Brightness.light,
         primary: primaryDeep,
-        secondary: primaryBrand,
+        secondary: aquaSplashDeep,
+        tertiary: cutePink,
         surface: lightCardSurface,
       ),
       scaffoldBackgroundColor: lightScaffoldBg,
@@ -167,6 +220,7 @@ class AppTheme {
 
     final textTheme = base.textTheme.apply(
       fontFamily: sansFontFamily,
+      fontFamilyFallback: sansFontFallback,
       bodyColor: const Color(0xFF0F172A),
       displayColor: const Color(0xFF0F172A),
     );
@@ -251,11 +305,13 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       fontFamily: sansFontFamily,
+      fontFamilyFallback: sansFontFallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: babyBlueMid,
         brightness: Brightness.dark,
         primary: babyBlueMid,
-        secondary: primaryBrand,
+        secondary: aquaSplash,
+        tertiary: cutePink,
         surface: darkCardSurface,
       ),
       scaffoldBackgroundColor: darkScaffoldBg,
@@ -264,6 +320,7 @@ class AppTheme {
 
     final textTheme = base.textTheme.apply(
       fontFamily: sansFontFamily,
+      fontFamilyFallback: sansFontFallback,
       bodyColor: const Color(0xFFF1F5F9),
       displayColor: const Color(0xFFF8FAFC),
     );

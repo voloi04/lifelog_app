@@ -20,6 +20,7 @@ class DashboardTab extends StatelessWidget {
     required this.selectedDate,
     required this.gamification,
     required this.personalQuotes,
+    this.dismissedSystemQuoteIds = const <String>{},
     required this.todosForDay,
     required this.activities,
     required this.allActivityLogs,
@@ -30,6 +31,8 @@ class DashboardTab extends StatelessWidget {
     this.quotesStream,
     required this.onAddQuote,
     required this.onDeleteQuote,
+    this.onDismissSystemQuote,
+    this.onRestoreSystemQuotes,
     required this.onAddTodo,
     required this.onToggleTodo,
     required this.onDeleteTodo,
@@ -47,6 +50,7 @@ class DashboardTab extends StatelessWidget {
   final String selectedDate;
   final GamificationSummary gamification;
   final List<QuoteModel> personalQuotes;
+  final Set<String> dismissedSystemQuoteIds;
   final List<DailyTodoModel> todosForDay;
   final List<ActivityModel> activities;
   final List<ActivityLogModel> allActivityLogs;
@@ -58,6 +62,8 @@ class DashboardTab extends StatelessWidget {
 
   final Future<void> Function(String content, String? author) onAddQuote;
   final Future<void> Function(String quoteId) onDeleteQuote;
+  final Future<void> Function(String quoteId)? onDismissSystemQuote;
+  final Future<void> Function()? onRestoreSystemQuotes;
   final Future<void> Function(String title) onAddTodo;
   final Future<void> Function(DailyTodoModel todo) onToggleTodo;
   final Future<void> Function(String todoId) onDeleteTodo;
@@ -118,9 +124,12 @@ class DashboardTab extends StatelessWidget {
           child: QuoteBannerCard(
             selectedDate: selectedDate,
             personalQuotes: personalQuotes,
+            dismissedSystemQuoteIds: dismissedSystemQuoteIds,
             quotesStream: quotesStream,
             onAddQuote: onAddQuote,
             onDeleteQuote: onDeleteQuote,
+            onDismissSystemQuote: onDismissSystemQuote,
+            onRestoreSystemQuotes: onRestoreSystemQuotes,
           ),
         ),
         const SizedBox(height: 14),

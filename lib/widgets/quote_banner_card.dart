@@ -15,16 +15,22 @@ class QuoteBannerCard extends StatefulWidget {
     super.key,
     required this.selectedDate,
     required this.personalQuotes,
+    this.dismissedSystemQuoteIds = const <String>{},
     this.quotesStream,
     required this.onAddQuote,
     required this.onDeleteQuote,
+    this.onDismissSystemQuote,
+    this.onRestoreSystemQuotes,
   });
 
   final String selectedDate;
   final List<QuoteModel> personalQuotes;
+  final Set<String> dismissedSystemQuoteIds;
   final Stream<List<QuoteModel>>? quotesStream;
   final Future<void> Function(String content, String? author) onAddQuote;
   final Future<void> Function(String quoteId) onDeleteQuote;
+  final Future<void> Function(String quoteId)? onDismissSystemQuote;
+  final Future<void> Function()? onRestoreSystemQuotes;
 
   @override
   State<QuoteBannerCard> createState() => _QuoteBannerCardState();
@@ -34,22 +40,31 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
   final _random = math.Random();
   QuoteModel? _activeQuote;
   final List<String> _deckIds = <String>[];
+  late Set<String> _dismissedSystemIds;
   int _shuffleTurns = 0;
+
+  List<QuoteModel> get _visibleSystemQuotes => kSystemFallbackQuotes
+      .where((q) => !_dismissedSystemIds.contains(q.id))
+      .toList();
 
   List<QuoteModel> get _pool => <QuoteModel>[
         ...widget.personalQuotes,
-        ...kSystemFallbackQuotes,
+        ..._visibleSystemQuotes,
       ];
 
   @override
   void initState() {
     super.initState();
+    _dismissedSystemIds = Set<String>.from(widget.dismissedSystemQuoteIds);
     _pickInitialIfNeeded();
   }
 
   @override
   void didUpdateWidget(covariant QuoteBannerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.dismissedSystemQuoteIds != widget.dismissedSystemQuoteIds) {
+      _dismissedSystemIds = Set<String>.from(widget.dismissedSystemQuoteIds);
+    }
     _pickInitialIfNeeded();
   }
 
@@ -72,7 +87,11 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
 
   void _pickInitialIfNeeded() {
     final pool = _pool;
-    if (pool.isEmpty) return;
+    if (pool.isEmpty) {
+      _activeQuote = null;
+      _deckIds.clear();
+      return;
+    }
     final poolIdSet = pool.map((q) => q.id).toSet();
     _deckIds.removeWhere((id) => !poolIdSet.contains(id));
 
@@ -90,6 +109,22 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
         }
       }
     }
+  }
+
+  Future<void> _handleDismissSystemQuote(String quoteId) async {
+    setState(() {
+      _dismissedSystemIds = {..._dismissedSystemIds, quoteId};
+      _pickInitialIfNeeded();
+    });
+    await widget.onDismissSystemQuote?.call(quoteId);
+  }
+
+  Future<void> _handleRestoreSystemQuotes() async {
+    setState(() {
+      _dismissedSystemIds = <String>{};
+      _pickInitialIfNeeded();
+    });
+    await widget.onRestoreSystemQuotes?.call();
   }
 
   void _shuffle() {
@@ -145,6 +180,7 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => _QuoteVaultSheet(
         personalQuotes: widget.personalQuotes,
+        initialDismissedSystemIds: _dismissedSystemIds,
         quotesStream: widget.quotesStream,
         onSelectQuote: (q) {
           setState(() => _activeQuote = q);
@@ -154,6 +190,8 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
           await widget.onAddQuote(content, author);
         },
         onDeleteQuote: widget.onDeleteQuote,
+        onDismissSystemQuote: _handleDismissSystemQuote,
+        onRestoreSystemQuotes: _handleRestoreSystemQuotes,
       ),
     );
   }
@@ -162,7 +200,9 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final usingPersonal = widget.personalQuotes.isNotEmpty;
-    final quote = _activeQuote ?? _pool.first;
+    final pool = _pool;
+    final QuoteModel? quote =
+        _activeQuote ?? (pool.isNotEmpty ? pool.first : null);
 
     return Container(
       decoration: BoxDecoration(
@@ -173,20 +213,22 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
           colors: isDark
               ? const [
                   Color(0xFF192331),
-                  Color(0xFF1D1B26),
+                  Color(0xFF231A29),
                 ]
               : const [
                   Color(0xFFFFFFFF),
-                  Color(0xFFFFF7ED),
-                  Color(0xFFE0F2FE),
+                  Color(0xFFFFF1F7),
+                  Color(0xFFE6F8F9),
                 ],
         ),
         border: Border.all(
-          color: isDark ? const Color(0xFF2C364A) : const Color(0xFFFDE68A),
+          color: isDark
+              ? const Color(0xFF342A3E)
+              : AppTheme.cutePink.withValues(alpha: 0.34),
         ),
         boxShadow: AppTheme.cardShadows(
           isDark: isDark,
-          tint: AppTheme.accentAmber,
+          tint: AppTheme.cutePink,
           intensity: 0.9,
         ),
       ),
@@ -205,9 +247,9 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
-                        AppTheme.babyBlueMid
-                            .withValues(alpha: isDark ? 0.18 : 0.35),
-                        AppTheme.babyBlueMid.withValues(alpha: 0.0),
+                        AppTheme.cutePink
+                            .withValues(alpha: isDark ? 0.20 : 0.28),
+                        AppTheme.cutePink.withValues(alpha: 0.0),
                       ],
                     ),
                   ),
@@ -224,8 +266,8 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                     fontSize: 96,
                     height: 1.0,
                     fontWeight: FontWeight.w800,
-                    color: AppTheme.primaryBrand
-                        .withValues(alpha: isDark ? 0.14 : 0.12),
+                    color: AppTheme.cutePink
+                        .withValues(alpha: isDark ? 0.16 : 0.14),
                   ),
                 ),
               ),
@@ -308,70 +350,83 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
 
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => _openQuoteDetail(quote),
+                    onTap: quote != null ? () => _openQuoteDetail(quote) : null,
                     child: Container(
                       padding: const EdgeInsets.only(left: 13),
                       decoration: const BoxDecoration(
                         border: Border(
                           left: BorderSide(
-                            color: AppTheme.accentAmber,
+                            color: AppTheme.cutePink,
                             width: 3.2,
                           ),
                         ),
                       ),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 280),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        transitionBuilder: (child, anim) {
-                          return FadeTransition(
-                            opacity: anim,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0, 0.10),
-                                end: Offset.zero,
-                              ).animate(anim),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: Column(
-                          key: ValueKey(quote.id),
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '“${quote.content}”',
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 16,
-                                height: 1.44,
-                                fontWeight: FontWeight.w700,
-                                color: isDark
-                                    ? const Color(0xFFF1F5F9)
-                                    : const Color(0xFF0F172A),
-                                letterSpacing: -0.15,
-                              ),
-                            ),
-                            if (quote.author != null &&
-                                quote.author!.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                '— ${quote.author}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                      child: quote == null
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                'Kho câu nói đang trống — mở Kho câu nói để thêm câu mới hoặc khôi phục câu mặc định.',
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? AppTheme.babyBlueMid
-                                      : AppTheme.primaryDeep,
+                                  fontSize: 13.5,
+                                  height: 1.4,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.grey.shade500,
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
-                      ),
+                            )
+                          : AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 280),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, anim) {
+                                return FadeTransition(
+                                  opacity: anim,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.10),
+                                      end: Offset.zero,
+                                    ).animate(anim),
+                                    child: child,
+                                  ),
+                                );
+                              },
+                              child: Column(
+                                key: ValueKey(quote.id),
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '“${quote.content}”',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      height: 1.44,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? const Color(0xFFF1F5F9)
+                                          : const Color(0xFF0F172A),
+                                      letterSpacing: -0.15,
+                                    ),
+                                  ),
+                                  if (quote.author != null &&
+                                      quote.author!.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '— ${quote.author}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? AppTheme.babyBlueMid
+                                            : AppTheme.primaryDeep,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                     ),
                   ),
 
@@ -387,13 +442,13 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                           ),
                           decoration: BoxDecoration(
                             color: isDark
-                                ? Colors.white.withValues(alpha: 0.06)
-                                : Colors.white,
+                                ? AppTheme.aquaSplash.withValues(alpha: 0.14)
+                                : AppTheme.aquaSplashSoft,
                             borderRadius: BorderRadius.circular(13),
                             border: Border.all(
                               color: isDark
-                                  ? AppTheme.darkBorder
-                                  : const Color(0xFFBCE3F7),
+                                  ? AppTheme.aquaSplash.withValues(alpha: 0.45)
+                                  : AppTheme.aquaSplash.withValues(alpha: 0.85),
                             ),
                           ),
                           child: Row(
@@ -407,8 +462,8 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                                   Icons.shuffle_rounded,
                                   size: 15,
                                   color: isDark
-                                      ? AppTheme.babyBlueMid
-                                      : AppTheme.primaryDeep,
+                                      ? AppTheme.aquaSplash
+                                      : AppTheme.aquaSplashDeep,
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -435,12 +490,12 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                             vertical: 8.5,
                           ),
                           decoration: BoxDecoration(
-                            gradient: AppTheme.amberGradient,
+                            gradient: AppTheme.cutePinkGradient,
                             borderRadius: BorderRadius.circular(13),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.accentAmber
-                                    .withValues(alpha: 0.30),
+                                color: AppTheme.cutePinkDeep
+                                    .withValues(alpha: 0.28),
                                 blurRadius: 10,
                                 offset: const Offset(0, 3),
                               ),
@@ -456,7 +511,7 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                'Kho câu nói (${widget.personalQuotes.length})',
+                                'Kho câu nói (${pool.length})',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
@@ -482,17 +537,23 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
 class _QuoteVaultSheet extends StatefulWidget {
   const _QuoteVaultSheet({
     required this.personalQuotes,
+    required this.initialDismissedSystemIds,
     this.quotesStream,
     required this.onSelectQuote,
     required this.onAddQuote,
     required this.onDeleteQuote,
+    required this.onDismissSystemQuote,
+    required this.onRestoreSystemQuotes,
   });
 
   final List<QuoteModel> personalQuotes;
+  final Set<String> initialDismissedSystemIds;
   final Stream<List<QuoteModel>>? quotesStream;
   final void Function(QuoteModel quote) onSelectQuote;
   final Future<void> Function(String content, String? author) onAddQuote;
   final Future<void> Function(String quoteId) onDeleteQuote;
+  final Future<void> Function(String quoteId) onDismissSystemQuote;
+  final Future<void> Function() onRestoreSystemQuotes;
 
   @override
   State<_QuoteVaultSheet> createState() => _QuoteVaultSheetState();
@@ -501,7 +562,14 @@ class _QuoteVaultSheet extends StatefulWidget {
 class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
   final _contentCtrl = TextEditingController();
   final _authorCtrl = TextEditingController();
+  late Set<String> _dismissedSystemIds;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dismissedSystemIds = Set<String>.from(widget.initialDismissedSystemIds);
+  }
 
   @override
   void dispose() {
@@ -522,6 +590,20 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _deleteSystemQuote(String quoteId) async {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _dismissedSystemIds = {..._dismissedSystemIds, quoteId};
+    });
+    await widget.onDismissSystemQuote(quoteId);
+  }
+
+  Future<void> _restoreSystemQuotes() async {
+    HapticFeedback.selectionClick();
+    setState(() => _dismissedSystemIds = <String>{});
+    await widget.onRestoreSystemQuotes();
   }
 
   @override
@@ -552,13 +634,62 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
             ),
           ),
           const SizedBox(height: 14),
-          const Text(
-            'Kho câu truyền cảm hứng của bạn',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Kho câu truyền cảm hứng của bạn',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (_dismissedSystemIds.isNotEmpty)
+                BouncyTap(
+                  scaleDown: 0.94,
+                  onTap: _restoreSystemQuotes,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.aquaSplash.withValues(alpha: 0.18)
+                          : AppTheme.aquaSplashSoft,
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: AppTheme.aquaSplash.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.restore_rounded,
+                          size: 13.5,
+                          color: isDark
+                              ? AppTheme.aquaSplash
+                              : AppTheme.aquaSplashDeep,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Khôi phục (${_dismissedSystemIds.length})',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? AppTheme.aquaSplash
+                                : AppTheme.aquaSplashDeep,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
-            'Viết bao nhiêu câu tùy thích — trang chủ sẽ hiện ngẫu nhiên từ kho này.',
+            'Viết thêm hoặc xóa bất kỳ câu nào (kể cả câu mặc định) bạn không thích.',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
           ),
           const SizedBox(height: 14),
@@ -597,7 +728,7 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
                   ),
                 ),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.primaryDeep,
+                  backgroundColor: AppTheme.aquaSplashDeep,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
                   shape: RoundedRectangleBorder(
@@ -615,10 +746,58 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
               initialData: widget.personalQuotes,
               builder: (context, snapshot) {
                 final personal = snapshot.data ?? widget.personalQuotes;
+                final visibleSystem = kSystemFallbackQuotes
+                    .where((q) => !_dismissedSystemIds.contains(q.id))
+                    .toList();
                 final combined = <QuoteModel>[
                   ...personal,
-                  ...kSystemFallbackQuotes,
+                  ...visibleSystem,
                 ];
+                if (combined.isEmpty) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 28,
+                      horizontal: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.darkSubtleSurface
+                          : AppTheme.lightSubtleSurface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color:
+                            isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.format_quote_rounded,
+                          size: 30,
+                          color: Colors.grey.shade400,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Chưa còn câu nói nào trong kho',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Bạn có thể tự viết câu yêu thích phía trên hoặc khôi phục lại bộ câu mặc định.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
                 return ListView.separated(
                   shrinkWrap: true,
                   itemCount: combined.length,
@@ -659,41 +838,77 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
                                       height: 1.38,
                                     ),
                                   ),
-                                  if (q.author != null &&
-                                      q.author!.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '— ${q.author}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: q.isSystem
-                                            ? AppTheme.primaryDeep
-                                            : Colors.grey.shade500,
-                                      ),
-                                    ),
-                                  ],
+                                  const SizedBox(height: 5),
+                                  Row(
+                                    children: [
+                                      if (q.author != null &&
+                                          q.author!.isNotEmpty)
+                                        Flexible(
+                                          child: Text(
+                                            '— ${q.author}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: q.isSystem
+                                                  ? AppTheme.primaryDeep
+                                                  : Colors.grey.shade500,
+                                            ),
+                                          ),
+                                        ),
+                                      if (q.isSystem) ...[
+                                        if (q.author != null &&
+                                            q.author!.isNotEmpty)
+                                          const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.08)
+                                                : AppTheme.babyBlueSoft
+                                                    .withValues(alpha: 0.8),
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            'Mặc định',
+                                            style: TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: isDark
+                                                  ? AppTheme.babyBlueMid
+                                                  : AppTheme.primaryDeep,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),
-                            if (!q.isSystem)
-                              IconButton(
-                                onPressed: () => widget.onDeleteQuote(q.id),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 20,
-                                  color: AppTheme.accentCoral,
-                                ),
-                              )
-                            else
-                              Icon(
-                                Icons.auto_awesome_rounded,
-                                size: 17,
-                                color: AppTheme.primaryBrand
-                                    .withValues(alpha: 0.65),
+                            IconButton(
+                              tooltip: q.isSystem
+                                  ? 'Xóa câu mặc định này'
+                                  : 'Xóa câu nói',
+                              onPressed: () {
+                                if (q.isSystem) {
+                                  _deleteSystemQuote(q.id);
+                                } else {
+                                  widget.onDeleteQuote(q.id);
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: AppTheme.accentCoral,
                               ),
+                            ),
                           ],
                         ),
                       ),

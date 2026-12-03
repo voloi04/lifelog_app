@@ -9,6 +9,7 @@ import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../services/device_bridge_service.dart';
 import '../../services/moment_photo_cache.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/note_video_player_dialog.dart';
 import '../../widgets/premium_ui.dart';
 
@@ -686,7 +687,7 @@ class _MomentsTabState extends State<MomentsTab> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () async {
-                                    final picked = await showDatePicker(
+                                    final picked = await showCuteDatePicker(
                                       context: ctx,
                                       initialDate:
                                           AppDateUtils.parseIsoDate(momentDate),
@@ -734,9 +735,10 @@ class _MomentsTabState extends State<MomentsTab> {
                                                   : '') ??
                                           DateTime.now().minute,
                                     );
-                                    final picked = await showTimePicker(
+                                    final picked = await showCuteTimePicker(
                                       context: ctx,
                                       initialTime: initTime,
+                                      helpText: 'Giờ chụp / lưu khoảnh khắc',
                                     );
                                     if (picked != null) {
                                       final hh = picked.hour
@@ -960,12 +962,13 @@ class _MomentsTabState extends State<MomentsTab> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () async {
-                            final picked = await showDatePicker(
+                            final picked = await showCuteDatePicker(
                               context: ctx,
                               initialDate:
                                   AppDateUtils.parseIsoDate(momentDate),
                               firstDate: DateTime(1950),
                               lastDate: DateTime(2100),
+                              helpText: 'Ngày chụp / lưu khoảnh khắc',
                             );
                             if (picked != null) {
                               setModalState(
@@ -1000,9 +1003,10 @@ class _MomentsTabState extends State<MomentsTab> {
                                       parts.length > 1 ? parts[1] : '') ??
                                   DateTime.now().minute,
                             );
-                            final picked = await showTimePicker(
+                            final picked = await showCuteTimePicker(
                               context: ctx,
                               initialTime: initTime,
+                              helpText: 'Giờ chụp / lưu khoảnh khắc',
                             );
                             if (picked != null) {
                               final hh =

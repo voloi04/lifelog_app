@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/personal_bio_model.dart';
+import '../../widgets/cute_date_time_picker.dart';
 
 const List<String> _kCustomFieldLabelSuggestions = [
   'MBTI',
@@ -79,7 +80,7 @@ Future<void> showEditPersonalBioSheet(
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
-                          gradient: AppTheme.brandButtonGradient,
+                          gradient: AppTheme.cutePinkGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
@@ -143,7 +144,7 @@ Future<void> showEditPersonalBioSheet(
                               child: OutlinedButton.icon(
                                 onPressed: () async {
                                   final now = DateTime.now();
-                                  final picked = await showDatePicker(
+                                  final picked = await showCuteDatePicker(
                                     context: ctx,
                                     initialDate: birthParsed ??
                                         DateTime(now.year - 20, 1, 1),

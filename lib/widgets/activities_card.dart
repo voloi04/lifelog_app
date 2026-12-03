@@ -6,6 +6,7 @@ import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
 import '../models/activity_model.dart';
 import 'color_picker_row.dart';
+import 'cute_date_time_picker.dart';
 import 'premium_ui.dart';
 
 const List<({String name, String color})> _kActivitySuggestions = [
@@ -598,13 +599,15 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                                     Expanded(
                                       child: OutlinedButton.icon(
                                         onPressed: () async {
-                                          final picked = await showDatePicker(
+                                          final picked =
+                                              await showCuteDatePicker(
                                             context: ctx,
                                             initialDate:
                                                 AppDateUtils.parseIsoDate(
                                                     logDate),
                                             firstDate: DateTime(2020),
                                             lastDate: DateTime(2100),
+                                            helpText: 'Chọn ngày ghi nhận',
                                           );
                                           if (picked != null) {
                                             setModalState(() => logDate =
@@ -645,9 +648,11 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                                                         : '') ??
                                                 DateTime.now().minute,
                                           );
-                                          final picked = await showTimePicker(
+                                          final picked =
+                                              await showCuteTimePicker(
                                             context: ctx,
                                             initialTime: initTime,
+                                            helpText: 'Chọn giờ ghi nhận',
                                           );
                                           if (picked != null) {
                                             final hh = picked.hour

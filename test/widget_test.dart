@@ -36,7 +36,10 @@ import 'package:lifelog_app/services/notification_service.dart';
 import 'package:lifelog_app/widgets/activities_card.dart';
 import 'package:lifelog_app/widgets/app_lock_gate.dart';
 import 'package:lifelog_app/widgets/color_picker_row.dart';
+import 'package:lifelog_app/widgets/cute_date_time_picker.dart';
+import 'package:lifelog_app/widgets/global_search_sheet.dart';
 import 'package:lifelog_app/widgets/premium_ui.dart';
+import 'package:lifelog_app/widgets/quote_banner_card.dart';
 import 'package:lifelog_app/widgets/xp_streak_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2336,6 +2339,357 @@ void main() {
         isTrue,
       );
       expect(await AppLockService.instance.isEnabled(uid), isFalse);
+    },
+  );
+
+  testWidgets(
+    'Nunito Sans font, Aqua Splash 2027, 8-tier Purple Legendary Level frame & Duolingo Streak render cleanly',
+    (tester) async {
+      expect(AppTheme.sansFontFamily, 'NunitoSans');
+      expect(AppTheme.aquaSplash, const Color(0xFF85CED1));
+
+      expect(RankTierVisual.forLevel(1).tierNumber, 1);
+      expect(RankTierVisual.forLevel(50).title, 'Bậc thầy LifeLog');
+      final legendTier = RankTierVisual.forLevel(95);
+      expect(legendTier.title, 'Huyền thoại Kỷ luật');
+      expect(legendTier.isLegendary, isTrue);
+      expect(legendTier.usesDarkLuxurySurface, isTrue);
+      expect(legendTier.accentColor, const Color(0xFFA855F7));
+      expect(RankTierVisual.forLevel(100).tierNumber, 8);
+
+      final today = DateTime.now();
+      final active7 = <String>{
+        for (int i = 0; i < 7; i++)
+          AppDateUtils.toIsoDate(today.subtract(Duration(days: i))),
+      };
+      final maxSummary = GamificationSummary.compute(
+        totalXp: GamificationSummary.kMaxLevelMinXp + 500,
+        activeDateSet: active7,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: XpStreakCard(summary: maxSummary),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Đấng Sáng Tạo Kỷ Nguyên'), findsOneWidget);
+      expect(find.text('Siêu chuỗi!'), findsOneWidget);
+
+      // Chạm hộp LEVEL mở bảng xem thử 8 bậc hào quang
+      await tester.tap(find.text('LEVEL'));
+      await tester.pumpAndSettle();
+      expect(find.text('8 Bậc Danh Hiệu & Hào Quang'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Huyền thoại Kỷ luật'),
+        180,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Huyền thoại Kỷ luật'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'showCuteDatePicker & showCuteTimePicker return selected date and time cleanly',
+    (tester) async {
+      DateTime? pickedDate;
+      TimeOfDay? pickedTime;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Column(
+                children: [
+                  ElevatedButton(
+                    onPressed: () async {
+                      pickedDate = await showCuteDatePicker(
+                        context: ctx,
+                        initialDate: DateTime(2026, 12, 3),
+                        firstDate: DateTime(2000, 1, 1),
+                        lastDate: DateTime(2035, 12, 31),
+                        helpText: 'Chọn ngày thử nghiệm',
+                      );
+                    },
+                    child: const Text('OPEN_DATE'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      pickedTime = await showCuteTimePicker(
+                        context: ctx,
+                        initialTime: const TimeOfDay(hour: 9, minute: 15),
+                        helpText: 'Chọn giờ thử nghiệm',
+                      );
+                    },
+                    child: const Text('OPEN_TIME'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // 1. Kiểm tra bộ chọn ngày mới: đổi tháng sang Tháng 5 -> chọn ngày 15 -> bấm Chọn ngày
+      await tester.tap(find.text('OPEN_DATE'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn ngày thử nghiệm'), findsOneWidget);
+
+      await tester.tap(find.text('Tháng 12'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tháng 5'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chọn ngày'));
+      await tester.pumpAndSettle();
+      expect(pickedDate, DateTime(2026, 5, 15));
+
+      // 2. Kiểm tra bộ chọn giờ mới: bấm mốc gợi ý 20:00 -> bấm Chọn giờ
+      await tester.tap(find.text('OPEN_TIME'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn giờ thử nghiệm'), findsOneWidget);
+
+      await tester.tap(find.text('20:00'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chọn giờ'));
+      await tester.pumpAndSettle();
+      expect(pickedTime, const TimeOfDay(hour: 20, minute: 0));
+    },
+  );
+
+  testWidgets(
+    'QuoteBannerCard allows deleting & restoring default quotes and Calendar includes Intl + VN holidays',
+    (tester) async {
+      // 1. Kiểm tra các ngày lễ Quốc tế & Việt Nam mới bổ sung
+      final halloween =
+          VietnameseLunarCalendar.getSystemHolidaysForDate(2026, 10, 31);
+      expect(halloween.any((h) => h.title.contains('Halloween')), isTrue);
+
+      final nov19 =
+          VietnameseLunarCalendar.getSystemHolidaysForDate(2026, 11, 19);
+      expect(nov19.any((h) => h.title.contains('Quốc tế Nam giới')), isTrue);
+      expect(nov19.any((h) => h.title.contains('Nhà vệ sinh Thế giới')), isTrue);
+
+      final vnCulture =
+          VietnameseLunarCalendar.getSystemHolidaysForDate(2026, 11, 24);
+      expect(
+        vnCulture.any((h) => h.title == 'Ngày Văn hóa Việt Nam'),
+        isTrue,
+      );
+
+      // Ngày của Mẹ 2026: Chủ nhật thứ 2 tháng 5 (10/05/2026)
+      final mothersDay =
+          VietnameseLunarCalendar.getSystemHolidaysForDate(2026, 5, 10);
+      expect(mothersDay.any((h) => h.title.contains('Ngày của Mẹ')), isTrue);
+
+      // 2. Kiểm tra xóa & khôi phục câu nói mặc định trong Kho câu nói
+      final dismissedIds = <String>[];
+      bool restored = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: QuoteBannerCard(
+                selectedDate: '2026-12-03',
+                personalQuotes: const [],
+                onAddQuote: (_, _) async {},
+                onDeleteQuote: (_) async {},
+                onDismissSystemQuote: (id) async => dismissedIds.add(id),
+                onRestoreSystemQuotes: () async => restored = true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Mở Kho câu nói
+      await tester.tap(find.textContaining('Kho câu nói'));
+      await tester.pumpAndSettle();
+
+      // Nút xóa xuất hiện trên câu nói mặc định
+      final firstDeleteBtn = find.byTooltip('Xóa câu mặc định này').first;
+      expect(firstDeleteBtn, findsOneWidget);
+      await tester.tap(firstDeleteBtn);
+      await tester.pumpAndSettle();
+
+      expect(dismissedIds, isNotEmpty);
+      expect(find.text('Khôi phục (1)'), findsOneWidget);
+
+      // Bấm Khôi phục
+      await tester.tap(find.text('Khôi phục (1)'));
+      await tester.pumpAndSettle();
+      expect(restored, isTrue);
+      expect(find.text('Khôi phục (1)'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Full JSON backup includes Note+FutureLetter photos, Global Search folds VN accents safely, and FriendsTab shows Level/Streak/Suggestions',
+    (tester) async {
+      // 1. BackupService đóng gói trọn vẹn ảnh Khoảnh khắc + Ghi chú Vĩnh viễn + Thư Tương lai
+      final encoded = BackupService.encodePayload(
+        exportedAtIso: '2026-12-03T15:00:00.000',
+        collections: const {'journal_entries': []},
+        photosBase64: const {'m1': 'AAAA'},
+        notePhotosBase64: const {'n1': 'BBBB'},
+        futureLetterPhotosBase64: const {'f1': 'CCCC'},
+      );
+      final decoded = BackupService.decodePayload(encoded);
+      expect(decoded.photosBase64['m1'], 'AAAA');
+      expect(decoded.notePhotosBase64['n1'], 'BBBB');
+      expect(decoded.futureLetterPhotosBase64['f1'], 'CCCC');
+
+      // 2. Global Quick Search không dấu + KHÔNG rò rỉ nội dung thư đang niêm phong
+      final hits = runGlobalAppSearch(
+        query: 'chay bo 2026',
+        journalEntries: const [
+          JournalEntryModel(
+            id: 'j1',
+            entryDate: '2026-05-12',
+            writtenTime: '07:30',
+            content: 'Sáng nay chạy bộ 5km rất sảng khoái',
+          ),
+        ],
+        permanentNotes: const [
+          PermanentNoteModel(
+            id: 'n1',
+            title: 'Kế hoạch chạy bộ 2026',
+            content: 'Tập đều 4 buổi mỗi tuần',
+            colorHex: '#F59E0B',
+          ),
+        ],
+        permanentNoteSections: const [],
+        moments: const [],
+        lifeGoals: const [],
+        futureLetters: const [
+          FutureLetterModel(
+            id: 'fl_sealed',
+            title: 'Thư bí mật',
+            content: 'Bí mật chạy bộ 2026 không được lộ trước ngày mở',
+            writtenDate: '2026-01-01',
+            writtenTime: '20:00',
+            deliverDate: '2099-12-31',
+          ),
+        ],
+        goals: const [],
+        todos: const [],
+        activities: const [],
+        counters: const [],
+        metrics: const [],
+        calendarEvents: const [],
+      );
+      expect(hits.any((h) => h.id == 'journal_j1'), isTrue);
+      expect(hits.any((h) => h.id == 'note_n1'), isTrue);
+      // Thư tương lai chưa tới ngày mở tuyệt đối không khớp qua nội dung niêm phong
+      expect(hits.any((h) => h.id == 'letter_fl_sealed'), isFalse);
+
+      // 3. FriendsTab hiện Level, Streak, khung theo bậc & Đề xuất kết bạn
+      final requestedUids = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: FriendsTab(
+              currentUid: 'me',
+              currentDisplayName: 'Lợi',
+              currentUsername: 'voloi',
+              friendships: const [
+                FriendshipModel(
+                  id: 'f1_me',
+                  users: ['f1', 'me'],
+                  requesterUid: 'me',
+                  requesterName: 'Lợi',
+                  requesterUsername: 'voloi',
+                  recipientUid: 'f1',
+                  recipientName: 'Tên cũ',
+                  recipientUsername: 'minhanh',
+                  status: 'accepted',
+                ),
+              ],
+              publicProfiles: const [
+                PublicProfileModel(
+                  uid: 'f1',
+                  displayName: 'Minh Anh Mới',
+                  username: 'minhanh',
+                  level: 95,
+                  rankTitle: 'Huyền thoại Kỷ luật',
+                  currentStreak: 12,
+                ),
+                PublicProfileModel(
+                  uid: 'stranger1',
+                  displayName: 'Hoàng Nam',
+                  username: 'hoangnam',
+                  level: 14,
+                  rankTitle: 'Người Kiến tạo',
+                  currentStreak: 5,
+                ),
+              ],
+              friendMessages: const [],
+              myActivities: const [],
+              onFindUserByUsername: (_) async => null,
+              onSendFriendRequest: (p) async => requestedUids.add(p.uid),
+              onAcceptFriendRequest: (_) async {},
+              onRemoveFriendship: (_) async {},
+              onSendFriendMessage: ({
+                required toUid,
+                required toName,
+                toUsername,
+                required type,
+                required title,
+                required content,
+                deliverDate,
+                suggestedActivityName,
+                suggestedActivityColor,
+                suggestedActivityIcon,
+                mediaItems = const <NoteMediaAttachment>[],
+                mediaBytesToSave = const <String, Uint8List>{},
+              }) async {},
+              onMarkFriendMessageRead: (_) async {},
+              onDeleteFriendMessage: (_) async {},
+              onAdoptSuggestedActivity: ({
+                required name,
+                required colorHex,
+                iconKey,
+              }) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Kéo xuống danh sách bạn bè & Đề xuất kết bạn
+      await tester.scrollUntilVisible(
+        find.text('Minh Anh Mới'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Minh Anh Mới'), findsOneWidget);
+      expect(find.text('LV.95 · Huyền thoại Kỷ luật'), findsOneWidget);
+      expect(find.text('12 ngày'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Hoàng Nam'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Đề xuất kết bạn (1)'), findsOneWidget);
+      expect(find.text('Hoàng Nam'), findsOneWidget);
+
+      await tester.tap(find.text('Kết bạn'));
+      await tester.pumpAndSettle();
+      expect(requestedUids, ['stranger1']);
     },
   );
 }

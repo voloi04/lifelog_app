@@ -1031,7 +1031,12 @@ class _AdminTabState extends State<AdminTab> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        gradient: AppTheme.brandButtonGradient,
+                        // unslop-anything-ignore slop-gradient (tách màu biểu tượng Quản lý Tài khoản khác hẳn Hồ sơ Chỉ số)
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
                         borderRadius: BorderRadius.circular(13),
                       ),
                       child: const Icon(

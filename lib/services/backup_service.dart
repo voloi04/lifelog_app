@@ -14,12 +14,18 @@ class BackupExportSummary {
     required this.fileName,
     required this.docCount,
     required this.photoCount,
+    this.momentPhotoCount = 0,
+    this.notePhotoCount = 0,
+    this.futureLetterPhotoCount = 0,
     required this.byteLength,
   });
 
   final String fileName;
   final int docCount;
   final int photoCount;
+  final int momentPhotoCount;
+  final int notePhotoCount;
+  final int futureLetterPhotoCount;
   final int byteLength;
 
   String get formattedSize {
@@ -36,11 +42,17 @@ class BackupImportSummary {
   const BackupImportSummary({
     required this.importedDocs,
     required this.importedPhotos,
+    this.importedMomentPhotos = 0,
+    this.importedNotePhotos = 0,
+    this.importedFutureLetterPhotos = 0,
     required this.exportedAtIso,
   });
 
   final int importedDocs;
   final int importedPhotos;
+  final int importedMomentPhotos;
+  final int importedNotePhotos;
+  final int importedFutureLetterPhotos;
   final String exportedAtIso;
 }
 
@@ -50,36 +62,60 @@ class DecodedBackupPayload {
     required this.exportedAtIso,
     required this.collections,
     required this.photosBase64,
+    this.notePhotosBase64 = const <String, String>{},
+    this.futureLetterPhotosBase64 = const <String, String>{},
   });
 
   final String exportedAtIso;
   final Map<String, List<Map<String, dynamic>>> collections;
   final Map<String, String> photosBase64;
+  final Map<String, String> notePhotosBase64;
+  final Map<String, String> futureLetterPhotosBase64;
 }
 
-/// Dịch vụ Xuất & Nhập sao lưu toàn bộ dữ liệu LifeLog (+ tùy chọn kèm ảnh gốc HD Local).
+/// Dịch vụ Xuất & Nhập sao lưu toàn bộ dữ liệu LifeLog
+/// (+ tùy chọn kèm ảnh gốc HD Khoảnh khắc, Ghi chú Vĩnh viễn & Thư gửi Tương lai).
 /// - Trên Android: mở bảng Chia sẻ hệ thống để lưu thẳng lên **Google Drive**, **Tệp (Downloads)** hoặc gửi máy khác.
 /// - Trên Web: tải thẳng file `.json` về máy tính.
 class BackupService {
   BackupService._();
   static const String kBackupFormat = 'lifelog_backup_v1';
 
-  /// Mã hóa dữ liệu thành chuỗi JSON sao lưu chuẩn LifeLog.
+  static Map<String, String> _decodeStringMap(dynamic raw) {
+    final map = <String, String>{};
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        final k = entry.key.toString();
+        final v = entry.value?.toString() ?? '';
+        if (k.isNotEmpty && v.isNotEmpty) {
+          map[k] = v;
+        }
+      }
+    }
+    return map;
+  }
+
+  /// Mã hóa dữ liệu thành chuỗi JSON sao lưu chuẩn LifeLog (đóng gói ảnh Khoảnh khắc, Ghi chú Vĩnh viễn & Thư Tương lai).
   static String encodePayload({
     required String exportedAtIso,
     required Map<String, List<Map<String, dynamic>>> collections,
     Map<String, String> photosBase64 = const <String, String>{},
+    Map<String, String> notePhotosBase64 = const <String, String>{},
+    Map<String, String> futureLetterPhotosBase64 = const <String, String>{},
   }) {
     final payload = <String, dynamic>{
       'format': kBackupFormat,
       'exportedAt': exportedAtIso,
       'collections': collections,
       if (photosBase64.isNotEmpty) 'localPhotos': photosBase64,
+      if (notePhotosBase64.isNotEmpty) 'notePhotos': notePhotosBase64,
+      if (futureLetterPhotosBase64.isNotEmpty)
+        'futureLetterPhotos': futureLetterPhotosBase64,
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
-  /// Giải mã & xác thực chuỗi JSON sao lưu.
+  /// Giải mã & xác thực chuỗi JSON sao lưu (tương thích ngược 100% với bản cũ chỉ có `localPhotos`).
   static DecodedBackupPayload decodePayload(String jsonText) {
     final raw = jsonDecode(jsonText);
     if (raw is! Map<String, dynamic>) {
@@ -106,26 +142,16 @@ class BackupService {
       }
     }
 
-    final photosMap = <String, String>{};
-    final photosRaw = raw['localPhotos'];
-    if (photosRaw is Map) {
-      for (final entry in photosRaw.entries) {
-        final k = entry.key.toString();
-        final v = entry.value?.toString() ?? '';
-        if (k.isNotEmpty && v.isNotEmpty) {
-          photosMap[k] = v;
-        }
-      }
-    }
-
     return DecodedBackupPayload(
       exportedAtIso: raw['exportedAt']?.toString() ?? '',
       collections: collections,
-      photosBase64: photosMap,
+      photosBase64: _decodeStringMap(raw['localPhotos']),
+      notePhotosBase64: _decodeStringMap(raw['notePhotos']),
+      futureLetterPhotosBase64: _decodeStringMap(raw['futureLetterPhotos']),
     );
   }
 
-  /// Xuất toàn bộ dữ liệu + tùy chọn kèm ảnh gốc HD Local ra file `.json` (Lưu vào Drive / Tải xuống).
+  /// Xuất toàn bộ dữ liệu + tùy chọn kèm ảnh gốc HD (Khoảnh khắc + Ghi chú Vĩnh viễn + Thư Tương lai) ra 1 file `.json`.
   static Future<BackupExportSummary> exportAndShare({
     required LifeLogRepository repo,
     required bool includePhotos,
@@ -133,6 +159,12 @@ class BackupService {
     final collections = await repo.exportAllCollectionsRaw();
     final photos = includePhotos
         ? await repo.exportMomentPhotosBase64()
+        : const <String, String>{};
+    final notePhotos = includePhotos
+        ? await repo.exportNoteMediaPhotosBase64()
+        : const <String, String>{};
+    final letterPhotos = includePhotos
+        ? await repo.exportFutureLetterMediaPhotosBase64()
         : const <String, String>{};
 
     final now = DateTime.now();
@@ -146,6 +178,8 @@ class BackupService {
       exportedAtIso: now.toIso8601String(),
       collections: collections,
       photosBase64: photos,
+      notePhotosBase64: notePhotos,
+      futureLetterPhotosBase64: letterPhotos,
     );
     final bytes = Uint8List.fromList(utf8.encode(jsonText));
 
@@ -190,15 +224,19 @@ class BackupService {
       ),
     );
 
+    final totalPhotos = photos.length + notePhotos.length + letterPhotos.length;
     return BackupExportSummary(
       fileName: fileName,
       docCount: totalDocs,
-      photoCount: photos.length,
+      photoCount: totalPhotos,
+      momentPhotoCount: photos.length,
+      notePhotoCount: notePhotos.length,
+      futureLetterPhotoCount: letterPhotos.length,
       byteLength: bytes.length,
     );
   }
 
-  /// Chọn file `.json` sao lưu từ máy / Google Drive rồi khôi phục dữ liệu + ảnh HD Local.
+  /// Chọn file `.json` sao lưu từ máy / Google Drive rồi khôi phục dữ liệu + toàn bộ ảnh HD Local.
   static Future<BackupImportSummary?> pickAndImport({
     required LifeLogRepository repo,
   }) async {
@@ -216,13 +254,24 @@ class BackupService {
     final jsonText = utf8.decode(bytes);
     final decoded = decodePayload(jsonText);
     final importedDocs = await repo.importCollectionsRaw(decoded.collections);
-    final importedPhotos = decoded.photosBase64.isNotEmpty
+    final importedMoments = decoded.photosBase64.isNotEmpty
         ? await repo.importMomentPhotosBase64(decoded.photosBase64)
+        : 0;
+    final importedNotes = decoded.notePhotosBase64.isNotEmpty
+        ? await repo.importNoteMediaPhotosBase64(decoded.notePhotosBase64)
+        : 0;
+    final importedLetters = decoded.futureLetterPhotosBase64.isNotEmpty
+        ? await repo.importFutureLetterMediaPhotosBase64(
+            decoded.futureLetterPhotosBase64,
+          )
         : 0;
 
     return BackupImportSummary(
       importedDocs: importedDocs,
-      importedPhotos: importedPhotos,
+      importedPhotos: importedMoments + importedNotes + importedLetters,
+      importedMomentPhotos: importedMoments,
+      importedNotePhotos: importedNotes,
+      importedFutureLetterPhotos: importedLetters,
       exportedAtIso: decoded.exportedAtIso,
     );
   }

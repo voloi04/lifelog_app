@@ -8,6 +8,7 @@ import '../../models/activity_model.dart';
 import '../../models/calendar_model.dart';
 import '../../models/daily_todo_model.dart';
 import '../../models/eisenhower_goal_model.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/premium_ui.dart';
 
 const List<String> _kWeekdaysVn = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -214,7 +215,7 @@ class _CalendarTabState extends State<CalendarTab> {
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
     final current = AppDateUtils.parseIsoDate(_selectedIso);
-    final picked = await showDatePicker(
+    final picked = await showCuteDatePicker(
       context: context,
       initialDate: current,
       firstDate: DateTime(1900, 1, 1),
@@ -1633,12 +1634,12 @@ class _CalendarTabState extends State<CalendarTab> {
                             vertical: 7,
                           ),
                           decoration: BoxDecoration(
-                            gradient: AppTheme.brandButtonGradient,
+                            gradient: AppTheme.cutePinkGradient,
                             borderRadius: BorderRadius.circular(12),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.primaryBrand
-                                    .withValues(alpha: 0.25),
+                                color: AppTheme.cutePinkDeep
+                                    .withValues(alpha: 0.30),
                                 blurRadius: 8,
                                 offset: const Offset(0, 3),
                               ),
@@ -1947,12 +1948,12 @@ class _CalendarTabState extends State<CalendarTab> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(13),
                           gradient:
-                              isSelected ? AppTheme.brandButtonGradient : null,
+                              isSelected ? AppTheme.aquaSplashGradient : null,
                           color: isSelected
                               ? null
                               : cell.isToday
-                                  ? AppTheme.primaryBrand
-                                      .withValues(alpha: isDark ? 0.24 : 0.14)
+                                  ? AppTheme.aquaSplash
+                                      .withValues(alpha: isDark ? 0.26 : 0.24)
                                   : isStarred
                                       ? AppTheme.accentAmber.withValues(
                                           alpha: isDark ? 0.14 : 0.08,

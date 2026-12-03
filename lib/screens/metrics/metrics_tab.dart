@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/metric_model.dart';
 import '../../widgets/color_picker_row.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/premium_ui.dart';
 
 const List<({String name, String unit, String color})> _kMetricSuggestions = [
@@ -430,12 +431,13 @@ class _MetricsTabState extends State<MetricsTab> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () async {
-                                    final picked = await showDatePicker(
+                                    final picked = await showCuteDatePicker(
                                       context: ctx,
                                       initialDate: AppDateUtils.parseIsoDate(
                                           recordedDate),
                                       firstDate: DateTime(2015),
                                       lastDate: DateTime(2100),
+                                      helpText: 'Chọn ngày ghi nhận chỉ số',
                                     );
                                     if (picked != null) {
                                       setModalState(() => recordedDate =
@@ -636,11 +638,12 @@ class _MetricsTabState extends State<MetricsTab> {
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    final picked = await showDatePicker(
+                    final picked = await showCuteDatePicker(
                       context: ctx,
                       initialDate: AppDateUtils.parseIsoDate(recDate),
                       firstDate: DateTime(2015),
                       lastDate: DateTime(2100),
+                      helpText: 'Chọn ngày đo chỉ số',
                     );
                     if (picked != null) {
                       setModalState(
@@ -1067,11 +1070,11 @@ class _MetricsTabState extends State<MetricsTab> {
                       height: 44,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(15),
-                        gradient: AppTheme.tealGradient,
+                        gradient: AppTheme.emeraldGradient,
                         boxShadow: [
                           BoxShadow(
                             color:
-                                AppTheme.accentTeal.withValues(alpha: 0.28),
+                                AppTheme.accentEmerald.withValues(alpha: 0.28),
                             blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
@@ -1127,11 +1130,11 @@ class _MetricsTabState extends State<MetricsTab> {
                         ),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(13),
-                          gradient: AppTheme.tealGradient,
+                          gradient: AppTheme.emeraldGradient,
                           boxShadow: [
                             BoxShadow(
-                              color:
-                                  AppTheme.accentTeal.withValues(alpha: 0.28),
+                              color: AppTheme.accentEmerald
+                                  .withValues(alpha: 0.28),
                               blurRadius: 10,
                               offset: const Offset(0, 3),
                             ),

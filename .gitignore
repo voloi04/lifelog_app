@@ -47,6 +47,9 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Release binaries & JVM crash dumps (nên phát hành APK qua GitHub Releases)
+# Release binaries, signing keystores & JVM crash dumps (KHÔNG đẩy khóa ký APK lên GitHub!)
 *.apk
+*.jks
+*.keystore
+android/key.properties
 android/hs_err_pid*.log

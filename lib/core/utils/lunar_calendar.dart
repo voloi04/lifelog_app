@@ -296,7 +296,7 @@ class VietnameseLunarCalendar {
     return convertSolarToLunar(now.day, now.month, now.year);
   }
 
-  /// 10 ngày lễ Dương lịch gốc chuẩn Việt Nam (tự động áp dụng cho mọi năm 1900–2100+)
+  /// Bộ ngày lễ Dương lịch Việt Nam & Quốc tế (tự động áp dụng cho mọi năm 1900–2100+)
   static const List<SystemHolidayDefinition> defaultSolarHolidays = [
     SystemHolidayDefinition(
       id: 'sys-s-0101',
@@ -304,7 +304,23 @@ class VietnameseLunarCalendar {
       day: 1,
       isLunar: false,
       title: 'Tết Dương lịch',
-      note: 'Ngày đầu năm mới Dương lịch',
+      note: 'Ngày đầu năm mới Dương lịch (New Year’s Day)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0109',
+      month: 1,
+      day: 9,
+      isLunar: false,
+      title: 'Ngày Học sinh – Sinh viên Việt Nam',
+      note: 'Ngày truyền thống học sinh, sinh viên Việt Nam (9/1)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0203',
+      month: 2,
+      day: 3,
+      isLunar: false,
+      title: 'Ngày thành lập Đảng CSVN',
+      note: 'Kỷ niệm ngày thành lập Đảng Cộng sản Việt Nam (3/2)',
     ),
     SystemHolidayDefinition(
       id: 'sys-s-0214',
@@ -312,7 +328,15 @@ class VietnameseLunarCalendar {
       day: 14,
       isLunar: false,
       title: 'Lễ Tình nhân (Valentine)',
-      note: 'Ngày lễ tình yêu',
+      note: 'Ngày lễ tình yêu quốc tế',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0227',
+      month: 2,
+      day: 27,
+      isLunar: false,
+      title: 'Ngày Thầy thuốc Việt Nam',
+      note: 'Tri ân đội ngũ y bác sĩ và nhân viên y tế Việt Nam',
     ),
     SystemHolidayDefinition(
       id: 'sys-s-0308',
@@ -320,7 +344,79 @@ class VietnameseLunarCalendar {
       day: 8,
       isLunar: false,
       title: 'Ngày Quốc tế Phụ nữ',
-      note: 'Tôn vinh phụ nữ trên toàn thế giới',
+      note: 'Tôn vinh phụ nữ trên toàn thế giới (8/3)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0314',
+      month: 3,
+      day: 14,
+      isLunar: false,
+      title: 'Valentine Trắng & Ngày Số Pi',
+      note: 'White Day & Pi Day (3.14) quốc tế',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0320',
+      month: 3,
+      day: 20,
+      isLunar: false,
+      title: 'Ngày Quốc tế Hạnh phúc',
+      note: 'International Day of Happiness (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0322',
+      month: 3,
+      day: 22,
+      isLunar: false,
+      title: 'Ngày Nước Thế giới',
+      note: 'World Water Day — nâng cao ý thức bảo vệ nguồn nước sạch',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0326',
+      month: 3,
+      day: 26,
+      isLunar: false,
+      title: 'Ngày thành lập Đoàn TNCS HCM',
+      note: 'Kỷ niệm ngày thành lập Đoàn Thanh niên Cộng sản Hồ Chí Minh',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0401',
+      month: 4,
+      day: 1,
+      isLunar: false,
+      title: 'Ngày Cá tháng Tư',
+      note: 'April Fools’ Day — ngày nói đùa vui vẻ quốc tế',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0407',
+      month: 4,
+      day: 7,
+      isLunar: false,
+      title: 'Ngày Sức khỏe Thế giới',
+      note: 'World Health Day (WHO)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0421',
+      month: 4,
+      day: 21,
+      isLunar: false,
+      title: 'Ngày Sách và Văn hóa đọc Việt Nam',
+      note: 'Khuyến khích thói quen đọc sách và lan tỏa tri thức',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0422',
+      month: 4,
+      day: 22,
+      isLunar: false,
+      title: 'Ngày Trái Đất (Earth Day)',
+      note: 'Ngày hành động vì hành tinh xanh và môi trường',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0423',
+      month: 4,
+      day: 23,
+      isLunar: false,
+      title: 'Ngày Sách và Bản quyền Thế giới',
+      note: 'World Book and Copyright Day (UNESCO)',
     ),
     SystemHolidayDefinition(
       id: 'sys-s-0430',
@@ -339,12 +435,132 @@ class VietnameseLunarCalendar {
       note: 'Ngày lễ Quốc tế Lao động 1/5',
     ),
     SystemHolidayDefinition(
+      id: 'sys-s-0507',
+      month: 5,
+      day: 7,
+      isLunar: false,
+      title: 'Ngày Chiến thắng Điện Biên Phủ',
+      note: 'Kỷ niệm chiến thắng lịch sử Điện Biên Phủ (7/5/1954)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0515',
+      month: 5,
+      day: 15,
+      isLunar: false,
+      title: 'Ngày Quốc tế Gia đình',
+      note: 'International Day of Families (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0519',
+      month: 5,
+      day: 19,
+      isLunar: false,
+      title: 'Ngày sinh Chủ tịch Hồ Chí Minh',
+      note: 'Kỷ niệm ngày sinh Chủ tịch Hồ Chí Minh (19/5/1890)',
+    ),
+    SystemHolidayDefinition(
       id: 'sys-s-0601',
       month: 6,
       day: 1,
       isLunar: false,
       title: 'Ngày Quốc tế Thiếu nhi',
-      note: 'Ngày hội của thiếu nhi',
+      note: 'Ngày hội của thiếu nhi (1/6)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0605',
+      month: 6,
+      day: 5,
+      isLunar: false,
+      title: 'Ngày Môi trường Thế giới',
+      note: 'World Environment Day (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0614',
+      month: 6,
+      day: 14,
+      isLunar: false,
+      title: 'Ngày Hiến máu Thế giới',
+      note: 'World Blood Donor Day — tôn vinh nghĩa cử hiến máu cứu người',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0621-vn',
+      month: 6,
+      day: 21,
+      isLunar: false,
+      title: 'Ngày Báo chí Cách mạng Việt Nam',
+      note: 'Kỷ niệm ngày Báo chí Cách mạng Việt Nam (21/6)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0621-yoga',
+      month: 6,
+      day: 21,
+      isLunar: false,
+      title: 'Ngày Quốc tế Yoga',
+      note: 'International Day of Yoga',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0628',
+      month: 6,
+      day: 28,
+      isLunar: false,
+      title: 'Ngày Gia đình Việt Nam',
+      note: 'Tôn vinh giá trị truyền thống và yêu thương gia đình Việt',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0706',
+      month: 7,
+      day: 6,
+      isLunar: false,
+      title: 'Ngày Quốc tế Nụ hôn',
+      note: 'International Kissing Day',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0711',
+      month: 7,
+      day: 11,
+      isLunar: false,
+      title: 'Ngày Dân số Thế giới',
+      note: 'World Population Day (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0727',
+      month: 7,
+      day: 27,
+      isLunar: false,
+      title: 'Ngày Thương binh – Liệt sĩ',
+      note: 'Ngày tri ân các anh hùng liệt sĩ, thương binh Việt Nam (27/7)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0730',
+      month: 7,
+      day: 30,
+      isLunar: false,
+      title: 'Ngày Quốc tế Tình bạn',
+      note: 'International Day of Friendship (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0812',
+      month: 8,
+      day: 12,
+      isLunar: false,
+      title: 'Ngày Quốc tế Thanh niên',
+      note: 'International Youth Day (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0819-vn',
+      month: 8,
+      day: 19,
+      isLunar: false,
+      title: 'Ngày Cách mạng Tháng Tám',
+      note: 'Kỷ niệm Cách mạng Tháng Tám thành công (19/8/1945)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0819-photo',
+      month: 8,
+      day: 19,
+      isLunar: false,
+      title: 'Ngày Nhiếp ảnh Thế giới',
+      note: 'World Photography Day',
     ),
     SystemHolidayDefinition(
       id: 'sys-s-0902',
@@ -355,6 +571,70 @@ class VietnameseLunarCalendar {
       note: 'Kỷ niệm ngày Quốc khánh nước CHXHCN Việt Nam',
     ),
     SystemHolidayDefinition(
+      id: 'sys-s-0908',
+      month: 9,
+      day: 8,
+      isLunar: false,
+      title: 'Ngày Quốc tế Xóa mù chữ',
+      note: 'International Literacy Day (UNESCO)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0921',
+      month: 9,
+      day: 21,
+      isLunar: false,
+      title: 'Ngày Quốc tế Hòa bình',
+      note: 'International Day of Peace (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-0927',
+      month: 9,
+      day: 27,
+      isLunar: false,
+      title: 'Ngày Du lịch Thế giới',
+      note: 'World Tourism Day (UNWTO)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1001',
+      month: 10,
+      day: 1,
+      isLunar: false,
+      title: 'Ngày Quốc tế Người cao tuổi',
+      note: 'International Day of Older Persons',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1010-hn',
+      month: 10,
+      day: 10,
+      isLunar: false,
+      title: 'Ngày Giải phóng Thủ đô',
+      note: 'Kỷ niệm ngày Giải phóng Thủ đô Hà Nội (10/10/1954)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1010-mh',
+      month: 10,
+      day: 10,
+      isLunar: false,
+      title: 'Ngày Sức khỏe Tâm thần Thế giới',
+      note: 'World Mental Health Day — chăm sóc sức khỏe tinh thần',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1013',
+      month: 10,
+      day: 13,
+      isLunar: false,
+      title: 'Ngày Doanh nhân Việt Nam',
+      note: 'Tôn vinh cộng đồng doanh nhân Việt Nam (13/10)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1016',
+      month: 10,
+      day: 16,
+      isLunar: false,
+      title: 'Ngày Lương thực Thế giới',
+      note: 'World Food Day (FAO)',
+    ),
+    SystemHolidayDefinition(
       id: 'sys-s-1020',
       month: 10,
       day: 20,
@@ -363,12 +643,108 @@ class VietnameseLunarCalendar {
       note: 'Kỷ niệm ngày thành lập Hội LHPN Việt Nam',
     ),
     SystemHolidayDefinition(
+      id: 'sys-s-1031',
+      month: 10,
+      day: 31,
+      isLunar: false,
+      title: 'Lễ hội Halloween',
+      note: 'Lễ hội hóa trang Halloween quốc tế (31/10)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1109',
+      month: 11,
+      day: 9,
+      isLunar: false,
+      title: 'Ngày Pháp luật Việt Nam',
+      note: 'Tôn vinh Hiến pháp và pháp luật nước CHXHCN Việt Nam (9/11)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1111',
+      month: 11,
+      day: 11,
+      isLunar: false,
+      title: 'Ngày Độc thân (Singles’ Day)',
+      note: 'Ngày lễ Độc thân quốc tế 11/11',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1113',
+      month: 11,
+      day: 13,
+      isLunar: false,
+      title: 'Ngày Tử tế Thế giới',
+      note: 'World Kindness Day — lan tỏa sự tử tế mỗi ngày',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1119-men',
+      month: 11,
+      day: 19,
+      isLunar: false,
+      title: 'Ngày Quốc tế Nam giới',
+      note: 'International Men’s Day — tôn vinh phái mạnh (19/11)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1119-toilet',
+      month: 11,
+      day: 19,
+      isLunar: false,
+      title: 'Ngày Nhà vệ sinh Thế giới',
+      note: 'World Toilet Day (Liên Hợp Quốc — vệ sinh & sức khỏe cộng đồng)',
+    ),
+    SystemHolidayDefinition(
       id: 'sys-s-1120',
       month: 11,
       day: 20,
       isLunar: false,
       title: 'Ngày Nhà giáo Việt Nam',
-      note: 'Ngày tri ân các thầy cô giáo',
+      note: 'Ngày tri ân các thầy cô giáo (20/11)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1124',
+      month: 11,
+      day: 24,
+      isLunar: false,
+      title: 'Ngày Văn hóa Việt Nam',
+      note: 'Kỷ niệm Hội nghị Văn hóa toàn quốc đầu tiên (24/11/1946)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1201',
+      month: 12,
+      day: 1,
+      isLunar: false,
+      title: 'Ngày Thế giới Phòng chống AIDS',
+      note: 'World AIDS Day',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1203',
+      month: 12,
+      day: 3,
+      isLunar: false,
+      title: 'Ngày Quốc tế Người khuyết tật',
+      note: 'International Day of Persons with Disabilities (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1210',
+      month: 12,
+      day: 10,
+      isLunar: false,
+      title: 'Ngày Quốc tế Nhân quyền',
+      note: 'Human Rights Day (Liên Hợp Quốc)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1222',
+      month: 12,
+      day: 22,
+      isLunar: false,
+      title: 'Ngày thành lập QĐND Việt Nam',
+      note: 'Ngày thành lập Quân đội Nhân dân Việt Nam & Quốc phòng toàn dân',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1224',
+      month: 12,
+      day: 24,
+      isLunar: false,
+      title: 'Đêm Giáng sinh (Christmas Eve)',
+      note: 'Đêm trước lễ Giáng sinh an lành',
     ),
     SystemHolidayDefinition(
       id: 'sys-s-1225',
@@ -376,11 +752,19 @@ class VietnameseLunarCalendar {
       day: 25,
       isLunar: false,
       title: 'Lễ Giáng sinh',
-      note: 'Giáng sinh an lành',
+      note: 'Giáng sinh an lành (Christmas Day)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-s-1231',
+      month: 12,
+      day: 31,
+      isLunar: false,
+      title: 'Đêm Giao thừa Dương lịch',
+      note: 'New Year’s Eve — chào đón năm mới sắp đến',
     ),
   ];
 
-  /// 8 ngày lễ Âm lịch gốc chuẩn Việt Nam (tự động quy đổi chính xác theo từng năm, kể cả 2034+)
+  /// 14 ngày lễ Âm lịch truyền thống Việt Nam (tự động quy đổi chính xác theo từng năm, kể cả 2034+)
   static const List<SystemHolidayDefinition> defaultLunarHolidays = [
     SystemHolidayDefinition(
       id: 'sys-l-0101',
@@ -415,12 +799,44 @@ class VietnameseLunarCalendar {
       note: 'Tết Nguyên Tiêu (15/1 Âm lịch)',
     ),
     SystemHolidayDefinition(
+      id: 'sys-l-0303',
+      month: 3,
+      day: 3,
+      isLunar: true,
+      title: 'Tết Hàn Thực',
+      note: 'Tết bánh trôi bánh chay (3/3 Âm lịch)',
+    ),
+    SystemHolidayDefinition(
       id: 'sys-l-0310',
       month: 3,
       day: 10,
       isLunar: true,
       title: 'Giỗ Tổ Hùng Vương',
       note: 'Lễ hội Đền Hùng (10/3 Âm lịch)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-l-0415',
+      month: 4,
+      day: 15,
+      isLunar: true,
+      title: 'Lễ Phật Đản',
+      note: 'Đại lễ Phật Đản Vesak (15/4 Âm lịch)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-l-0505',
+      month: 5,
+      day: 5,
+      isLunar: true,
+      title: 'Tết Đoan Ngọ',
+      note: 'Tết diệt sâu bọ giữa năm (5/5 Âm lịch)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-l-0707',
+      month: 7,
+      day: 7,
+      isLunar: true,
+      title: 'Lễ Thất Tịch',
+      note: 'Ngày Ngưu Lang – Chức Nữ (7/7 Âm lịch)',
     ),
     SystemHolidayDefinition(
       id: 'sys-l-0715',
@@ -439,6 +855,22 @@ class VietnameseLunarCalendar {
       note: 'Tết Đoàn viên (15/8 Âm lịch)',
     ),
     SystemHolidayDefinition(
+      id: 'sys-l-0909',
+      month: 9,
+      day: 9,
+      isLunar: true,
+      title: 'Tết Trùng Cửu',
+      note: 'Lễ Trùng Dương (9/9 Âm lịch)',
+    ),
+    SystemHolidayDefinition(
+      id: 'sys-l-1010',
+      month: 10,
+      day: 10,
+      isLunar: true,
+      title: 'Tết Cơm Mới',
+      note: 'Tết Trùng Thập (10/10 Âm lịch)',
+    ),
+    SystemHolidayDefinition(
       id: 'sys-l-1223',
       month: 12,
       day: 23,
@@ -447,6 +879,13 @@ class VietnameseLunarCalendar {
       note: 'Tiễn Táo Quân chầu trời (23/12 Âm lịch)',
     ),
   ];
+
+  /// Tính ngày thứ N của một thứ trong tuần trong tháng (vd: Chủ nhật thứ 2 của tháng 5).
+  static int _nthWeekdayOfMonth(int year, int month, int weekday, int nth) {
+    final firstWd = DateTime(year, month, 1).weekday;
+    final offset = (weekday - firstWd + 7) % 7;
+    return 1 + offset + (nth - 1) * 7;
+  }
 
   /// Tổng hợp toàn bộ định nghĩa ngày lễ hệ thống đang hiệu lực sau khi áp dụng bản chỉnh sửa của Admin.
   static List<SystemHolidayDefinition> getEffectiveHolidayDefinitions([
@@ -555,6 +994,60 @@ class VietnameseLunarCalendar {
           );
         }
       }
+    }
+
+    // Các ngày lễ quốc tế tính động theo thứ trong tuần (Ngày của Mẹ, Ngày của Cha, Black Friday)
+    final deletedIds = {
+      for (final o in overrides)
+        if (o.isDeleted) o.id,
+    };
+    if (month == 5 &&
+        day == _nthWeekdayOfMonth(year, 5, DateTime.sunday, 2) &&
+        !deletedIds.contains('sys-f-mothers-day')) {
+      results.add(
+        SystemHolidayItem(
+          id: 'sys-f-mothers-day-$year',
+          baseId: 'sys-f-mothers-day',
+          displayDate: iso,
+          title: 'Ngày của Mẹ (Mother’s Day)',
+          note: 'Chủ nhật thứ 2 của tháng 5 — tri ân tình yêu thương của Mẹ',
+          isLunarHoliday: false,
+          month: month,
+          day: day,
+        ),
+      );
+    }
+    if (month == 6 &&
+        day == _nthWeekdayOfMonth(year, 6, DateTime.sunday, 3) &&
+        !deletedIds.contains('sys-f-fathers-day')) {
+      results.add(
+        SystemHolidayItem(
+          id: 'sys-f-fathers-day-$year',
+          baseId: 'sys-f-fathers-day',
+          displayDate: iso,
+          title: 'Ngày của Cha (Father’s Day)',
+          note: 'Chủ nhật thứ 3 của tháng 6 — tri ân công ơn của Cha',
+          isLunarHoliday: false,
+          month: month,
+          day: day,
+        ),
+      );
+    }
+    if (month == 11 &&
+        day == _nthWeekdayOfMonth(year, 11, DateTime.friday, 4) &&
+        !deletedIds.contains('sys-f-black-friday')) {
+      results.add(
+        SystemHolidayItem(
+          id: 'sys-f-black-friday-$year',
+          baseId: 'sys-f-black-friday',
+          displayDate: iso,
+          title: 'Black Friday (Thứ Sáu Đen tối)',
+          note: 'Thứ Sáu thứ 4 của tháng 11 — ngày hội mua sắm quốc tế',
+          isLunarHoliday: false,
+          month: month,
+          day: day,
+        ),
+      );
     }
 
     return results;

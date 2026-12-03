@@ -102,6 +102,9 @@ class LifeLogRepository {
   CollectionReference<Map<String, dynamic>> get _dismissedAnnouncementsCol =>
       _userDoc.collection('dismissed_announcements');
 
+  CollectionReference<Map<String, dynamic>> get _dismissedSystemQuotesCol =>
+      _userDoc.collection('dismissed_system_quotes');
+
   CollectionReference<Map<String, dynamic>> get _userRolesCol =>
       _db.collection('user_roles');
 
@@ -404,6 +407,28 @@ class LifeLogRepository {
 
   Future<void> deleteQuote(String quoteId) async {
     await _quotesCol.doc(quoteId).delete();
+  }
+
+  Stream<Set<String>> watchDismissedSystemQuoteIds() {
+    return _dismissedSystemQuotesCol
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.id).toSet());
+  }
+
+  Future<void> dismissSystemQuote(String quoteId) async {
+    await _dismissedSystemQuotesCol.doc(quoteId).set({
+      'dismissedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> restoreAllSystemQuotes() async {
+    final snap = await _dismissedSystemQuotesCol.get();
+    if (snap.docs.isEmpty) return;
+    final batch = _db.batch();
+    for (final doc in snap.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
   }
 
   // ===========================================================================
@@ -1672,6 +1697,7 @@ class LifeLogRepository {
 
   static const List<String> backupCollectionNames = [
     'quotes',
+    'dismissed_system_quotes',
     'daily_todos',
     'activities',
     'activity_logs',
@@ -1746,23 +1772,87 @@ class LifeLogRepository {
     return result;
   }
 
-  /// Đọc toàn bộ ảnh Khoảnh khắc đang lưu cục bộ (hoặc dự phòng cũ) thành base64 để đóng gói sao lưu.
+  /// Đọc toàn bộ ảnh Khoảnh khắc đang lưu cục bộ thành base64 để đóng gói sao lưu.
   Future<Map<String, String>> exportMomentPhotosBase64() async {
+    const int maxPhotoBytes = 12 * 1024 * 1024;
     final momentsSnap = await _momentsCol.get();
     final photosMap = <String, String>{};
     for (final doc in momentsSnap.docs) {
-      final rawIds = doc.data()['photoIds'];
+      final data = doc.data();
+      final candidateIds = <String>{};
+      final rawIds = data['photoIds'];
       if (rawIds is List) {
         for (final id in rawIds.map((e) => e.toString())) {
-          if (id.isEmpty || photosMap.containsKey(id)) continue;
-          final bytes = await loadMomentPhotoBytes(id);
-          if (bytes != null && bytes.isNotEmpty) {
-            photosMap[id] = base64Encode(bytes);
+          if (id.isNotEmpty) candidateIds.add(id);
+        }
+      }
+      final rawMedia = data['mediaItems'];
+      if (rawMedia is List) {
+        for (final item in rawMedia.whereType<Map>()) {
+          final kind = (item['kind'] ?? 'image').toString();
+          final id = (item['id'] ?? '').toString();
+          if (kind != 'video' && id.isNotEmpty) {
+            candidateIds.add(id);
           }
+        }
+      }
+      for (final id in candidateIds) {
+        if (photosMap.containsKey(id)) continue;
+        final bytes = await loadMomentPhotoBytes(id);
+        if (bytes != null &&
+            bytes.isNotEmpty &&
+            bytes.length <= maxPhotoBytes) {
+          photosMap[id] = base64Encode(bytes);
         }
       }
     }
     return photosMap;
+  }
+
+  /// Đọc toàn bộ ảnh đính kèm trong Ghi chú Vĩnh viễn thành base64 để đóng gói sao lưu.
+  Future<Map<String, String>> exportNoteMediaPhotosBase64() async {
+    const int maxPhotoBytes = 12 * 1024 * 1024;
+    final notesSnap = await _permanentNotesCol.get();
+    final map = <String, String>{};
+    for (final doc in notesSnap.docs) {
+      final rawMedia = doc.data()['mediaItems'];
+      if (rawMedia is! List) continue;
+      for (final item in rawMedia.whereType<Map>()) {
+        final kind = (item['kind'] ?? 'image').toString();
+        final id = (item['id'] ?? '').toString();
+        if (kind == 'video' || id.isEmpty || map.containsKey(id)) continue;
+        final bytes = await loadNoteMediaBytes(id);
+        if (bytes != null &&
+            bytes.isNotEmpty &&
+            bytes.length <= maxPhotoBytes) {
+          map[id] = base64Encode(bytes);
+        }
+      }
+    }
+    return map;
+  }
+
+  /// Đọc toàn bộ ảnh đính kèm trong Thư gửi Tương lai thành base64 để đóng gói sao lưu.
+  Future<Map<String, String>> exportFutureLetterMediaPhotosBase64() async {
+    const int maxPhotoBytes = 12 * 1024 * 1024;
+    final lettersSnap = await _futureLettersCol.get();
+    final map = <String, String>{};
+    for (final doc in lettersSnap.docs) {
+      final rawMedia = doc.data()['mediaItems'];
+      if (rawMedia is! List) continue;
+      for (final item in rawMedia.whereType<Map>()) {
+        final kind = (item['kind'] ?? 'image').toString();
+        final id = (item['id'] ?? '').toString();
+        if (kind == 'video' || id.isEmpty || map.containsKey(id)) continue;
+        final bytes = await loadFutureLetterMediaBytes(id);
+        if (bytes != null &&
+            bytes.isNotEmpty &&
+            bytes.length <= maxPhotoBytes) {
+          map[id] = base64Encode(bytes);
+        }
+      }
+    }
+    return map;
   }
 
   /// Khôi phục lại dữ liệu từ Map sao lưu vào Firestore (gộp an toàn `merge: true`, chia lô 400 doc).
@@ -1810,6 +1900,111 @@ class LifeLogRepository {
       } catch (_) {}
     }
     return count;
+  }
+
+  /// Khôi phục lại ảnh đính kèm Ghi chú Vĩnh viễn từ bản sao lưu vào LocalMediaStore.
+  Future<int> importNoteMediaPhotosBase64(Map<String, String> mediaMap) async {
+    int count = 0;
+    for (final entry in mediaMap.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      try {
+        final bytes = base64Decode(entry.value);
+        if (bytes.isNotEmpty) {
+          await LocalMediaStore.instance
+              .writeBytes(_noteMediaNamespace, entry.key, bytes);
+          if (bytes.length <= 6 * 1024 * 1024) {
+            MomentPhotoCache.instance.put('note_${entry.key}', bytes);
+          }
+          count += 1;
+        }
+      } catch (_) {}
+    }
+    return count;
+  }
+
+  /// Khôi phục lại ảnh đính kèm Thư gửi Tương lai từ bản sao lưu vào LocalMediaStore.
+  Future<int> importFutureLetterMediaPhotosBase64(
+    Map<String, String> mediaMap,
+  ) async {
+    int count = 0;
+    for (final entry in mediaMap.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      try {
+        final bytes = base64Decode(entry.value);
+        if (bytes.isNotEmpty) {
+          await LocalMediaStore.instance
+              .writeBytes(_futureLetterMediaNamespace, entry.key, bytes);
+          if (bytes.length <= 6 * 1024 * 1024) {
+            MomentPhotoCache.instance.put('fl_${entry.key}', bytes);
+          }
+          count += 1;
+        }
+      } catch (_) {}
+    }
+    return count;
+  }
+
+  /// Xóa sạch toàn bộ dữ liệu cá nhân (Việc làm, Hoạt động, Ma trận, Đếm ngày, Chỉ số, Lịch,
+  /// Nhật ký, Ghi chú, Mục tiêu, Khoảnh khắc, Thư tương lai + ảnh/video local) để bắt đầu lại từ đầu
+  /// ở Cấp 1 · 0 XP · 0 Streak — GIỮ NGUYÊN tài khoản đăng nhập, @username, Avatar, Lý lịch, Quyền Admin & Bạn bè.
+  Future<int> resetAllPersonalData() async {
+    final colNames = <String>[
+      ...backupCollectionNames,
+      'moment_photos',
+      'moment_photo_chunks',
+      'read_announcements',
+      'dismissed_announcements',
+    ];
+    final refsToDelete = <DocumentReference<Map<String, dynamic>>>[];
+    for (final col in colNames) {
+      try {
+        final snap = await _userDoc.collection(col).get();
+        for (final doc in snap.docs) {
+          refsToDelete.add(doc.reference);
+        }
+      } catch (_) {}
+    }
+
+    for (int start = 0; start < refsToDelete.length; start += 400) {
+      final end = (start + 400 > refsToDelete.length)
+          ? refsToDelete.length
+          : start + 400;
+      final batch = _db.batch();
+      for (int i = start; i < end; i++) {
+        batch.delete(refsToDelete[i]);
+      }
+      await batch.commit();
+    }
+
+    // Dọn sạch toàn bộ ảnh/video cục bộ của Khoảnh khắc, Ghi chú & Thư tương lai
+    for (final ns in [
+      _momentsNamespace,
+      _noteMediaNamespace,
+      _futureLetterMediaNamespace,
+    ]) {
+      try {
+        final files = await LocalMediaStore.instance.listFiles(ns);
+        for (final f in files) {
+          await LocalMediaStore.instance.deleteBytes(ns, f.key);
+        }
+      } catch (_) {}
+    }
+    MomentPhotoCache.instance.clear();
+
+    // Cập nhật ngay hồ sơ công khai về Cấp 1 · 0 Streak
+    try {
+      await _publicProfilesCol.doc(uid).set(
+        {
+          'level': 1,
+          'rankTitle': 'Tân binh Khởi hành',
+          'currentStreak': 0,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {}
+
+    return refsToDelete.length;
   }
 
   // ===========================================================================
@@ -1906,7 +2101,7 @@ class LifeLogRepository {
     String? b64;
     if (avatarBytes != null && avatarBytes.isNotEmpty) {
       final encoded = base64Encode(avatarBytes);
-      if (encoded.length <= 350000) b64 = encoded;
+      if (encoded.length <= 500000) b64 = encoded;
     }
     try {
       await _publicProfilesCol.doc(uid).set(
@@ -1915,7 +2110,7 @@ class LifeLogRepository {
           'displayName':
               displayName.trim().isNotEmpty ? displayName.trim() : 'LifeLog User',
           if (cleanUser.isNotEmpty) 'username': cleanUser,
-          'avatarBase64': ?b64,
+          'avatarBase64': b64,
           if (photoUrl != null && photoUrl.trim().isNotEmpty)
             'photoUrl': photoUrl.trim(),
           'level': level,
@@ -1926,6 +2121,19 @@ class LifeLogRepository {
         SetOptions(merge: true),
       );
     } catch (_) {}
+  }
+
+  /// Lắng nghe danh sách hồ sơ công khai để cập nhật live Avatar, Level, Streak của bạn bè & đề xuất kết bạn.
+  Stream<List<PublicProfileModel>> watchPublicProfiles({int limit = 120}) {
+    return _publicProfilesCol.limit(limit).snapshots().map((snap) {
+      final list = snap.docs.map(PublicProfileModel.fromDoc).toList();
+      list.sort((a, b) {
+        final lvCmp = b.level.compareTo(a.level);
+        if (lvCmp != 0) return lvCmp;
+        return b.currentStreak.compareTo(a.currentStreak);
+      });
+      return list;
+    });
   }
 
   /// Tìm người dùng khác bằng `@username` để gửi lời mời kết bạn.
