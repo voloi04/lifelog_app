@@ -119,6 +119,7 @@ Future<void> showEditPersonalBioSheet(
                 ),
                 const Divider(height: 1),
                 Flexible(
+                  // unslop-anything-ignore unvirtualized-list (form lý lịch cố định với chip nhóm máu/giới tính)
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                     child: Column(

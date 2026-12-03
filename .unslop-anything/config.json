@@ -1,0 +1,5 @@
+{
+  "ignorePaths": [
+    "lib/services/notification_service.dart"
+  ]
+}

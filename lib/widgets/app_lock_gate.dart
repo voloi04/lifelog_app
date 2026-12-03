@@ -382,6 +382,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
             Positioned.fill(child: AnimatedAuroraBackdrop(isDark: isDark)),
             SafeArea(
               child: Center(
+                // unslop-anything-ignore unvirtualized-list (bàn phím PIN 4 số cố định 3 hàng)
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 22,

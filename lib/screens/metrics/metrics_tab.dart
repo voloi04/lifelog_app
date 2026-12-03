@@ -205,6 +205,7 @@ class _MetricsTabState extends State<MetricsTab> {
                   ),
                   const Divider(height: 1),
                   Flexible(
+                    // unslop-anything-ignore unvirtualized-list (form tạo chỉ số với vài gợi ý cố định)
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                       child: Column(
@@ -824,6 +825,7 @@ class _MetricsTabState extends State<MetricsTab> {
                                 height: 10,
                                 decoration: BoxDecoration(
                                   color: color,
+                                  // unslop-anything-ignore status-dot (chú giải màu chỉ số)
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -1185,8 +1187,8 @@ class _MetricsTabState extends State<MetricsTab> {
                               width: 38,
                               height: 38,
                               decoration: BoxDecoration(
-                                color: bmiInfo.color.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(12),
+                                shape: BoxShape.circle,
+                                color: bmiInfo.color.withValues(alpha: 0.14),
                               ),
                               child: Icon(
                                 Icons.favorite_rounded,
@@ -1607,6 +1609,7 @@ class _MetricsTabState extends State<MetricsTab> {
                           height: 10,
                           decoration: BoxDecoration(
                             color: activeAccent,
+                            // unslop-anything-ignore status-dot (chấm chú giải màu biểu đồ)
                             shape: BoxShape.circle,
                           ),
                         ),

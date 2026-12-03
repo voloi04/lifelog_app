@@ -326,6 +326,7 @@ class _FriendsTabState extends State<FriendsTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form gửi thư/gợi ý/tạo nhóm với vài lựa chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -684,6 +685,7 @@ class _FriendsTabState extends State<FriendsTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form gửi thư/gợi ý/tạo nhóm với vài lựa chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -986,6 +988,7 @@ class _FriendsTabState extends State<FriendsTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form gửi thư/gợi ý/tạo nhóm với vài lựa chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1349,6 +1352,7 @@ class _FriendsTabState extends State<FriendsTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form gửi thư/gợi ý/tạo nhóm với vài lựa chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1371,8 +1375,8 @@ class _FriendsTabState extends State<FriendsTab> {
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(12),
+                            shape: BoxShape.circle,
+                            color: accent.withValues(alpha: 0.14),
                           ),
                           child: Icon(
                             Icons.verified_outlined,
@@ -1651,13 +1655,24 @@ class _FriendsTabState extends State<FriendsTab> {
                                             .withValues(alpha: 0.16),
                                         borderRadius: BorderRadius.circular(99),
                                       ),
-                                      child: Text(
-                                        '🔥 Liên tiếp $streakAtDay ngày',
-                                        style: AppTheme.monoStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppTheme.accentWarm,
-                                        ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.local_fire_department_rounded,
+                                            size: 12,
+                                            color: AppTheme.accentWarm,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            'Liên tiếp $streakAtDay ngày',
+                                            style: AppTheme.monoStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppTheme.accentWarm,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
@@ -2103,6 +2118,7 @@ class _FriendsTabState extends State<FriendsTab> {
                 ),
                 const Divider(height: 1),
                 Flexible(
+                  // unslop-anything-ignore unvirtualized-list (popup chi tiết nhóm kỷ luật giới hạn thành viên nhỏ)
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                     child: Column(
@@ -2978,10 +2994,13 @@ class _FriendsTabState extends State<FriendsTab> {
         .length;
     final visibleMessages = _showSentMessages ? sentMessages : incomingMessages;
 
-    return ListView(
+    return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      children: [
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          sliver: SliverList.list(
+            children: [
         // =====================================================================
         // 1. KẾT BẠN THEO @USERNAME
         // =====================================================================
@@ -3601,8 +3620,12 @@ class _FriendsTabState extends State<FriendsTab> {
                     ),
                   )
                 else if (widget.disciplineGroups.isNotEmpty)
-                  Column(
-                    children: widget.disciplineGroups.map((g) {
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: widget.disciplineGroups.length,
+                    itemBuilder: (ctx, idx) {
+                      final g = widget.disciplineGroups[idx];
                       final accent = colorFromHex(g.colorHex);
                       final doneToday =
                           g.hasCheckedInOn(widget.currentUid, todayIso);
@@ -3849,7 +3872,7 @@ class _FriendsTabState extends State<FriendsTab> {
                           ),
                         ),
                       );
-                    }).toList(),
+                    },
                   ),
               ],
             ),
@@ -3922,8 +3945,12 @@ class _FriendsTabState extends State<FriendsTab> {
                     ),
                   )
                 else
-                  Column(
-                    children: acceptedFriends.map((f) {
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: acceptedFriends.length,
+                    itemBuilder: (ctx, idx) {
+                      final f = acceptedFriends[idx];
                       final fUid = f.otherUid(widget.currentUid);
                       final fName = f.otherName(widget.currentUid);
                       final fUser = f.otherUsername(widget.currentUid);
@@ -4070,7 +4097,7 @@ class _FriendsTabState extends State<FriendsTab> {
                           ],
                         ),
                       );
-                    }).toList(),
+                    },
                   ),
               ],
             ),
@@ -4241,8 +4268,8 @@ class _FriendsTabState extends State<FriendsTab> {
                                   width: 38,
                                   height: 38,
                                   decoration: BoxDecoration(
-                                    color: accent.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(12),
+                                    shape: BoxShape.circle,
+                                    color: accent.withValues(alpha: 0.14),
                                   ),
                                   child: Icon(
                                     isLockedFuture
@@ -4278,7 +4305,7 @@ class _FriendsTabState extends State<FriendsTab> {
                                       const SizedBox(height: 2),
                                       Text(
                                         isLockedFuture
-                                            ? '🔒 Thư hẹn ngày từ ${msg.fromName} · Mở ${AppDateUtils.formatVn(msg.deliverDate!)} (còn ${msg.daysUntilDelivery()} ngày)'
+                                            ? 'Thư hẹn ngày từ ${msg.fromName} · Mở ${AppDateUtils.formatVn(msg.deliverDate!)} (còn ${msg.daysUntilDelivery()} ngày)'
                                             : (isIncoming
                                                 ? 'Từ ${msg.fromName} · ${msg.content}'
                                                 : (msg.isScheduled
@@ -4421,6 +4448,9 @@ class _FriendsTabState extends State<FriendsTab> {
             ),
           ),
         ],
+            ],
+          ),
+        ),
       ],
     );
   }

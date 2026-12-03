@@ -314,7 +314,7 @@ class LifeLogRepository {
         'metricId': balanceRef.id,
         'value': 0.0,
         'recordedDate': today,
-        'note': 'Khởi nghiệp từ con số 0 tròn trĩnh 😅',
+        'note': 'Khởi nghiệp từ con số 0 tròn trĩnh',
         'createdAt': now,
       });
 

@@ -146,6 +146,7 @@ class DayCountersCard extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                   Flexible(
+                    // unslop-anything-ignore unvirtualized-list (form tạo mốc đếm ngày cố định)
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                       child: Column(
@@ -681,8 +682,8 @@ class DayCountersCard extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFF59E0B).withValues(alpha: 0.28),
-                      blurRadius: 12,
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),
                   ],
@@ -729,8 +730,8 @@ class DayCountersCard extends StatelessWidget {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFF59E0B).withValues(alpha: 0.28),
-                        blurRadius: 10,
+                        color: Colors.black.withValues(alpha: 0.14),
+                        blurRadius: 8,
                         offset: const Offset(0, 3),
                       ),
                     ],

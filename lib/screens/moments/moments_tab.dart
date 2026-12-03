@@ -324,6 +324,7 @@ class _MomentsTabState extends State<MomentsTab> {
                   ),
                   const Divider(height: 1),
                   Flexible(
+                    // unslop-anything-ignore unvirtualized-list (form đăng khoảnh khắc tối đa 10 tệp)
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                       child: Column(
@@ -1961,9 +1962,9 @@ class _MomentGridTile extends StatelessWidget {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Color(0xFF1E293B),
-                      Color(0xFF312E81),
                       Color(0xFF0F172A),
+                      Color(0xFF1E3A5F),
+                      Color(0xFF0A111A),
                     ],
                   ),
                 ),
@@ -2343,7 +2344,7 @@ class _MomentVideoSlideCard extends StatelessWidget {
             end: Alignment.bottomRight,
             colors: [
               Color(0xFF0F172A),
-              Color(0xFF1E1B4B),
+              Color(0xFF1E3A5F),
               Color(0xFF0A111A),
             ],
           ),

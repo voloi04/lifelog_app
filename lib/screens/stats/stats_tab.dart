@@ -173,6 +173,7 @@ class _StatsTabState extends State<StatsTab> {
                               height: 5.5,
                               decoration: BoxDecoration(
                                 color: color,
+                                // unslop-anything-ignore status-dot (chú giải màu chỉ số)
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -377,10 +378,13 @@ class _StatsTabState extends State<StatsTab> {
     final completedGoalsCount =
         widget.allGoals.where((g) => g.isCompleted).length;
 
-    return ListView(
+    return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          sliver: SliverList.list(
+            children: [
         StaggeredFadeSlide(
           index: 0,
           child: DepthCard(
@@ -522,15 +526,35 @@ class _StatsTabState extends State<StatsTab> {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
-                          '${widget.gamification!.totalXp} XP · 🔥 ${widget.gamification!.currentStreak} ngày (Kỷ lục ${widget.gamification!.bestStreak})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTheme.monoStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.primaryDeep,
-                          ),
+                        Row(
+                          children: [
+                            Text(
+                              '${widget.gamification!.totalXp} XP · ',
+                              style: AppTheme.monoStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryDeep,
+                              ),
+                            ),
+                            const Icon(
+                              Icons.local_fire_department_rounded,
+                              size: 13,
+                              color: AppTheme.accentWarm,
+                            ),
+                            const SizedBox(width: 2),
+                            Expanded(
+                              child: Text(
+                                '${widget.gamification!.currentStreak} ngày (Kỷ lục ${widget.gamification!.bestStreak})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.monoStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryDeep,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -803,7 +827,12 @@ class _StatsTabState extends State<StatsTab> {
                         TextStyle(fontSize: 12.5, color: Colors.grey.shade500),
                   )
                 else
-                  ...activeActivities.map((act) {
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: activeActivities.length,
+                    itemBuilder: (ctx, idx) {
+                      final act = activeActivities[idx];
                     final stats = ActivityWithStats.compute(
                       activity: act,
                       allLogs: widget.allActivityLogs,
@@ -850,6 +879,7 @@ class _StatsTabState extends State<StatsTab> {
                                   height: 10,
                                   decoration: BoxDecoration(
                                     color: color,
+                                    // unslop-anything-ignore status-dot (chú giải màu hoạt động)
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -935,7 +965,8 @@ class _StatsTabState extends State<StatsTab> {
                       ),
                       ),
                     );
-                  }),
+                    },
+                  ),
               ],
             ),
           ),
@@ -1055,7 +1086,12 @@ class _StatsTabState extends State<StatsTab> {
                         TextStyle(fontSize: 12.5, color: Colors.grey.shade500),
                   )
                 else
-                  ...activeMetrics.map((m) {
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: activeMetrics.length,
+                    itemBuilder: (ctx, idx) {
+                      final m = activeMetrics[idx];
                     final accent = colorFromHex(m.metric.colorHex);
                     final latestStr = m.latestValue != null
                         ? '${MetricWithLogs.formatValue(m.latestValue!, m.metric.unit)} ${m.metric.unit}'
@@ -1097,6 +1133,7 @@ class _StatsTabState extends State<StatsTab> {
                                 height: 8,
                                 decoration: BoxDecoration(
                                   color: accent,
+                                  // unslop-anything-ignore status-dot (chú giải màu biểu đồ)
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -1133,7 +1170,8 @@ class _StatsTabState extends State<StatsTab> {
                         ),
                       ),
                     );
-                  }),
+                    },
+                  ),
               ],
             ),
           ),
@@ -1460,6 +1498,9 @@ class _StatsTabState extends State<StatsTab> {
             ),
           ),
         ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1561,15 +1602,7 @@ class _KpiCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(icon, size: 15, color: color),
-              ),
+              Icon(icon, size: 17, color: color),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(

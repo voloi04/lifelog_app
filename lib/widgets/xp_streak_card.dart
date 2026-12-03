@@ -217,18 +217,15 @@ class XpStreakCard extends StatelessWidget {
                                   ),
                                   gradient: const LinearGradient(
                                     colors: [
-                                      Color(0xFFF43F5E), // Hồng san hô
-                                      Color(0xFFF59E0B), // Vàng nắng
-                                      Color(0xFF10B981), // Xanh ngọc
+                                      Color(0xFF0284C7), // Sky sâu
                                       Color(0xFF38BDF8), // Baby Blue
-                                      Color(0xFF8B5CF6), // Tím oải hương
+                                      Color(0xFF10B981), // Xanh ngọc
                                     ],
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFF38BDF8)
-                                          .withValues(alpha: 0.42),
-                                      blurRadius: 8,
+                                      color: Colors.black.withValues(alpha: 0.12),
+                                      blurRadius: 6,
                                       offset: const Offset(0, 2),
                                     ),
                                   ],
@@ -324,9 +321,8 @@ class XpStreakCard extends StatelessWidget {
                   boxShadow: summary.currentStreak > 0
                       ? [
                           BoxShadow(
-                            color: const Color(0xFFF97316)
-                                .withValues(alpha: 0.30),
-                            blurRadius: 12,
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 10,
                             offset: const Offset(0, 4),
                           ),
                         ]

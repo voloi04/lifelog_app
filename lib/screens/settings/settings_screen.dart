@@ -1508,9 +1508,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               controller: widget.wallpaperController,
             ),
           ),
-          ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-            children: [
+          CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                sliver: SliverList.list(
+                  children: [
               // ---------------------------------------------------------------
               // 1. HỒ SƠ CÁ NHÂN & CHỈNH AVATAR
               // ---------------------------------------------------------------
@@ -1686,13 +1689,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             color: AppTheme.accentAmber.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(99),
                           ),
-                          child: Text(
-                            '🔥 ${widget.gamification.currentStreak} ngày · ${widget.gamification.totalXp} XP',
-                            style: AppTheme.monoStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.accentWarm,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.local_fire_department_rounded,
+                                size: 13,
+                                color: AppTheme.accentWarm,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${widget.gamification.currentStreak} ngày · ${widget.gamification.totalXp} XP',
+                                style: AppTheme.monoStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.accentWarm,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -2032,11 +2046,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
+                            shape: BoxShape.circle,
                             color: (_emailVerified
                                     ? AppTheme.accentEmerald
                                     : AppTheme.accentWarm)
                                 .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
                             _emailVerified
@@ -2232,11 +2246,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
+                            shape: BoxShape.circle,
                             color: (_appLockEnabled
                                     ? AppTheme.accentEmerald
                                     : AppTheme.primaryDeep)
                                 .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
                             _appLockEnabled
@@ -3037,6 +3051,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+                ),
+              ),
+                  ],
                 ),
               ),
             ],

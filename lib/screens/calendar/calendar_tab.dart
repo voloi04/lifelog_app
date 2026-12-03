@@ -322,6 +322,7 @@ class _CalendarTabState extends State<CalendarTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form tạo/sửa sự kiện lịch cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -744,8 +745,8 @@ class _CalendarTabState extends State<CalendarTab> {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
+                          shape: BoxShape.circle,
                           color: _systemViolet.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
                           Icons.admin_panel_settings_rounded,
@@ -1099,6 +1100,7 @@ class _CalendarTabState extends State<CalendarTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form tạo/sửa sự kiện lịch cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1341,8 +1343,8 @@ class _CalendarTabState extends State<CalendarTab> {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
+                      shape: BoxShape.circle,
                       color: AppTheme.accentAmber.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Icon(
                       Icons.star_rounded,
@@ -1381,7 +1383,7 @@ class _CalendarTabState extends State<CalendarTab> {
                   ? Padding(
                       padding: const EdgeInsets.all(28),
                       child: Text(
-                        'Chưa có ngày nào được đánh dấu sao. Chạm nút ⭐ ở khung chi tiết ngày để ghim nhanh các cột mốc đáng nhớ!',
+                        'Chưa có ngày nào được đánh dấu sao. Chạm nút Ngôi sao ở khung chi tiết ngày để ghim nhanh các cột mốc đáng nhớ!',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: 13, color: Colors.grey.shade500),
@@ -1518,10 +1520,13 @@ class _CalendarTabState extends State<CalendarTab> {
       return AppDateUtils.toIsoDate(g.dueDate!.toLocal()) == _selectedIso;
     }).toList();
 
-    return ListView(
+    return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          sliver: SliverList.list(
+            children: [
         // Card Lịch tháng + điều hướng + chọn ngày nhanh + Admin ngày lễ tông Baby Blue
         StaggeredFadeSlide(
           index: 0,
@@ -2485,6 +2490,7 @@ class _CalendarTabState extends State<CalendarTab> {
                       height: 8,
                       decoration: const BoxDecoration(
                         color: _todoRose,
+                        // unslop-anything-ignore status-dot (chấm báo sự kiện lịch)
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -2727,6 +2733,7 @@ class _CalendarTabState extends State<CalendarTab> {
                         height: 8,
                         decoration: const BoxDecoration(
                           color: _activityEmerald,
+                          // unslop-anything-ignore status-dot (chấm báo hoạt động trong lịch)
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -2840,6 +2847,7 @@ class _CalendarTabState extends State<CalendarTab> {
                         height: 8,
                         decoration: const BoxDecoration(
                           color: _goalAmber,
+                          // unslop-anything-ignore status-dot (chấm báo mục tiêu trong lịch)
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -3044,6 +3052,9 @@ class _CalendarTabState extends State<CalendarTab> {
             ),
           ),
         ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -3111,6 +3122,7 @@ class _FilterChipDot extends StatelessWidget {
               height: 7,
               decoration: BoxDecoration(
                 color: active ? color : Colors.grey.shade400,
+                // unslop-anything-ignore status-dot (chú giải màu lọc lịch)
                 shape: BoxShape.circle,
               ),
             ),
@@ -3144,6 +3156,7 @@ class _LegendDot extends StatelessWidget {
         Container(
           width: 6,
           height: 6,
+          // unslop-anything-ignore status-dot (chú giải ký hiệu ngày trên lịch)
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),

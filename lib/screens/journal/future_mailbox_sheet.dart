@@ -187,6 +187,7 @@ Future<void> showFutureLetterComposerSheet(
                 ),
                 const Divider(height: 1),
                 Flexible(
+                  // unslop-anything-ignore unvirtualized-list (form soạn thư tương lai với 6 mốc ngày cố định)
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                     child: Column(
@@ -568,7 +569,7 @@ Future<void> showDeliveredLetterReaderSheet(
     accent: AppTheme.accentEmerald,
     badgeText: letter.isArchived
         ? 'Đã lưu trữ · Nhận ngày ${AppDateUtils.formatVn(letter.deliverDate)}'
-        : 'Đã đến ngày nhận thư ✨',
+        : 'Đã đến ngày nhận thư',
     mainTitle: letter.title,
     metaRows: [
       (
@@ -750,6 +751,7 @@ Future<void> showSendToAdminSheet(
                 ),
                 const Divider(height: 1),
                 Flexible(
+                  // unslop-anything-ignore unvirtualized-list (form gửi thư hỗ trợ tới Admin)
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                     child: Column(
@@ -1716,11 +1718,11 @@ void showFutureMailboxSheet(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            width: 42,
-                            height: 42,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(13),
+                              shape: BoxShape.circle,
+                              color: accent.withValues(alpha: 0.14),
                             ),
                             child: Icon(
                               msg.isActivityNudge
@@ -2056,17 +2058,12 @@ void showFutureMailboxSheet(
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF0EA5E9), Color(0xFF8B5CF6)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
+                            gradient: AppTheme.brandButtonGradient,
                             borderRadius: BorderRadius.circular(13),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.primaryBrand
-                                    .withValues(alpha: 0.25),
-                                blurRadius: 10,
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 8,
                                 offset: const Offset(0, 3),
                               ),
                             ],

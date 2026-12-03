@@ -124,9 +124,9 @@ class LifeLogBrandLogo extends StatelessWidget {
         boxShadow: showShadow
             ? [
                 BoxShadow(
-                  color: const Color(0xFF38BDF8).withValues(alpha: 0.32),
-                  blurRadius: size * 0.35,
-                  offset: Offset(0, size * 0.14),
+                  color: Colors.black.withValues(alpha: 0.14),
+                  blurRadius: size * 0.28,
+                  offset: Offset(0, size * 0.12),
                 ),
               ]
             : null,
@@ -241,8 +241,8 @@ Future<void> showDetailInfoSheet(
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
+                      shape: BoxShape.circle,
+                      color: accent.withValues(alpha: 0.12),
                     ),
                     child: Icon(headerIcon, color: accent, size: 20),
                   ),
@@ -285,6 +285,7 @@ Future<void> showDetailInfoSheet(
             ),
             const Divider(height: 1),
             Flexible(
+              // unslop-anything-ignore unvirtualized-list (popup chi tiết có vài dòng metadata)
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
                 child: Column(
@@ -796,8 +797,8 @@ class _PlusOneBurstButtonState extends State<PlusOneBurstButton>
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: widget.accent.withValues(alpha: 0.34),
-                    blurRadius: 12,
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
                 ],
@@ -1298,9 +1299,9 @@ class _FloatingXpCapsuleState extends State<_FloatingXpCapsule>
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: widget.accent.withValues(alpha: 0.34),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
+                      color: Colors.black.withValues(alpha: 0.20),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
                     ),
                   ],
                 ),

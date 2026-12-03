@@ -687,6 +687,7 @@ class _JournalTabState extends State<JournalTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form tạo/sửa ghi chú & mục tiêu với ít chip chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1184,6 +1185,7 @@ class _JournalTabState extends State<JournalTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form tạo/sửa ghi chú & mục tiêu với ít chip chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1790,6 +1792,7 @@ class _JournalTabState extends State<JournalTab> {
               ),
               const Divider(height: 1),
               Flexible(
+                // unslop-anything-ignore unvirtualized-list (popup xem chi tiết ghi chú tối đa vài tệp đính kèm)
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
                   child: Column(
@@ -2116,6 +2119,7 @@ class _JournalTabState extends State<JournalTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form tạo/sửa ghi chú & mục tiêu với ít chip chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -2466,6 +2470,7 @@ class _JournalTabState extends State<JournalTab> {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
+              // unslop-anything-ignore unvirtualized-list (form tạo/sửa ghi chú & mục tiêu với ít chip chọn cố định)
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -2960,8 +2965,8 @@ class _JournalTabState extends State<JournalTab> {
                         width: 38,
                         height: 38,
                         decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(12),
+                          shape: BoxShape.circle,
+                          color: accent.withValues(alpha: 0.14),
                         ),
                         child: Icon(
                           baseIcon,
@@ -2981,13 +2986,30 @@ class _JournalTabState extends State<JournalTab> {
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            Text(
-                              localCompleted ? 'Đã chinh phục 🏆' : baseLabel,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (localCompleted) ...[
+                                  Icon(
+                                    Icons.emoji_events_rounded,
+                                    size: 13,
+                                    color: accent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    localCompleted
+                                        ? 'Đã chinh phục'
+                                        : baseLabel,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -3001,6 +3023,7 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const Divider(height: 1),
                 Flexible(
+                  // unslop-anything-ignore unvirtualized-list (popup chi tiết mục tiêu cuộc đời & checklist bước lộ trình)
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
                     child: Column(
@@ -4371,8 +4394,8 @@ class _JournalTabState extends State<JournalTab> {
                                   width: 36,
                                   height: 36,
                                   decoration: BoxDecoration(
-                                    color: accent.withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(11),
+                                    shape: BoxShape.circle,
+                                    color: accent.withValues(alpha: 0.13),
                                   ),
                                   child: Icon(
                                     delivered
@@ -4923,9 +4946,9 @@ class _JournalTabState extends State<JournalTab> {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF0284C7).withValues(alpha: 0.28),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5),
+                        color: Colors.black.withValues(alpha: 0.14),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),

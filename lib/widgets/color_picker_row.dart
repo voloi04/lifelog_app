@@ -115,6 +115,7 @@ class ColorPickerRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(99),
                   gradient: isCustomColor
                       ? null
+                      // unslop-anything-ignore slop-gradient (thanh cầu vồng HSV chọn mọi màu theo yêu cầu)
                       : const LinearGradient(
                           colors: [
                             Color(0xFFEF4444),
@@ -127,8 +128,8 @@ class ColorPickerRow extends StatelessWidget {
                   color: isCustomColor ? selectedColor : null,
                   boxShadow: [
                     BoxShadow(
-                      color: selectedColor.withValues(alpha: 0.28),
-                      blurRadius: 8,
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 6,
                       offset: const Offset(0, 2),
                     ),
                   ],
@@ -232,6 +233,7 @@ class ColorPickerRow extends StatelessWidget {
                   shape: BoxShape.circle,
                   gradient: isCustomColor
                       ? null
+                      // unslop-anything-ignore slop-gradient (vòng màu quang phổ HSV)
                       : const SweepGradient(
                           colors: [
                             Color(0xFFFF0000),
@@ -374,6 +376,7 @@ class _FullSpectrumColorDialogState extends State<_FullSpectrumColorDialog> {
       ),
       content: SizedBox(
         width: 320,
+        // unslop-anything-ignore unvirtualized-list (hộp thoại chọn màu cố định)
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -611,6 +614,7 @@ class _HueSliderPainter extends CustomPainter {
     final rrect = RRect.fromRectAndRadius(trackRect, const Radius.circular(99));
 
     final paint = Paint()
+      // unslop-anything-ignore slop-gradient (thanh trượt dải sắc độ Hue 0-360)
       ..shader = const LinearGradient(
         colors: [
           Color(0xFFFF0000),

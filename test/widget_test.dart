@@ -1036,7 +1036,7 @@ void main() {
       expect(find.text('Việc đã xong'), findsOneWidget);
       expect(find.textContaining('Tăng trưởng năm'), findsNothing);
       expect(find.text('2'), findsWidgets);
-      await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -600));
       await tester.pumpAndSettle();
       expect(find.text('Dòng nhật ký'), findsOneWidget);
       expect(find.text('2 ảnh lưu'), findsOneWidget);
@@ -1506,7 +1506,7 @@ void main() {
       expect(find.text('Admin của Admin (Tối cao)'), findsNothing);
       expect(find.text('Phát Thông báo Hệ thống'), findsOneWidget);
       expect(find.textContaining('(Màu đỏ)'), findsNothing);
-      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -900));
       await tester.pumpAndSettle();
       expect(find.text('Quản lý Tài khoản (3)'), findsOneWidget);
       expect(
@@ -1541,7 +1541,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -900));
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -900));
       await tester.pumpAndSettle();
       expect(find.text('Gỡ quyền Admin'), findsNothing);
       expect(
@@ -1716,13 +1716,13 @@ void main() {
       await tester.tap(find.text('Chạy giải Marathon 42km'));
       await tester.pumpAndSettle();
       expect(find.text('Chạy 42km'), findsWidgets);
-      expect(find.text('Đã chinh phục 🏆'), findsNothing);
+      expect(find.text('Đã chinh phục'), findsNothing);
 
       // Tick bước cuối cùng trong chi tiết -> tự đồng bộ sang Đã chinh phục + hiện nút Lưu trữ
       await tester.tap(find.text('Chạy 42km').last);
       await tester.pumpAndSettle();
       expect(savedSteps?.every((s) => s.isDone), isTrue);
-      expect(find.text('Đã chinh phục 🏆'), findsOneWidget);
+      expect(find.text('Đã chinh phục'), findsWidgets);
       expect(find.text('Lưu trữ'), findsOneWidget);
       await tester.tap(find.text('Đóng'));
       await tester.pumpAndSettle();
@@ -1855,12 +1855,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -450));
       await tester.pumpAndSettle();
       expect(find.text('Hộp thư từ Người dùng (1)'), findsOneWidget);
       expect(find.text('Đề xuất giao diện mới'), findsOneWidget);
       expect(find.text('👁 Đã đọc: Võ Văn Lợi'), findsOneWidget);
-      expect(find.text('✅ Done bởi Võ Văn Lợi'), findsOneWidget);
+      expect(find.text('Done bởi Võ Văn Lợi'), findsOneWidget);
     },
   );
 

@@ -362,10 +362,13 @@ class _AdminTabState extends State<AdminTab> {
         return tb.compareTo(ta);
       });
 
-    return ListView(
+    return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-      children: [
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          sliver: SliverList.list(
+            children: [
         // =====================================================================
         // 1. BANNER QUYỀN QUẢN TRỊ & TỔNG QUAN 3 CẤP PHÂN QUYỀN
         // =====================================================================
@@ -396,8 +399,8 @@ class _AdminTabState extends State<AdminTab> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
+                          shape: BoxShape.circle,
                           color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(13),
                         ),
                         child: Icon(
                           widget.currentRole.icon,
@@ -977,13 +980,24 @@ class _AdminTabState extends State<AdminTab> {
                                           borderRadius:
                                               BorderRadius.circular(7),
                                         ),
-                                        child: Text(
-                                          '✅ Done bởi ${msg.doneByName ?? 'Admin'}',
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppTheme.accentEmerald,
-                                          ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 12,
+                                              color: AppTheme.accentEmerald,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Done bởi ${msg.doneByName ?? 'Admin'}',
+                                              style: const TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppTheme.accentEmerald,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                   ],
@@ -1120,8 +1134,13 @@ class _AdminTabState extends State<AdminTab> {
                     ),
                   )
                 else
-                  Column(
-                    children: filteredAccounts.map((acc) {
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 460),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: filteredAccounts.length,
+                      itemBuilder: (ctx, idx) {
+                        final acc = filteredAccounts[idx];
                       final role = acc.effectiveRole;
                       final canGrant = UserRole.canGrantAdmin(
                         actorRole: widget.currentRole,
@@ -1322,10 +1341,14 @@ class _AdminTabState extends State<AdminTab> {
                           ],
                         ),
                       );
-                    }).toList(),
+                      },
+                    ),
                   ),
               ],
             ),
+          ),
+        ),
+            ],
           ),
         ),
       ],

@@ -868,10 +868,10 @@ class _HomeShellState extends State<HomeShell>
                                   width: 34,
                                   height: 34,
                                   decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
                                     color: selected
                                         ? mod.accent
-                                        : mod.accent.withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(11),
+                                        : mod.accent.withValues(alpha: 0.12),
                                   ),
                                   child: Icon(
                                     selected ? mod.activeIcon : mod.icon,
@@ -1468,7 +1468,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.updateLifeGoalSteps(goalId, steps);
           if (steps.isNotEmpty && steps.every((s) => s.isDone)) {
             _showNotice(
-              '🏆 Đã hoàn thành toàn bộ lộ trình Mục tiêu Cuộc đời!',
+              'Đã hoàn thành toàn bộ lộ trình Mục tiêu Cuộc đời!',
               color: AppTheme.accentEmerald,
             );
           }
@@ -1487,7 +1487,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.toggleLifeGoalCompleted(goal);
           if (becomingDone) {
             _showNotice(
-              '🏆 Chúc mừng chinh phục Mục tiêu Cuộc đời!',
+              'Chúc mừng chinh phục Mục tiêu Cuộc đời!',
               color: AppTheme.accentEmerald,
             );
           }
@@ -1667,7 +1667,7 @@ class _HomeShellState extends State<HomeShell>
           final starred = await _repo.toggleStarredDay(dateIso);
           _showNotice(
             starred
-                ? '⭐ Đã đánh dấu sao ngày ${AppDateUtils.formatVn(dateIso)}'
+                ? 'Đã đánh dấu sao ngày ${AppDateUtils.formatVn(dateIso)}'
                 : 'Đã bỏ sao ngày ${AppDateUtils.formatVn(dateIso)}',
             color: AppTheme.accentWarm,
           );
@@ -1935,7 +1935,7 @@ class _HomeShellState extends State<HomeShell>
             _showNotice(
               msg.isDone
                   ? 'Đã mở lại thư hỗ trợ'
-                  : '✅ Đã tick Done thư từ ${msg.senderName}',
+                  : 'Đã tick Done thư từ ${msg.senderName}',
               color: msg.isDone ? AppTheme.accentWarm : AppTheme.accentEmerald,
             );
           },
@@ -2076,17 +2076,14 @@ class _HomeShellState extends State<HomeShell>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isTodaySelected
-                          ? AppTheme.primaryBrand
-                          : AppTheme.accentAmber,
-                    ),
+                  Icon(
+                    Icons.calendar_today_rounded,
+                    size: 12,
+                    color: isTodaySelected
+                        ? AppTheme.primaryDeep
+                        : AppTheme.accentWarm,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Text(
                     AppDateUtils.formatVn(_selectedDate).substring(0, 5),
                     style: AppTheme.monoStyle(

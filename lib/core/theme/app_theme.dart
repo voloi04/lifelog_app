@@ -82,13 +82,13 @@ class AppTheme {
   );
 
   static const LinearGradient pinkGradient = LinearGradient(
-    colors: [Color(0xFFEC4899), Color(0xFFF43F5E)],
+    colors: [Color(0xFFE11D48), Color(0xFFFB7185)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient lavenderGradient = LinearGradient(
-    colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+    colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -118,7 +118,7 @@ class AppTheme {
     );
   }
 
-  /// Đổ bóng chiều sâu tinh tế cho các thẻ nội dung (60fps, trong trẻo)
+  /// Đổ bóng chiều sâu trung tính, tinh tế cho các thẻ nội dung (60fps, trong trẻo)
   static List<BoxShadow> cardShadows({
     required bool isDark,
     Color? tint,
@@ -132,25 +132,17 @@ class AppTheme {
           offset: const Offset(0, 8),
           spreadRadius: -4,
         ),
-        if (tint != null)
-          BoxShadow(
-            color: tint.withValues(alpha: 0.12 * intensity),
-            blurRadius: 18,
-            offset: const Offset(0, 5),
-            spreadRadius: -4,
-          ),
       ];
     }
     return [
       BoxShadow(
-        color: (tint ?? const Color(0xFF0284C7))
-            .withValues(alpha: (tint != null ? 0.09 : 0.06) * intensity),
-        blurRadius: 22,
+        color: Colors.black.withValues(alpha: 0.055 * intensity),
+        blurRadius: 20,
         offset: const Offset(0, 8),
         spreadRadius: -4,
       ),
       BoxShadow(
-        color: const Color(0xFF0369A1).withValues(alpha: 0.025 * intensity),
+        color: Colors.black.withValues(alpha: 0.025 * intensity),
         blurRadius: 6,
         offset: const Offset(0, 2),
       ),

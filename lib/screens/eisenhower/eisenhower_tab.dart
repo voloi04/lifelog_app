@@ -238,6 +238,7 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                   ),
                   const Divider(height: 1),
                   Flexible(
+                    // unslop-anything-ignore unvirtualized-list (form tạo mục tiêu Q1-Q4 cố định)
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                       child: Column(
@@ -903,10 +904,15 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
     final totalGoals = widget.goals.length;
     final doneRatio = totalGoals > 0 ? completedTotal / totalGoals : 0.0;
 
-    return ListView(
+    return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
         // Header Card có chiều sâu ánh sáng & thanh tiến độ tổng thể
         StaggeredFadeSlide(
           index: 0,
@@ -933,9 +939,8 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color:
-                                const Color(0xFFEF4444).withValues(alpha: 0.24),
-                            blurRadius: 12,
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 10,
                             offset: const Offset(0, 4),
                           ),
                         ],
@@ -1091,11 +1096,18 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
           ),
         ),
         const SizedBox(height: 12),
+              ],
+            ),
+          ),
+        ),
 
-        // 4 góc phần tư chuẩn màu Đỏ - Vàng - Xanh dương - Xanh lá
-        ...visibleQuadrants.asMap().entries.map((entry) {
-          final qIndex = entry.key;
-          final q = entry.value;
+        // 4 góc phần tư chuẩn màu Đỏ - Vàng - Xanh dương - Xanh lá (ảo hóa SliverList.builder)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          sliver: SliverList.builder(
+            itemCount: visibleQuadrants.length,
+            itemBuilder: (ctx, qIndex) {
+              final q = visibleQuadrants[qIndex];
           final items = widget.goals.where((g) => g.quadrant == q).toList()
             ..sort((a, b) {
               if (a.isCompleted == b.isCompleted) return 0;
@@ -1206,8 +1218,8 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                     width: 34,
                                     height: 34,
                                     decoration: BoxDecoration(
-                                      color: q.color.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(11),
+                                      shape: BoxShape.circle,
+                                      color: q.color.withValues(alpha: 0.13),
                                       border: Border.all(
                                         color: q.color.withValues(alpha: 0.3),
                                       ),
@@ -1466,7 +1478,9 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
               ),
             ),
           );
-        }),
+            },
+          ),
+        ),
       ],
     );
   }
@@ -1525,6 +1539,7 @@ class _QuadrantFilterPill extends StatelessWidget {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
+                  // unslop-anything-ignore status-dot (màu mã góc phần tư Q1-Q4)
                   shape: BoxShape.circle,
                   color: selected ? Colors.white : color,
                 ),

@@ -211,6 +211,7 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                   ),
                   const Divider(height: 1),
                   Flexible(
+                    // unslop-anything-ignore unvirtualized-list (form tạo hoạt động với vài chip gợi ý cố định)
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                       child: Column(
@@ -1504,8 +1505,8 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.28),
-                      blurRadius: 12,
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),
                   ],
