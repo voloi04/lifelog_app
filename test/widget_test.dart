@@ -21,10 +21,12 @@ import 'package:lifelog_app/models/permanent_note_model.dart';
 import 'package:lifelog_app/models/personal_bio_model.dart';
 import 'package:lifelog_app/models/social_model.dart';
 import 'package:lifelog_app/screens/admin/admin_tab.dart';
+import 'package:lifelog_app/screens/calendar/calendar_tab.dart';
 import 'package:lifelog_app/screens/friends/friends_tab.dart';
 import 'package:lifelog_app/screens/journal/future_mailbox_sheet.dart';
 import 'package:lifelog_app/screens/journal/journal_tab.dart';
 import 'package:lifelog_app/screens/moments/moments_tab.dart';
+import 'package:lifelog_app/screens/settings/app_guide_sheet.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
 import 'package:lifelog_app/services/app_lock_service.dart';
 import 'package:lifelog_app/services/auth_service.dart';
@@ -35,11 +37,16 @@ import 'package:lifelog_app/services/moment_photo_cache.dart';
 import 'package:lifelog_app/services/notification_service.dart';
 import 'package:lifelog_app/widgets/activities_card.dart';
 import 'package:lifelog_app/widgets/app_lock_gate.dart';
+import 'package:lifelog_app/widgets/celebration_modal.dart';
 import 'package:lifelog_app/widgets/color_picker_row.dart';
 import 'package:lifelog_app/widgets/cute_date_time_picker.dart';
+import 'package:lifelog_app/widgets/daily_ritual_card.dart';
 import 'package:lifelog_app/widgets/global_search_sheet.dart';
+import 'package:lifelog_app/widgets/lifelog_wrapped_sheet.dart';
+import 'package:lifelog_app/widgets/on_this_day_card.dart';
 import 'package:lifelog_app/widgets/premium_ui.dart';
 import 'package:lifelog_app/widgets/quote_banner_card.dart';
+import 'package:lifelog_app/widgets/today_todos_card.dart';
 import 'package:lifelog_app/widgets/xp_streak_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1039,7 +1046,11 @@ void main() {
       expect(find.text('Việc đã xong'), findsOneWidget);
       expect(find.textContaining('Tăng trưởng năm'), findsNothing);
       expect(find.text('2'), findsWidgets);
-      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -600));
+      await tester.scrollUntilVisible(
+        find.text('Dòng nhật ký'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Dòng nhật ký'), findsOneWidget);
       expect(find.text('2 ảnh lưu'), findsOneWidget);
@@ -2381,7 +2392,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Đấng Sáng Tạo Kỷ Nguyên'), findsOneWidget);
-      expect(find.text('Siêu chuỗi!'), findsOneWidget);
+      expect(find.text('Khiên băng: 1/2'), findsOneWidget);
 
       // Chạm hộp LEVEL mở bảng xem thử 8 bậc hào quang
       await tester.tap(find.text('LEVEL'));
@@ -2690,6 +2701,688 @@ void main() {
       await tester.tap(find.text('Kết bạn'));
       await tester.pumpAndSettle();
       expect(requestedUids, ['stranger1']);
+    },
+  );
+
+  test(
+    'Streak Freeze shields isolated 1-day gap after 7 consecutive days & custom reminder hours schedule accurately',
+    () {
+      // 1. Streak Freeze: 7 ngày liên tiếp [today-8..today-2] kiếm 1 khiên, nghỉ [today-1], hoạt động [today] -> bảo vệ chuỗi!
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final activeDates = <String>{
+        for (int d = 8; d >= 2; d--)
+          AppDateUtils.toIsoDate(today.subtract(Duration(days: d))),
+        AppDateUtils.toIsoDate(today),
+      };
+      final yesterdayIso = AppDateUtils.toIsoDate(
+        today.subtract(const Duration(days: 1)),
+      );
+      final summary = GamificationSummary.compute(
+        totalXp: 400,
+        activeDateSet: activeDates,
+      );
+      expect(summary.streakFreezesUsed, 1);
+      expect(summary.frozenDates.contains(yesterdayIso), isTrue);
+      expect(summary.currentStreak, 8);
+      final yesterdayPoint =
+          summary.last7Days.firstWhere((p) => p.isoDate == yesterdayIso);
+      expect(yesterdayPoint.isFrozen, isTrue);
+
+      // 2. Custom reminder hours (19:30 & 21:45) + toggle tắt nhắc việc
+      final refNow = DateTime(2026, 12, 3, 14, 0);
+      final plans = NotificationService.buildScheduledPlans(
+        now: refNow,
+        todos: const [
+          DailyTodoModel(
+            id: 'td1',
+            title: 'Đọc 20 trang sách',
+            targetDate: '2026-12-03',
+            isCompleted: false,
+          ),
+        ],
+        gamification: GamificationSummary.compute(
+          totalXp: 50,
+          activeDateSet: const {},
+        ),
+        counters: const [],
+        goals: const [],
+        futureLetters: const [],
+        friendMessages: const [],
+        currentUid: 'u1',
+        todoReminderHour: 19,
+        todoReminderMinute: 30,
+        streakReminderHour: 21,
+        streakReminderMinute: 45,
+      );
+      final todoPlan =
+          plans.firstWhere((p) => p.id == NotificationService.idTodo20h);
+      expect(todoPlan.scheduledAt.hour, 19);
+      expect(todoPlan.scheduledAt.minute, 30);
+
+      final streakPlan =
+          plans.firstWhere((p) => p.id == NotificationService.idStreak23hToday);
+      expect(streakPlan.scheduledAt.hour, 21);
+      expect(streakPlan.scheduledAt.minute, 45);
+
+      final disabledTodoPlans = NotificationService.buildScheduledPlans(
+        now: refNow,
+        todos: const [
+          DailyTodoModel(
+            id: 'td1',
+            title: 'Đọc 20 trang sách',
+            targetDate: '2026-12-03',
+            isCompleted: false,
+          ),
+        ],
+        gamification: GamificationSummary.compute(
+          totalXp: 50,
+          activeDateSet: const {},
+        ),
+        counters: const [],
+        goals: const [],
+        futureLetters: const [],
+        friendMessages: const [],
+        currentUid: 'u1',
+        todoReminderEnabled: false,
+      );
+      expect(
+        disabledTodoPlans.any((p) => p.id == NotificationService.idTodo20h),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'OnThisDay, LifeLogWrappedStats, & CelebrationTracker work accurately',
+    () async {
+      // 1. OnThisDay matches prior-year & falls back to 1 month ago
+      final yearMemories = findOnThisDayMemories(
+        selectedIso: '2026-12-03',
+        journalEntries: const [
+          JournalEntryModel(
+            id: 'j-old',
+            content: 'Kỷ niệm năm ngoái tuyệt vời',
+            entryDate: '2025-12-03',
+            writtenTime: '21:00',
+            mood: JournalMood.happy,
+          ),
+        ],
+        moments: const [
+          MomentModel(
+            id: 'm-old',
+            photoIds: ['p1'],
+            caption: 'Đà Lạt mùa đông',
+            momentDate: '2024-12-03',
+            momentTime: '17:30',
+          ),
+        ],
+      );
+      expect(yearMemories.length, 2);
+      expect(yearMemories.first.timeAgoLabel, '1 năm trước');
+
+      final monthFallback = findOnThisDayMemories(
+        selectedIso: '2026-12-03',
+        journalEntries: const [
+          JournalEntryModel(
+            id: 'j-prev-month',
+            content: 'Ngày này tháng trước',
+            entryDate: '2026-11-03',
+            writtenTime: '20:00',
+            mood: JournalMood.peaceful,
+          ),
+        ],
+        moments: const [],
+      );
+      expect(monthFallback.length, 1);
+      expect(monthFallback.first.timeAgoLabel, '1 tháng trước');
+
+      // 2. LifeLogWrappedStats computes dominant mood, top activity & period XP
+      final wrapped = LifeLogWrappedStats.compute(
+        year: 2026,
+        month: 12,
+        activities: const [
+          ActivityModel(
+            id: 'a1',
+            name: 'Chạy bộ',
+            colorHex: '#10B981',
+            showWeek: true,
+            showMonth: true,
+            showYear: true,
+            showTotal: true,
+            isArchived: false,
+          ),
+          ActivityModel(
+            id: 'a2',
+            name: 'Đọc sách',
+            colorHex: '#0EA5E9',
+            showWeek: true,
+            showMonth: true,
+            showYear: true,
+            showTotal: true,
+            isArchived: false,
+          ),
+        ],
+        allActivityLogs: const [
+          ActivityLogModel(
+            id: 'l1',
+            activityId: 'a1',
+            loggedDate: '2026-12-01',
+            count: 3,
+          ),
+          ActivityLogModel(
+            id: 'l2',
+            activityId: 'a2',
+            loggedDate: '2026-12-02',
+            count: 1,
+          ),
+        ],
+        allTodos: const [
+          DailyTodoModel(
+            id: 't1',
+            title: 'Hoàn thiện báo cáo',
+            targetDate: '2026-12-02',
+            isCompleted: true,
+          ),
+        ],
+        allJournalEntries: const [
+          JournalEntryModel(
+            id: 'j1',
+            content: 'Vui quá',
+            entryDate: '2026-12-01',
+            writtenTime: '20:00',
+            mood: JournalMood.happy,
+          ),
+          JournalEntryModel(
+            id: 'j2',
+            content: 'Rất hào hứng',
+            entryDate: '2026-12-03',
+            writtenTime: '21:00',
+            mood: JournalMood.happy,
+          ),
+        ],
+        allMoments: const [
+          MomentModel(
+            id: 'm1',
+            photoIds: ['p1', 'p2'],
+            caption: 'Cà phê sáng',
+            momentDate: '2026-12-03',
+            momentTime: '08:00',
+          ),
+        ],
+        allLifeGoals: [
+          LifeGoalModel(
+            id: 'lg1',
+            title: 'Đạt IELTS 8.0',
+            isCompleted: true,
+            completedAt: DateTime(2026, 12, 2),
+          ),
+        ],
+      );
+      expect(wrapped.activeDaysCount, 3);
+      expect(wrapped.topActivityName, 'Chạy bộ');
+      expect(wrapped.topActivityCount, 3);
+      expect(wrapped.dominantMood, JournalMood.happy);
+      expect(wrapped.completedTodosCount, 1);
+      expect(wrapped.momentsCount, 1);
+      expect(wrapped.completedLifeGoalsCount, 1);
+
+      // 3. CelebrationTracker seeds silently then triggers RankTierUp & StreakMilestone
+      SharedPreferences.setMockInitialValues({});
+      final base = GamificationSummary.compute(
+        totalXp: 0,
+        activeDateSet: const {},
+      );
+      expect(
+        await CelebrationTracker.evaluate(uid: 'u-cel', summary: base),
+        isNull,
+      );
+      final tierUp = GamificationSummary.compute(
+        totalXp: 4500, // Vượt LV.7 -> Bậc II Người Kiến tạo
+        activeDateSet: const {},
+      );
+      final evTier = await CelebrationTracker.evaluate(
+        uid: 'u-cel',
+        summary: tierUp,
+      );
+      expect(evTier, isNotNull);
+      expect(evTier!.type, CelebrationType.rankTierUp);
+    },
+  );
+
+  testWidgets(
+    'TodayTodosCard carry-over, DailyRitualCard morning/evening, MomentsTab year filter, CelebrationModal & StatsTab Wrapped/Mood Heatmap',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+
+      // 1. TodayTodosCard hiển thị banner chuyển việc chưa xong hôm qua (1 chạm)
+      final todayIso = AppDateUtils.todayIso();
+      final yesterdayIso = AppDateUtils.toIsoDate(
+        DateTime.now().subtract(const Duration(days: 1)),
+      );
+      List<DailyTodoModel>? carried;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TodayTodosCard(
+                selectedDate: todayIso,
+                todos: const [],
+                yesterdayPendingTodos: [
+                  DailyTodoModel(
+                    id: 'old-1',
+                    title: 'Gọi điện cho mẹ',
+                    targetDate: yesterdayIso,
+                    isCompleted: false,
+                  ),
+                ],
+                onAddTodo: (_) async {},
+                onToggleTodo: (_) async {},
+                onDeleteTodo: (_) async {},
+                onCarryOverYesterdayTodos: (items) async => carried = items,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Hôm qua còn 1 việc chưa xong'), findsOneWidget);
+      await tester.tap(find.text('Chuyển sang nay'));
+      await tester.pumpAndSettle();
+      expect(carried?.length, 1);
+      expect(carried?.first.title, 'Gọi điện cho mẹ');
+
+      // 2. DailyRitualCard chế độ Buổi tối (20:00) có chọn Cảm xúc & lưu nhanh Nhật ký
+      JournalMood? savedMood;
+      String? savedContent;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DailyRitualCard(
+                selectedDate: '2026-12-03',
+                todosTotalToday: 2,
+                todosDoneToday: 2,
+                journalCountToday: 0,
+                nowOverride: DateTime(2026, 12, 3, 20, 0),
+                onAddPriorityTodo: (_) async {},
+                onSaveQuickJournal: (content, mood) async {
+                  savedContent = content;
+                  savedMood = mood;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Tổng kết 30 giây cuối ngày'), findsOneWidget);
+      await tester.tap(find.text('😌'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField),
+        'Hôm nay rất năng suất và nhẹ nhàng',
+      );
+      await tester.tap(find.text('Lưu'));
+      await tester.pumpAndSettle();
+      expect(savedMood, JournalMood.peaceful);
+      expect(savedContent, 'Hôm nay rất năng suất và nhẹ nhàng');
+
+      // 3. MomentsTab lọc theo Năm (2026 vs 2025)
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: MomentsTab(
+              moments: const [
+                MomentModel(
+                  id: 'm26',
+                  photoIds: [],
+                  caption: 'Mùa hè 2026 rực rỡ',
+                  momentDate: '2026-06-15',
+                  momentTime: '10:00',
+                ),
+                MomentModel(
+                  id: 'm25',
+                  photoIds: [],
+                  caption: 'Kỷ niệm 2025 ở Huế',
+                  momentDate: '2025-04-10',
+                  momentTime: '16:30',
+                ),
+              ],
+              loadPhotoBytes: (_) async => null,
+              onCreateMoment: ({
+                photoBytesList = const [],
+                mediaDrafts = const [],
+                required caption,
+                required momentDate,
+                required momentTime,
+              }) async {},
+              onUpdateMoment: ({
+                required momentId,
+                required caption,
+                required momentDate,
+                required momentTime,
+              }) async {},
+              onDeleteMoment: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2026'), findsOneWidget);
+      expect(find.text('2025'), findsOneWidget);
+      await tester.tap(find.text('2025'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kỷ niệm 2025 ở Huế'), findsOneWidget);
+      expect(find.text('Mùa hè 2026 rực rỡ'), findsNothing);
+
+      // 4. StatsTab hiển thị LifeLog Wrapped & Lịch nhiệt Cảm xúc (30 ngày)
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: StatsTab(
+              displayName: 'Võ Văn Lợi',
+              activities: const [],
+              allActivityLogs: const [],
+              allTodos: const [],
+              allGoals: const [],
+              metrics: const [],
+              allMetricLogs: const [],
+              gamification: GamificationSummary.compute(
+                totalXp: 500,
+                activeDateSet: {AppDateUtils.todayIso()},
+              ),
+              allJournalEntries: [
+                JournalEntryModel(
+                  id: 'j-mood',
+                  content: 'Một ngày tuyệt đẹp',
+                  entryDate: AppDateUtils.todayIso(),
+                  writtenTime: '21:00',
+                  mood: JournalMood.happy,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('LifeLog Wrapped · Tổng kết Tháng / Năm'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Lịch nhiệt Cảm xúc (30 ngày)'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Lịch nhiệt Cảm xúc (30 ngày)'), findsOneWidget);
+
+      // 5. CelebrationModal mở & đóng mượt mà
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showCelebrationModal(
+                    ctx,
+                    event: const CelebrationEvent(
+                      type: CelebrationType.rankTierUp,
+                      level: 90,
+                      rankTitle: 'Huyền thoại Kỷ luật',
+                      streak: 30,
+                    ),
+                    displayName: 'Võ Văn Lợi',
+                  ),
+                  child: const Text('Mở ăn mừng'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở ăn mừng'));
+      await tester.pumpAndSettle();
+      expect(find.text('LV.90'), findsOneWidget);
+      expect(find.text('Huyền thoại Kỷ luật'), findsOneWidget);
+      expect(find.text('Lưu ảnh khoe'), findsOneWidget);
+      await tester.tap(find.text('Tiếp tục hành trình'));
+      await tester.pumpAndSettle();
+      expect(find.text('LV.90'), findsNothing);
+    },
+  );
+
+  test(
+    '10 JournalMoods & resolveDominantMoodForDay picks most frequent mood (not first)',
+    () {
+      expect(JournalMood.values.length, 10);
+
+      // Ngày có 1 dòng "Căng thẳng" lúc sáng nhưng 2 dòng "Biết ơn" lúc trưa & tối -> phải chọn Biết ơn!
+      final dom = resolveDominantMoodForDay(const [
+        JournalEntryModel(
+          id: 'e1',
+          content: 'Sáng hơi áp lực',
+          entryDate: '2026-12-03',
+          writtenTime: '08:00',
+          mood: JournalMood.stressed,
+        ),
+        JournalEntryModel(
+          id: 'e2',
+          content: 'Trưa được đồng nghiệp giúp đỡ',
+          entryDate: '2026-12-03',
+          writtenTime: '12:30',
+          mood: JournalMood.grateful,
+        ),
+        JournalEntryModel(
+          id: 'e3',
+          content: 'Tối ăn cơm nhà ấm áp',
+          entryDate: '2026-12-03',
+          writtenTime: '20:30',
+          mood: JournalMood.grateful,
+        ),
+      ]);
+      expect(dom, isNotNull);
+      expect(dom!.mood, JournalMood.grateful);
+      expect(dom.counts[JournalMood.grateful], 2);
+      expect(dom.counts[JournalMood.stressed], 1);
+
+      // Khi hòa 1-1: ưu tiên cảm xúc được viết gần nhất trong ngày
+      final tie = resolveDominantMoodForDay(const [
+        JournalEntryModel(
+          id: 't1',
+          content: 'Sáng buồn',
+          entryDate: '2026-12-03',
+          writtenTime: '07:00',
+          mood: JournalMood.sad,
+        ),
+        JournalEntryModel(
+          id: 't2',
+          content: 'Tối hào hứng trở lại',
+          entryDate: '2026-12-03',
+          writtenTime: '21:15',
+          mood: JournalMood.excited,
+        ),
+      ]);
+      expect(tie, isNotNull);
+      expect(tie!.mood, JournalMood.excited);
+    },
+  );
+
+  testWidgets(
+    'v1.1.0 polish: XpStreakCard Ice Shield subtitle, Wrapped Light/Dark toggle, Calendar collapse, & App Guide sheet',
+    (tester) async {
+      // 1. XpStreakCard thay tiêu đề phụ bằng Khiên băng & không cắt 3 chấm
+      final summary = GamificationSummary.compute(
+        totalXp: 350,
+        activeDateSet: {AppDateUtils.todayIso()},
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: XpStreakCard(summary: summary),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ngày streak'), findsOneWidget);
+      expect(find.text('Khiên băng: 0/2'), findsOneWidget);
+
+      // 2. LifeLog Wrapped hỗ trợ chuyển đổi Bản Sáng / Bản Tối
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showLifeLogWrappedSheet(
+                    ctx,
+                    displayName: 'Võ Văn Lợi',
+                    gamification: summary,
+                    activities: const [],
+                    allActivityLogs: const [],
+                    allTodos: const [],
+                    allJournalEntries: const [],
+                    allMoments: const [],
+                    allLifeGoals: const [],
+                    initialYear: 2026,
+                    initialMonth: 12,
+                  ),
+                  child: const Text('Mở Wrapped'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở Wrapped'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sáng'), findsOneWidget);
+      expect(find.text('Tối'), findsOneWidget);
+      await tester.tap(find.text('Tối'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sáng'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.text('Sáng'))).pop();
+      await tester.pumpAndSettle();
+
+      // 3. CalendarTab tự động thu gọn khi 1 ngày có quá 3 hoạt động & mở rộng khi chạm
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: CalendarTab(
+              initialDate: '2026-12-03',
+              isAdmin: false,
+              systemHolidayOverrides: const [],
+              customEvents: const [],
+              starredDays: const [],
+              allTodos: const [],
+              activities: const [
+                ActivityModel(
+                  id: 'a1',
+                  name: 'Uống nước',
+                  colorHex: '#0EA5E9',
+                  showWeek: true,
+                  showMonth: true,
+                  showYear: true,
+                  showTotal: true,
+                  isArchived: false,
+                ),
+              ],
+              allActivityLogs: const [
+                ActivityLogModel(id: 'l1', activityId: 'a1', loggedDate: '2026-12-03', loggedTime: '08:00', count: 1),
+                ActivityLogModel(id: 'l2', activityId: 'a1', loggedDate: '2026-12-03', loggedTime: '10:00', count: 1),
+                ActivityLogModel(id: 'l3', activityId: 'a1', loggedDate: '2026-12-03', loggedTime: '12:00', count: 1),
+                ActivityLogModel(id: 'l4', activityId: 'a1', loggedDate: '2026-12-03', loggedTime: '15:00', count: 1),
+                ActivityLogModel(id: 'l5', activityId: 'a1', loggedDate: '2026-12-03', loggedTime: '18:00', count: 1),
+              ],
+              allGoals: const [],
+              onCreateEvent: ({
+                required title,
+                required eventDate,
+                required isRecurringYearly,
+                note,
+              }) async {},
+              onUpdateEvent: ({
+                required eventId,
+                required title,
+                required isRecurringYearly,
+                note,
+              }) async {},
+              onDeleteEvent: (_) async {},
+              onUpsertSystemHolidayOverride: ({
+                required holidayKey,
+                required title,
+                required note,
+                required month,
+                required day,
+                required isLunar,
+                isDeleted = false,
+                isCustomSystem = false,
+              }) async {},
+              onCreateAdminSystemHoliday: ({
+                required title,
+                required note,
+                required month,
+                required day,
+                required isLunar,
+              }) async {},
+              onDeleteCustomAdminSystemHoliday: (_) async {},
+              onResetSystemHolidayOverrides: () async {},
+              onToggleStar: (_) async {},
+              onAddTodo: ({required title, required targetDate}) async {},
+              onToggleTodo: (_) async {},
+              onDeleteTodo: (_) async {},
+              onToggleGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -650),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Xem thêm 2 mục'));
+      await tester.pumpAndSettle();
+      expect(find.text('Xem thêm 2 mục'), findsOneWidget);
+      await tester.tap(find.text('Xem thêm 2 mục'));
+      await tester.pumpAndSettle();
+      expect(find.text('Thu gọn bớt'), findsOneWidget);
+
+      // 4. App Guide Sheet mở & hiển thị đầy đủ hướng dẫn
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showAppGuideSheet(ctx),
+                  child: const Text('Mở hướng dẫn'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở hướng dẫn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hướng dẫn dùng LifeLog'), findsOneWidget);
+      expect(
+        find.text('1. Cấp độ RPG, Chuỗi Streak & Khiên băng'),
+        findsOneWidget,
+      );
     },
   );
 }

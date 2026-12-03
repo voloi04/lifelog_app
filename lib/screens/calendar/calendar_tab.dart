@@ -132,9 +132,77 @@ class _CalendarTabState extends State<CalendarTab> {
   static const Color _activityEmerald = Color(0xFF059669);
   static const Color _goalAmber = Color(0xFFD97706);
 
+  static const int _kDaySectionCollapseLimit = 3;
+
   late int _viewYear;
   late int _viewMonth;
   late String _selectedIso;
+  final Set<String> _expandedDaySections = <String>{};
+
+  bool _isSectionExpanded(String section) =>
+      _expandedDaySections.contains('${_selectedIso}_$section');
+
+  void _toggleSectionExpanded(String section) {
+    HapticFeedback.selectionClick();
+    final key = '${_selectedIso}_$section';
+    setState(() {
+      if (_expandedDaySections.contains(key)) {
+        _expandedDaySections.remove(key);
+      } else {
+        _expandedDaySections.add(key);
+      }
+    });
+  }
+
+  Widget _buildSectionCollapseButton({
+    required String section,
+    required int totalCount,
+    required Color accent,
+    required bool isDark,
+  }) {
+    if (totalCount <= _kDaySectionCollapseLimit) return const SizedBox.shrink();
+    final expanded = _isSectionExpanded(section);
+    final hiddenCount = totalCount - _kDaySectionCollapseLimit;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(99),
+          onTap: () => _toggleSectionExpanded(section),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.18 : 0.10),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: accent.withValues(alpha: 0.32)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  expanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: accent,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  expanded ? 'Thu gọn bớt' : 'Xem thêm $hiddenCount mục',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   bool _showEvents = true;
   bool _showTodos = true;
@@ -2213,9 +2281,12 @@ class _CalendarTabState extends State<CalendarTab> {
                 ),
                 const SizedBox(height: 14),
 
-                // 1. Ngày lễ (không hiện chữ "Mặc định hệ thống"; Admin có thể sửa / ẩn trực tiếp)
+                // 1. Ngày lễ (tự động thu gọn nếu có quá 3 mục trong cùng 1 ngày)
                 if (selectedSysHolidays.isNotEmpty) ...[
-                  ...selectedSysHolidays.map((h) {
+                  ...(_isSectionExpanded('holidays')
+                          ? selectedSysHolidays
+                          : selectedSysHolidays.take(_kDaySectionCollapseLimit))
+                      .map((h) {
                     final def = SystemHolidayDefinition(
                       id: h.baseId.isNotEmpty ? h.baseId : h.id,
                       title: h.title,
@@ -2370,11 +2441,21 @@ class _CalendarTabState extends State<CalendarTab> {
                       ),
                     );
                   }),
+                  _buildSectionCollapseButton(
+                    section: 'holidays',
+                    totalCount: selectedSysHolidays.length,
+                    accent: _systemViolet,
+                    isDark: isDark,
+                  ),
                 ],
 
-                // 2. Sự kiện tự chỉnh của người dùng (chạm để xem chi tiết đầy đủ)
+                // 2. Sự kiện tự chỉnh của người dùng (thu gọn khi > 3 mục)
                 if (selectedCustomEvents.isNotEmpty) ...[
-                  ...selectedCustomEvents.map(
+                  ...(_isSectionExpanded('events')
+                          ? selectedCustomEvents
+                          : selectedCustomEvents
+                              .take(_kDaySectionCollapseLimit))
+                      .map(
                     (ev) => InkWell(
                       borderRadius: BorderRadius.circular(14),
                       onTap: () => showDetailInfoSheet(
@@ -2480,6 +2561,12 @@ class _CalendarTabState extends State<CalendarTab> {
                       ),
                     ),
                   ),
+                  _buildSectionCollapseButton(
+                    section: 'events',
+                    totalCount: selectedCustomEvents.length,
+                    accent: _customSky,
+                    isDark: isDark,
+                  ),
                 ],
 
                 // 3. Việc cần làm trong ngày (CHỈ bấm ô tròn mới done; bấm chữ mở xem chi tiết)
@@ -2554,7 +2641,10 @@ class _CalendarTabState extends State<CalendarTab> {
                 ),
                 if (selectedTodos.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  ...selectedTodos.map(
+                  ...(_isSectionExpanded('todos')
+                          ? selectedTodos
+                          : selectedTodos.take(_kDaySectionCollapseLimit))
+                      .map(
                     (todo) => Container(
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.symmetric(
@@ -2722,9 +2812,15 @@ class _CalendarTabState extends State<CalendarTab> {
                       ),
                     ),
                   ),
+                  _buildSectionCollapseButton(
+                    section: 'todos',
+                    totalCount: selectedTodos.length,
+                    accent: _todoRose,
+                    isDark: isDark,
+                  ),
                 ],
 
-                // 4. Hoạt động đã thực hiện trong ngày (Emerald)
+                // 4. Hoạt động đã thực hiện trong ngày (Emerald — thu gọn khi > 3 lượt)
                 if (selectedActLogs.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Row(
@@ -2739,17 +2835,41 @@ class _CalendarTabState extends State<CalendarTab> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'Hoạt động đã ghi nhận (${selectedActLogs.length})',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                      Expanded(
+                        child: Text(
+                          'Hoạt động đã ghi nhận (${selectedActLogs.length})',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
+                      if (selectedActLogs.length > _kDaySectionCollapseLimit)
+                        TextButton(
+                          onPressed: () => _toggleSectionExpanded('activities'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: Size.zero,
+                          ),
+                          child: Text(
+                            _isSectionExpanded('activities')
+                                ? 'Thu gọn'
+                                : 'Tất cả (${selectedActLogs.length})',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: _activityEmerald,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  ...selectedActLogs.map(
+                  ...(_isSectionExpanded('activities')
+                          ? selectedActLogs
+                          : selectedActLogs.take(_kDaySectionCollapseLimit))
+                      .map(
                     (log) => InkWell(
                       borderRadius: BorderRadius.circular(13),
                       onTap: () => showDetailInfoSheet(
@@ -2836,9 +2956,15 @@ class _CalendarTabState extends State<CalendarTab> {
                       ),
                     ),
                   ),
+                  _buildSectionCollapseButton(
+                    section: 'activities',
+                    totalCount: selectedActLogs.length,
+                    accent: _activityEmerald,
+                    isDark: isDark,
+                  ),
                 ],
 
-                // 5. Hạn Ma Trận Eisenhower trong ngày (chạm xem chi tiết đầy đủ)
+                // 5. Hạn Ma Trận Eisenhower trong ngày (thu gọn khi > 3 mục)
                 if (selectedGoals.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Row(
@@ -2863,7 +2989,10 @@ class _CalendarTabState extends State<CalendarTab> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  ...selectedGoals.map(
+                  ...(_isSectionExpanded('goals')
+                          ? selectedGoals
+                          : selectedGoals.take(_kDaySectionCollapseLimit))
+                      .map(
                     (g) => Container(
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.symmetric(
@@ -3047,6 +3176,12 @@ class _CalendarTabState extends State<CalendarTab> {
                         ],
                       ),
                     ),
+                  ),
+                  _buildSectionCollapseButton(
+                    section: 'goals',
+                    totalCount: selectedGoals.length,
+                    accent: _goalAmber,
+                    isDark: isDark,
                   ),
                 ],
               ],

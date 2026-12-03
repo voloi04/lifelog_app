@@ -104,6 +104,68 @@ class NotificationService {
   final Map<int, String> _lastScheduledSig = <int, String>{};
   final Map<int, Timer> _webFallbackTimers = <int, Timer>{};
 
+  bool _reminderPrefsLoaded = false;
+  bool _todoReminderEnabled = true;
+  int _todoReminderHour = 20;
+  int _todoReminderMinute = 0;
+  bool _streakReminderEnabled = true;
+  int _streakReminderHour = 23;
+  int _streakReminderMinute = 0;
+
+  bool get todoReminderEnabled => _todoReminderEnabled;
+  TimeOfDay get todoReminderTime =>
+      TimeOfDay(hour: _todoReminderHour, minute: _todoReminderMinute);
+  bool get streakReminderEnabled => _streakReminderEnabled;
+  TimeOfDay get streakReminderTime =>
+      TimeOfDay(hour: _streakReminderHour, minute: _streakReminderMinute);
+
+  Future<void> loadReminderPreferences() async {
+    if (_reminderPrefsLoaded) return;
+    _reminderPrefsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _todoReminderEnabled = prefs.getBool('lifelog_rem_todo_enabled') ?? true;
+      _todoReminderHour =
+          (prefs.getInt('lifelog_rem_todo_hour') ?? 20).clamp(0, 23);
+      _todoReminderMinute =
+          (prefs.getInt('lifelog_rem_todo_min') ?? 0).clamp(0, 59);
+      _streakReminderEnabled =
+          prefs.getBool('lifelog_rem_streak_enabled') ?? true;
+      _streakReminderHour =
+          (prefs.getInt('lifelog_rem_streak_hour') ?? 23).clamp(0, 23);
+      _streakReminderMinute =
+          (prefs.getInt('lifelog_rem_streak_min') ?? 0).clamp(0, 59);
+    } catch (_) {}
+  }
+
+  Future<void> saveReminderPreferences({
+    bool? todoEnabled,
+    TimeOfDay? todoTime,
+    bool? streakEnabled,
+    TimeOfDay? streakTime,
+  }) async {
+    await loadReminderPreferences();
+    if (todoEnabled != null) _todoReminderEnabled = todoEnabled;
+    if (todoTime != null) {
+      _todoReminderHour = todoTime.hour.clamp(0, 23);
+      _todoReminderMinute = todoTime.minute.clamp(0, 59);
+    }
+    if (streakEnabled != null) _streakReminderEnabled = streakEnabled;
+    if (streakTime != null) {
+      _streakReminderHour = streakTime.hour.clamp(0, 23);
+      _streakReminderMinute = streakTime.minute.clamp(0, 59);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('lifelog_rem_todo_enabled', _todoReminderEnabled);
+      await prefs.setInt('lifelog_rem_todo_hour', _todoReminderHour);
+      await prefs.setInt('lifelog_rem_todo_min', _todoReminderMinute);
+      await prefs.setBool('lifelog_rem_streak_enabled', _streakReminderEnabled);
+      await prefs.setInt('lifelog_rem_streak_hour', _streakReminderHour);
+      await prefs.setInt('lifelog_rem_streak_min', _streakReminderMinute);
+    } catch (_) {}
+  }
+
   /// Trả về danh sách ID lịch hẹn thực sự cần gọi `cancel(id)` trên OS.
   /// QUAN TRỌNG: Chỉ hủy những lịch CHƯA TỚI GIỜ PHÁT (`fireTime > now`).
   /// Các thông báo ĐÃ TỚI GIỜ PHÁT (`fireTime <= now`) tuyệt đối KHÔNG gọi `cancel`,
@@ -402,26 +464,44 @@ class NotificationService {
     required List<FutureLetterModel> futureLetters,
     required List<FriendMessageModel> friendMessages,
     required String currentUid,
+    bool todoReminderEnabled = true,
+    int todoReminderHour = 20,
+    int todoReminderMinute = 0,
+    bool streakReminderEnabled = true,
+    int streakReminderHour = 23,
+    int streakReminderMinute = 0,
   }) {
     final plans = <ScheduledReminderPlan>[];
     final todayIso = AppDateUtils.toIsoDate(now);
 
-    // 1. Việc cần làm hôm nay — 20:00 nếu vẫn còn việc chưa hoàn thành
+    String fmtHm(int h, int m) =>
+        '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+
+    // 1. Việc cần làm hôm nay — giờ tùy biến (mặc định 20:00) nếu vẫn còn việc chưa hoàn thành
     final pendingTodayTodos = todos
         .where((t) => t.targetDate == todayIso && !t.isCompleted)
         .toList();
-    final today20h = DateTime(now.year, now.month, now.day, 20, 0);
-    if (pendingTodayTodos.isNotEmpty && today20h.isAfter(now)) {
+    final todayTodoRemindAt = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      todoReminderHour.clamp(0, 23),
+      todoReminderMinute.clamp(0, 59),
+    );
+    if (todoReminderEnabled &&
+        pendingTodayTodos.isNotEmpty &&
+        todayTodoRemindAt.isAfter(now)) {
       final preview = pendingTodayTodos.take(2).map((t) => t.title).join(' · ');
       final more = pendingTodayTodos.length > 2
           ? ' (+${pendingTodayTodos.length - 2} việc khác)'
           : '';
+      final hm = fmtHm(todoReminderHour, todoReminderMinute);
       plans.add(
         ScheduledReminderPlan(
           id: idTodo20h,
-          scheduledAt: today20h,
+          scheduledAt: todayTodoRemindAt,
           title:
-              '⏰ 20:00 rồi! Còn ${pendingTodayTodos.length} việc hôm nay chưa xong',
+              '⏰ $hm rồi! Còn ${pendingTodayTodos.length} việc hôm nay chưa xong',
           body: '$preview$more',
           channelId: _channelRemindersId,
           channelName: _channelRemindersName,
@@ -430,40 +510,57 @@ class NotificationService {
       );
     }
 
-    // 2. Giữ chuỗi Streak — 23:00 nếu hôm nay chưa có hoạt động tích cực nào
+    // 2. Giữ chuỗi Streak — giờ tùy biến (mặc định 23:00) nếu hôm nay chưa có hoạt động tích cực nào
     final todayActive = gamification.last7Days.any(
       (d) => d.isoDate == todayIso && d.active,
     );
-    final today23h = DateTime(now.year, now.month, now.day, 23, 0);
-    if (!todayActive && today23h.isAfter(now)) {
+    final streakHm = fmtHm(streakReminderHour, streakReminderMinute);
+    final todayStreakRemindAt = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      streakReminderHour.clamp(0, 23),
+      streakReminderMinute.clamp(0, 59),
+    );
+    if (streakReminderEnabled &&
+        !todayActive &&
+        todayStreakRemindAt.isAfter(now)) {
       plans.add(
         ScheduledReminderPlan(
           id: idStreak23hToday,
-          scheduledAt: today23h,
-          title: '🔥 23:00 rồi! Giữ chuỗi Streak của bạn',
+          scheduledAt: todayStreakRemindAt,
+          title: '🔥 $streakHm rồi! Giữ chuỗi Streak của bạn',
           body: gamification.currentStreak > 0
               ? 'Đừng để đứt chuỗi ${gamification.currentStreak} ngày! Hãy làm 1 hoạt động nhỏ hoặc viết nhật ký trước 0h nhé.'
-              : 'Còn 1 giờ nữa là sang ngày mới — hãy ghi nhận 1 hoạt động để khởi tạo chuỗi Streak!',
+              : 'Sắp sang ngày mới rồi — hãy ghi nhận 1 hoạt động để khởi tạo chuỗi Streak!',
           channelId: _channelRemindersId,
           channelName: _channelRemindersName,
           payload: payloadStreak,
         ),
       );
     }
-    // Nhắc dự phòng 23:00 ngày mai (tự hủy vào ngày mai ngay khi bạn có hoạt động)
-    final tomorrow = DateTime(now.year, now.month, now.day + 1, 23, 0);
-    plans.add(
-      ScheduledReminderPlan(
-        id: idStreak23hTomorrow,
-        scheduledAt: tomorrow,
-        title: '🔥 23:00 rồi! Giữ chuỗi Streak hôm nay',
-        body:
-            'Đừng quên hoàn thành 1 hoạt động, việc cần làm hoặc viết 1 dòng nhật ký trước khi hết ngày nhé!',
-        channelId: _channelRemindersId,
-        channelName: _channelRemindersName,
-        payload: payloadStreak,
-      ),
-    );
+    // Nhắc dự phòng ngày mai (tự hủy vào ngày mai ngay khi bạn có hoạt động)
+    if (streakReminderEnabled) {
+      final tomorrow = DateTime(
+        now.year,
+        now.month,
+        now.day + 1,
+        streakReminderHour.clamp(0, 23),
+        streakReminderMinute.clamp(0, 59),
+      );
+      plans.add(
+        ScheduledReminderPlan(
+          id: idStreak23hTomorrow,
+          scheduledAt: tomorrow,
+          title: '🔥 $streakHm rồi! Giữ chuỗi Streak hôm nay',
+          body:
+              'Đừng quên hoàn thành 1 hoạt động, việc cần làm hoặc viết 1 dòng nhật ký trước khi hết ngày nhé!',
+          channelId: _channelRemindersId,
+          channelName: _channelRemindersName,
+          payload: payloadStreak,
+        ),
+      );
+    }
 
     // 3. Đếm ngược (`UNTIL`) — báo lúc 08:00 đúng ngày đến mốc
     for (final c in counters) {
@@ -779,6 +876,8 @@ class NotificationService {
     final now = DateTime.now();
     final todayIso = AppDateUtils.toIsoDate(now);
 
+    await loadReminderPreferences();
+
     // -------------------------------------------------------------------------
     // A. ĐỒNG BỘ TOÀN BỘ LỊCH THÔNG BÁO HẸN GIỜ
     // -------------------------------------------------------------------------
@@ -791,6 +890,12 @@ class NotificationService {
       futureLetters: futureLetters,
       friendMessages: friendMessages,
       currentUid: currentUid,
+      todoReminderEnabled: _todoReminderEnabled,
+      todoReminderHour: _todoReminderHour,
+      todoReminderMinute: _todoReminderMinute,
+      streakReminderEnabled: _streakReminderEnabled,
+      streakReminderHour: _streakReminderHour,
+      streakReminderMinute: _streakReminderMinute,
     );
     final desiredIds = plans.map((p) => p.id).toSet();
 

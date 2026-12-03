@@ -1,0 +1,473 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/theme/app_theme.dart';
+
+class _GuideSectionSpec {
+  const _GuideSectionSpec({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.summary,
+    required this.howToUse,
+    required this.dailyExamples,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String summary;
+  final List<String> howToUse;
+  final List<String> dailyExamples;
+}
+
+const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
+  _GuideSectionSpec(
+    icon: Icons.military_tech_rounded,
+    color: Color(0xFF7C3AED),
+    title: '1. Cấp độ RPG, Chuỗi Streak & Khiên băng',
+    summary: 'Tự động tích XP từ 7 nguồn kỷ luật và nhận Khiên băng cứu chuỗi.',
+    howToUse: [
+      'Mỗi khi bạn tick Việc cần làm (+10 XP), bấm +1 Hoạt động (+8 XP), hoàn thành Ma Trận (+15 XP), cập nhật Chỉ số (+5 XP), viết Nhật ký (+12 XP), đăng Khoảnh khắc (+20 XP) hoặc chinh phục Mục tiêu Cuộc đời (+50 XP), điểm XP & Cấp độ sẽ tăng tức thì.',
+      'Có 100 Cấp độ chia thành 8 Bậc Danh hiệu (từ Tân binh Khởi hành tới Huyền thoại Kỷ luật màu Tím Hoàng Gia ở LV.90 và Đấng Sáng Tạo Kỷ Nguyên ở LV.100). Chạm vào khung Level để xem trọn bộ 8 bậc.',
+      'Khiên băng bảo vệ: Cứ đạt mỗi 7 ngày liên tiếp hoạt động, app tự tặng +1 Khiên băng (giữ tối đa 2 khiên). Nếu 1 ngày bạn quá bận lỡ quên, Khiên băng sẽ tự kích hoạt để giữ nguyên chuỗi Streak không bị đứt.',
+      'Mỗi khi lên Cấp, mở khóa Bậc mới hoặc chạm mốc Streak (3, 7, 14, 30, 60, 100, 365 ngày), màn hình ăn mừng pháo giấy sẽ hiện ra cho bạn lưu ảnh khoe bạn bè.',
+    ],
+    dailyExamples: [
+      'Chỉ cần hoàn thành 1 việc nhỏ hoặc viết 1 dòng nhật ký mỗi ngày là ngọn lửa Streak đã được thắp sáng!',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.wb_sunny_rounded,
+    color: AppTheme.aquaSplashDeep,
+    title: '2. Trang Tổng quan, Nghi thức 30s & Ngày này năm xưa',
+    summary: 'Trung tâm thao tác nhanh đầu ngày, trong ngày và khép ngày.',
+    howToUse: [
+      'Nghi thức 30 giây: Buổi sáng (khi chưa có việc nào) gợi ý bạn nhập 1 ưu tiên số 1; buổi tối từ 17:00 (khi chưa viết nhật ký) gợi ý chạm nhanh 1 biểu tượng cảm xúc & ghi 1 câu khép ngày.',
+      'Chuyển việc chưa xong hôm qua: Nếu hôm qua còn việc chưa tick, 1 thanh gợi ý sẽ hiện ngay trong thẻ Việc cần làm để bạn bấm 1 chạm chuyển sang hôm nay.',
+      'Ngày này năm xưa: Tự khơi gợi lại Nhật ký hoặc Khoảnh khắc của đúng ngày này các năm trước (hoặc 1 tháng trước) để bạn nhìn lại hành trình trưởng thành.',
+      'Hoạt động (+1): Bấm nút +1 để ghi nhận thói quen tức thì; chạm vào tên hoạt động để xem thống kê Tuần / Tháng / Năm / Tổng & lịch sử từng lần.',
+      'Đếm ngày: Theo dõi số ngày đã sống, ngày yêu nhau, hoặc đếm ngược tới kỳ thi / chuyến đi quan trọng.',
+    ],
+    dailyExamples: [
+      'Việc cần làm: "Nộp báo cáo trước 16h", "Gọi điện cho gia đình", "Đọc 15 trang sách".',
+      'Hoạt động (+1): Uống đủ 2L nước, Tập gym/chạy bộ, Học tiếng Anh 30 phút, Ngủ trước 23h.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.grid_view_rounded,
+    color: AppTheme.accentCoral,
+    title: '3. Ma Trận Eisenhower (Q1 – Q4)',
+    summary: 'Phân loại việc theo độ Quan trọng & Khẩn cấp kèm hẹn giờ nhắc.',
+    howToUse: [
+      'Q1 (Làm ngay): Việc vừa gấp vừa quan trọng (deadline hôm nay, việc không thể trì hoãn).',
+      'Q2 (Lên lịch): Việc quan trọng dài hạn (học kỹ năng, sức khỏe, dự án cá nhân) — nơi quyết định bước nhảy vọt của bạn.',
+      'Q3 (Ủy quyền / Xử lý nhanh): Việc gấp nhưng ít giá trị cốt lõi.',
+      'Q4 (Loại bỏ / Giải trí sau): Việc không gấp cũng không quan trọng.',
+      'Bạn có thể đặt hạn ngày + giờ cụ thể và nhập số phút nhắc trước tùy ý (VD: 15 phút, 45 phút) để máy tự báo kể cả khi đã tắt app.',
+    ],
+    dailyExamples: [
+      'Q1: Nộp hồ sơ trước 17:00 thứ Sáu (nhắc trước 60 phút).',
+      'Q2: Ôn thi TOEIC 4 buổi/tuần, khám sức khỏe định kỳ.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.menu_book_rounded,
+    color: AppTheme.accentLavender,
+    title: '4. Nhật ký Cảm xúc, Ghi chú Vĩnh viễn, Thư Tương lai & Mục tiêu',
+    summary: 'Lưu giữ nội tâm, kho kiến thức dài hạn và ước mơ cuộc đời.',
+    howToUse: [
+      'Nhật ký mỗi ngày: Chọn 1 trong 10 biểu tượng cảm xúc phía trên ô nhập rồi viết vài dòng ngắn. Bạn viết bao nhiêu dòng trong ngày cũng được, có thể xem lại theo cuốn vở nhiều ngày.',
+      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (Công việc, Học tập, Công thức nấu ăn, Tài khoản cần nhớ...), hỗ trợ đính kèm cả ảnh & video HD lưu cục bộ.',
+      'Thư gửi Tương lai: Chọn ngày mở trong tương lai để niêm phong nội dung kín đáo; tới đúng 08:00 ngày hẹn app sẽ báo mở thư trong Hộp thư trên thanh tiêu đề.',
+      'Mục tiêu Cuộc đời: Chia thành Của năm, 1–3 năm, Cả đời hoặc nhóm tự tạo, kèm danh sách chặng nhỏ (Checklist) tự tính % tiến độ.',
+    ],
+    dailyExamples: [
+      'Nhật ký: "Hôm nay chốt được hợp đồng mới, hơi mệt nhưng cực kỳ tự hào. Tối ăn cơm nhà rất ấm áp." (chọn cảm xúc Tự hào hoặc Biết ơn).',
+      'Ghi chú Vĩnh viễn: Mục "Học Tiếng Anh" lưu từ vựng hay; mục "Tài chính" lưu quy tắc chia lương 50/30/20; mục "Sách hay" lưu trích dẫn tâm đắc.',
+      'Thư tương lai: Viết gửi bản thân đúng ngày sinh nhật năm sau hoặc tròn 1 năm nữa kể lại điều mình đang mong ước.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.photo_library_rounded,
+    color: AppTheme.cutePinkDeep,
+    title: '5. Khoảnh khắc (Nhật ký Ảnh & Video HD)',
+    summary: 'Album kỷ niệm riêng tư lưu 100% HD ngay trên thiết bị.',
+    howToUse: [
+      'Bấm "Đăng mới" để chọn tối đa 10 ảnh/video cho một kỷ niệm kèm ngày giờ và câu chuyện ngắn.',
+      'Chuyển đổi nhanh giữa chế độ Bình thường (lướt dọc như nhật ký ảnh) và Ô lưới (3 / 4 / 5 ô ngang).',
+      'Dùng hàng lọc theo Năm (2026, 2027...) hoặc nút "Tìm" ngay đầu trang để tìm lại kỷ niệm cũ trong tích tắc.',
+    ],
+    dailyExamples: [
+      'Bữa ăn ngon tự nấu, một buổi chiều hoàng hôn đẹp, chuyến du lịch với bạn bè, tờ giấy khen, hay góc bàn làm việc ngày hôm đó.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.monitor_weight_rounded,
+    color: AppTheme.accentTeal,
+    title: '6. Hồ sơ Chỉ số & Lịch LifeLog',
+    summary: 'Theo dõi đường cong Sức khỏe / Tài chính & Lịch Âm–Dương VN.',
+    howToUse: [
+      'Hồ sơ Chỉ số: Tạo chỉ số như Cân nặng (kg), Chiều cao (cm hoặc m -> tự tính BMI), Quỹ tiết kiệm (VND), Thời gian ngủ (giờ)... rồi cập nhật định kỳ để xem biểu đồ biến thiên.',
+      'Lịch LifeLog: Hiển thị song song Dương lịch & Âm lịch Việt Nam (1900–2100+) cùng đầy đủ ngày lễ Việt Nam & Quốc tế; gắn dấu sao các ngày đặc biệt và tự thu gọn gọn gàng khi 1 ngày có trên 3 mục.',
+    ],
+    dailyExamples: [
+      'Mỗi Chủ nhật cập nhật Cân nặng + Quỹ tiết kiệm; đánh dấu sinh nhật người thân với chế độ "Lặp lại hằng năm" trên Lịch.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.people_rounded,
+    color: Color(0xFF6366F1),
+    title: '7. Bạn bè & Nhóm Thử thách Kỷ luật',
+    summary: 'Đồng hành cùng bạn bè, gửi thư hẹn ngày & check-in nhóm.',
+    howToUse: [
+      'Tìm kết bạn bằng @username hoặc kết nối nhanh ở mục Đề xuất kết bạn. Danh sách bạn bè hiển thị trực tiếp Level, khung bậc danh hiệu, chuỗi Streak và ảnh đại diện mới nhất.',
+      'Tạo Nhóm Thử thách Kỷ luật (VD: Chạy bộ 30 ngày) để cả nhóm cùng bấm Check-in mỗi ngày và gửi minh chứng ảnh/video.',
+      'Gửi Thư hẹn ngày mở hoặc Gợi ý Hoạt động để bạn bè thêm vào danh sách chỉ với 1 chạm.',
+    ],
+    dailyExamples: [
+      'Rủ 2–3 người bạn thân lập nhóm "Đọc sách 21 ngày" hoặc "Đi ngủ trước 23h" để tạo động lực cùng nhau.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.bar_chart_rounded,
+    color: AppTheme.accentEmerald,
+    title: '8. Thống kê All, Lịch nhiệt Cảm xúc & LifeLog Wrapped',
+    summary: 'Nhìn lại bức tranh tổng thể theo tháng, năm & xuất thẻ khoe đẹp.',
+    howToUse: [
+      'Lịch nhiệt Cảm xúc (30 ngày): Mỗi ô đại diện cho 1 ngày trong 30 ngày qua. Nếu ngày đó bạn viết nhiều dòng nhật ký với cảm xúc khác nhau, ô ngày sẽ tự hiển thị cảm xúc xuất hiện NHIỀU NHẤT trong ngày đó (chạm vào ô để xem chi tiết phân bố cảm xúc).',
+      'LifeLog Wrapped: Chạm thẻ "LifeLog Wrapped" ở đầu trang Thống kê để xem tổng kết theo Tháng hoặc Cả Năm với 2 giao diện Sáng / Tối kèm hiệu ứng ánh sáng, rồi bấm "Lưu ảnh Wrapped" hoặc "Chia sẻ".',
+    ],
+    dailyExamples: [
+      'Cuối mỗi tháng mở LifeLog Wrapped xem lại số ngày sống kỷ luật, hoạt động chăm chỉ nhất và cảm xúc chủ đạo của tháng đó!',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.settings_rounded,
+    color: AppTheme.primaryDeep,
+    title: '9. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
+    summary: 'Tìm mọi dữ liệu trong 1 giây & bảo vệ trọn vẹn ký ức khi đổi máy.',
+    howToUse: [
+      'Kính lúp trên thanh tiêu đề: Tìm kiếm không phân biệt dấu tiếng Việt xuyên suốt Nhật ký, Ghi chú, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
+      'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (tự im khi máy ở chế độ Im lặng).',
+      'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
+      'Sao lưu JSON: Xuất toàn bộ dữ liệu + ảnh HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào thư mục Downloads/LifeLog trên máy để dễ dàng cất lên Google Drive.',
+    ],
+    dailyExamples: [
+      'Mỗi tháng xuất 1 file sao lưu JSON vào Downloads/LifeLog rồi tải lên Google Drive để yên tâm tuyệt đối khi đổi điện thoại.',
+    ],
+  ),
+];
+
+/// Mở hộp thoại Hướng dẫn sử dụng chi tiết từng chức năng của LifeLog ngay trong Cài đặt.
+Future<void> showAppGuideSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => const _AppGuideSheetBody(),
+  );
+}
+
+class _AppGuideSheetBody extends StatefulWidget {
+  const _AppGuideSheetBody();
+
+  @override
+  State<_AppGuideSheetBody> createState() => _AppGuideSheetBodyState();
+}
+
+class _AppGuideSheetBodyState extends State<_AppGuideSheetBody> {
+  final Set<int> _expanded = <int>{0, 3}; // Mở sẵn mục RPG & Nhật ký/Ghi chú
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.90,
+      ),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 12, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.aquaSplash.withValues(
+                      alpha: isDark ? 0.24 : 0.28,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.help_outline_rounded,
+                    size: 21,
+                    color: AppTheme.aquaSplashDeep,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Hướng dẫn dùng LifeLog',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Chạm từng mục để xem cách dùng & ví dụ đời thường',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.grey.shade500,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      if (_expanded.length == _kLifeLogGuideSections.length) {
+                        _expanded.clear();
+                      } else {
+                        _expanded.addAll(
+                          List.generate(_kLifeLogGuideSections.length, (i) => i),
+                        );
+                      }
+                    });
+                  },
+                  child: Text(
+                    _expanded.length == _kLifeLogGuideSections.length
+                        ? 'Thu gọn'
+                        : 'Mở hết',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.aquaSplashDeep,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 21),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              itemCount: _kLifeLogGuideSections.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (ctx, idx) {
+                final sec = _kLifeLogGuideSections[idx];
+                final isOpen = _expanded.contains(idx);
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppTheme.darkSubtleSurface
+                        : AppTheme.lightSubtleSurface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: isOpen
+                          ? sec.color.withValues(alpha: 0.48)
+                          : (isDark
+                              ? AppTheme.darkBorder
+                              : AppTheme.lightBorder),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            if (isOpen) {
+                              _expanded.remove(idx);
+                            } else {
+                              _expanded.add(idx);
+                            }
+                          });
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(13),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: sec.color.withValues(
+                                    alpha: isDark ? 0.22 : 0.14,
+                                  ),
+                                ),
+                                child: Icon(
+                                  sec.icon,
+                                  size: 19,
+                                  color: sec.color,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      sec.title,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      sec.summary,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: Colors.grey.shade500,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                isOpen
+                                    ? Icons.keyboard_arrow_up_rounded
+                                    : Icons.keyboard_arrow_down_rounded,
+                                size: 20,
+                                color: sec.color,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (isOpen) ...[
+                        Divider(
+                          height: 1,
+                          color: sec.color.withValues(alpha: 0.18),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 13),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final step in sec.howToUse)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 7),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '• ',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w900,
+                                          color: sec.color,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          step,
+                                          style: TextStyle(
+                                            fontSize: 12.2,
+                                            height: 1.45,
+                                            color: isDark
+                                                ? Colors.grey.shade200
+                                                : const Color(0xFF334155),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (sec.dailyExamples.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: sec.color.withValues(
+                                      alpha: isDark ? 0.14 : 0.08,
+                                    ),
+                                    borderRadius: BorderRadius.circular(13),
+                                    border: Border.all(
+                                      color: sec.color.withValues(alpha: 0.28),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Gợi ý áp dụng hằng ngày:',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: sec.color,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      for (final ex in sec.dailyExamples)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 3),
+                                          child: Text(
+                                            '— $ex',
+                                            style: TextStyle(
+                                              fontSize: 11.8,
+                                              height: 1.4,
+                                              fontWeight: FontWeight.w600,
+                                              color: isDark
+                                                  ? Colors.grey.shade200
+                                                  : const Color(0xFF1E293B),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

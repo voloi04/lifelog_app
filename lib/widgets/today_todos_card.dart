@@ -14,16 +14,21 @@ class TodayTodosCard extends StatefulWidget {
     super.key,
     required this.selectedDate,
     required this.todos,
+    this.yesterdayPendingTodos = const <DailyTodoModel>[],
     required this.onAddTodo,
     required this.onToggleTodo,
     required this.onDeleteTodo,
+    this.onCarryOverYesterdayTodos,
   });
 
   final String selectedDate;
   final List<DailyTodoModel> todos;
+  final List<DailyTodoModel> yesterdayPendingTodos;
   final Future<void> Function(String title) onAddTodo;
   final Future<void> Function(DailyTodoModel todo) onToggleTodo;
   final Future<void> Function(String todoId) onDeleteTodo;
+  final Future<void> Function(List<DailyTodoModel> todos)?
+      onCarryOverYesterdayTodos;
 
   @override
   State<TodayTodosCard> createState() => _TodayTodosCardState();
@@ -32,6 +37,8 @@ class TodayTodosCard extends StatefulWidget {
 class _TodayTodosCardState extends State<TodayTodosCard> {
   final _ctrl = TextEditingController();
   bool _submitting = false;
+  bool _carryingOver = false;
+  bool _carryOverDismissed = false;
 
   @override
   void dispose() {
@@ -287,6 +294,98 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
             ),
           ),
           const SizedBox(height: 14),
+
+          if (widget.selectedDate == AppDateUtils.todayIso() &&
+              widget.yesterdayPendingTodos.isNotEmpty &&
+              widget.onCarryOverYesterdayTodos != null &&
+              !_carryOverDismissed) ...[
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppTheme.aquaSplash.withValues(alpha: 0.14)
+                    : AppTheme.aquaSplashSoft,
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(
+                  color: AppTheme.aquaSplash.withValues(alpha: 0.65),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.history_rounded,
+                    size: 17,
+                    color: AppTheme.aquaSplashDeep,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Hôm qua còn ${widget.yesterdayPendingTodos.length} việc chưa xong',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.white
+                            : const Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                  BouncyTap(
+                    scaleDown: 0.94,
+                    onTap: _carryingOver
+                        ? null
+                        : () async {
+                            setState(() => _carryingOver = true);
+                            try {
+                              await widget.onCarryOverYesterdayTodos!(
+                                widget.yesterdayPendingTodos,
+                              );
+                            } finally {
+                              if (mounted) {
+                                setState(() => _carryingOver = false);
+                              }
+                            }
+                          },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5.5,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.aquaSplashGradient,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        _carryingOver ? 'Đang chuyển...' : 'Chuyển sang nay',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Ẩn gợi ý này',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    onPressed: () =>
+                        setState(() => _carryOverDismissed = true),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: Colors.grey.shade500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 11),
+          ],
 
           Row(
             children: [

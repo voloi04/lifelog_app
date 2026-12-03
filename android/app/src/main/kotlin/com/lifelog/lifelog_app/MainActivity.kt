@@ -1,10 +1,18 @@
 package com.lifelog.lifelog_app
 
 import android.content.ContentValues
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -126,6 +134,35 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
 
+                    "saveFileToDownloads" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName")
+                            ?: "lifelog_backup_${System.currentTimeMillis()}.json"
+                        val mimeType = call.argument<String>("mimeType") ?: "application/json"
+
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.error("EMPTY_BYTES", "Dữ liệu tệp trống", null)
+                            return@setMethodCallHandler
+                        }
+
+                        try {
+                            val savedPath = saveBytesToDownloads(
+                                bytes = bytes,
+                                fileName = fileName,
+                                mimeType = mimeType
+                            )
+                            result.success(savedPath)
+                        } catch (e: Exception) {
+                            result.error("SAVE_DOWNLOAD_FAILED", e.message ?: "Không thể lưu vào Downloads", null)
+                        }
+                    }
+
+                    "playFeedbackSound" -> {
+                        val kind = call.argument<String>("kind") ?: "ting"
+                        playSynthChimeAsync(kind)
+                        result.success(true)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -191,5 +228,164 @@ class MainActivity : FlutterFragmentActivity() {
             )
             return targetFile.absolutePath
         }
+    }
+
+    private fun saveBytesToDownloads(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String
+    ): String {
+        val folder = "${Environment.DIRECTORY_DOWNLOADS}/LifeLog"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = applicationContext.contentResolver
+            val uri = resolver.insert(collection, values)
+                ?: throw IllegalStateException("Không tạo được tệp trong Downloads")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: throw IllegalStateException("Không mở được luồng ghi tệp Downloads")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+            return "$folder/$fileName"
+        } else {
+            @Suppress("DEPRECATION")
+            val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val targetDir = File(baseDir, "LifeLog")
+            if (!targetDir.exists()) targetDir.mkdirs()
+            val targetFile = File(targetDir, fileName)
+            FileOutputStream(targetFile).use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(targetFile.absolutePath),
+                arrayOf(mimeType),
+                null
+            )
+            return "$folder/$fileName"
+        }
+    }
+
+    /// Tổng hợp âm thanh phản hồi nhẹ (ting / pop / chime / levelUp) trực tiếp qua AudioTrack,
+    /// chỉ tự im khi điện thoại đang ở chế độ Im lặng hoàn toàn (`RINGER_MODE_SILENT`).
+    private fun playSynthChimeAsync(kind: String) {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audioManager != null && audioManager.ringerMode == AudioManager.RINGER_MODE_SILENT) {
+            return
+        }
+        Thread {
+            try {
+                val sampleRate = 22050
+                val pcm: ShortArray = when (kind) {
+                    "pop" -> buildGlideTone(sampleRate, 540.0, 920.0, 95, 0.28)
+                    "chime" -> buildSequenceTones(
+                        sampleRate,
+                        listOf(Pair(783.99, 95), Pair(1046.50, 140)),
+                        0.24
+                    )
+                    "levelUp" -> buildSequenceTones(
+                        sampleRate,
+                        listOf(
+                            Pair(523.25, 90),
+                            Pair(659.25, 90),
+                            Pair(783.99, 95),
+                            Pair(1046.50, 195)
+                        ),
+                        0.32
+                    )
+                    else -> buildSequenceTones(
+                        sampleRate,
+                        listOf(Pair(1046.50, 75), Pair(1318.51, 125)),
+                        0.26
+                    )
+                }
+                val bufferBytes = pcm.size * 2
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufferBytes)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                val durationMs = (pcm.size * 1000L) / sampleRate + 60L
+                Thread.sleep(durationMs)
+                track.stop()
+                track.release()
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
+    private fun buildGlideTone(
+        sampleRate: Int,
+        startFreq: Double,
+        endFreq: Double,
+        durationMs: Int,
+        volume: Double
+    ): ShortArray {
+        val count = (sampleRate * durationMs) / 1000
+        val out = ShortArray(count)
+        var phase = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val freq = startFreq + (endFreq - startFreq) * t
+            phase += 2.0 * PI * freq / sampleRate
+            val env = sin(PI * t) * exp(-2.0 * t)
+            val sample = (sin(phase) * env * volume * Short.MAX_VALUE).toInt()
+            out[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return out
+    }
+
+    private fun buildSequenceTones(
+        sampleRate: Int,
+        notes: List<Pair<Double, Int>>,
+        volume: Double
+    ): ShortArray {
+        val totalSamples = notes.sumOf { (sampleRate * it.second) / 1000 }
+        val out = ShortArray(totalSamples)
+        var offset = 0
+        for ((freq, durMs) in notes) {
+            val count = (sampleRate * durMs) / 1000
+            for (i in 0 until count) {
+                val t = i.toDouble() / count
+                val attack = if (t < 0.08) t / 0.08 else 1.0
+                val decay = exp(-3.2 * t)
+                val wave = sin(2.0 * PI * freq * i / sampleRate) +
+                    0.22 * sin(4.0 * PI * freq * i / sampleRate)
+                val sample = (wave * attack * decay * volume * Short.MAX_VALUE).toInt()
+                out[offset + i] = sample
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
+            }
+            offset += count
+        }
+        return out
     }
 }

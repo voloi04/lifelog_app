@@ -163,4 +163,29 @@ class DeviceBridgeService {
       return null;
     }
   }
+
+  /// Lưu trực tiếp tệp (VD: gói sao lưu `.json`) vào thư mục công khai `Downloads/LifeLog` trên Android.
+  /// Trả về đường dẫn hiển thị (`Downloads/LifeLog/...`) hoặc `null` nếu không hỗ trợ / thất bại.
+  Future<String?> saveFileToDownloads({
+    required Uint8List bytes,
+    required String fileName,
+    String mimeType = 'application/json',
+  }) async {
+    if (bytes.isEmpty) return null;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final savedPath = await _channel.invokeMethod<String>(
+        'saveFileToDownloads',
+        {
+          'bytes': bytes,
+          'fileName': fileName,
+          'mimeType': mimeType,
+        },
+      );
+      if (savedPath != null && savedPath.isNotEmpty) {
+        return savedPath;
+      }
+    } catch (_) {}
+    return null;
+  }
 }

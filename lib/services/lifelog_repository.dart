@@ -467,6 +467,21 @@ class LifeLogRepository {
     await _todosCol.doc(todoId).delete();
   }
 
+  /// Chuyển nhanh các việc chưa xong từ hôm qua sang ngày hôm nay (cập nhật targetDate theo lô).
+  Future<int> carryOverTodosToDate({
+    required List<DailyTodoModel> todos,
+    required String targetDate,
+  }) async {
+    final pending = todos.where((t) => !t.isCompleted).toList();
+    if (pending.isEmpty) return 0;
+    final batch = _db.batch();
+    for (final t in pending) {
+      batch.update(_todosCol.doc(t.id), {'targetDate': targetDate});
+    }
+    await batch.commit();
+    return pending.length;
+  }
+
   // ===========================================================================
   // PHẦN 3: HOẠT ĐỘNG (+1) & LỊCH SỬ TƯƠNG TÁC
   // ===========================================================================
@@ -1032,11 +1047,13 @@ class LifeLogRepository {
   Future<void> addJournalEntry({
     required String content,
     required String entryDate,
+    JournalMood? mood,
   }) async {
     await _journalEntriesCol.add({
       'content': content.trim(),
       'entryDate': entryDate,
       'writtenTime': AppDateUtils.nowTimeHm(),
+      if (mood != null) 'mood': mood.value,
       'createdAt': FieldValue.serverTimestamp(),
     });
   }

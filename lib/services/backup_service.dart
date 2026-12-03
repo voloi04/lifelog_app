@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/utils/date_utils.dart';
+import 'device_bridge_service.dart';
 import 'lifelog_repository.dart';
 import 'local_media_store.dart';
 
@@ -18,6 +19,7 @@ class BackupExportSummary {
     this.notePhotoCount = 0,
     this.futureLetterPhotoCount = 0,
     required this.byteLength,
+    this.savedLocation,
   });
 
   final String fileName;
@@ -27,6 +29,7 @@ class BackupExportSummary {
   final int notePhotoCount;
   final int futureLetterPhotoCount;
   final int byteLength;
+  final String? savedLocation;
 
   String get formattedSize {
     if (byteLength < 1024) return '$byteLength B';
@@ -188,8 +191,17 @@ class BackupService {
       totalDocs += list.length;
     }
 
-    // Trên Android/Desktop ghi ra file tạm để Share Sheet nhận diện chuẩn (lưu thẳng lên Google Drive / Tệp!)
-    // Trên Web dùng XFile.fromData + downloadFallbackEnabled: true để tải thẳng xuống trình duyệt.
+    // 1. Trên Android: lưu trực tiếp 1 bản vĩnh viễn vào thư mục công khai `Downloads/LifeLog/`
+    //    để người dùng luôn tìm thấy ngay trong trình quản lý Tệp (Downloads), ngay cả khi đóng bảng chia sẻ!
+    final savedDownloadsPath = await DeviceBridgeService.instance
+        .saveFileToDownloads(
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: 'application/json',
+    );
+
+    // 2. Đồng thời mở Share Sheet (để tiện đẩy thêm 1 bản lên Google Drive / gửi máy khác)
+    //    hoặc tải trực tiếp vào Downloads trên trình duyệt Web.
     XFile shareFile;
     if (!kIsWeb) {
       final tempPath =
@@ -233,6 +245,8 @@ class BackupService {
       notePhotoCount: notePhotos.length,
       futureLetterPhotoCount: letterPhotos.length,
       byteLength: bytes.length,
+      savedLocation: savedDownloadsPath ??
+          (kIsWeb ? 'Thư mục Tải xuống (Downloads)/$fileName' : null),
     );
   }
 

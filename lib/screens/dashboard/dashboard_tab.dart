@@ -4,9 +4,13 @@ import '../../models/activity_model.dart';
 import '../../models/daily_todo_model.dart';
 import '../../models/day_counter_model.dart';
 import '../../models/gamification_model.dart';
+import '../../models/journal_entry_model.dart';
+import '../../models/moment_model.dart';
 import '../../models/quote_model.dart';
 import '../../widgets/activities_card.dart';
+import '../../widgets/daily_ritual_card.dart';
 import '../../widgets/day_counters_card.dart';
+import '../../widgets/on_this_day_card.dart';
 import '../../widgets/premium_ui.dart';
 import '../../widgets/quote_banner_card.dart';
 import '../../widgets/today_todos_card.dart';
@@ -22,6 +26,9 @@ class DashboardTab extends StatelessWidget {
     required this.personalQuotes,
     this.dismissedSystemQuoteIds = const <String>{},
     required this.todosForDay,
+    this.yesterdayPendingTodos = const <DailyTodoModel>[],
+    this.journalEntries = const <JournalEntryModel>[],
+    this.moments = const <MomentModel>[],
     required this.activities,
     required this.allActivityLogs,
     required this.counters,
@@ -36,6 +43,9 @@ class DashboardTab extends StatelessWidget {
     required this.onAddTodo,
     required this.onToggleTodo,
     required this.onDeleteTodo,
+    this.onCarryOverYesterdayTodos,
+    this.onSaveQuickJournal,
+    this.onOpenTab,
     required this.onCreateActivity,
     required this.onUpdateActivity,
     required this.onArchiveActivity,
@@ -52,6 +62,9 @@ class DashboardTab extends StatelessWidget {
   final List<QuoteModel> personalQuotes;
   final Set<String> dismissedSystemQuoteIds;
   final List<DailyTodoModel> todosForDay;
+  final List<DailyTodoModel> yesterdayPendingTodos;
+  final List<JournalEntryModel> journalEntries;
+  final List<MomentModel> moments;
   final List<ActivityModel> activities;
   final List<ActivityLogModel> allActivityLogs;
   final List<DayCounterModel> counters;
@@ -67,6 +80,11 @@ class DashboardTab extends StatelessWidget {
   final Future<void> Function(String title) onAddTodo;
   final Future<void> Function(DailyTodoModel todo) onToggleTodo;
   final Future<void> Function(String todoId) onDeleteTodo;
+  final Future<void> Function(List<DailyTodoModel> todos)?
+      onCarryOverYesterdayTodos;
+  final Future<void> Function(String content, JournalMood? mood)?
+      onSaveQuickJournal;
+  final void Function(int tabIndex, {String? isoDate})? onOpenTab;
 
   final Future<void> Function({
     required String name,
@@ -110,6 +128,10 @@ class DashboardTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final todosDoneToday = todosForDay.where((t) => t.isCompleted).length;
+    final journalCountForDay =
+        journalEntries.where((j) => j.entryDate == selectedDate).length;
+
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -119,6 +141,22 @@ class DashboardTab extends StatelessWidget {
           child: XpStreakCard(summary: gamification),
         ),
         const SizedBox(height: 14),
+        if (onSaveQuickJournal != null)
+          DailyRitualCard(
+            selectedDate: selectedDate,
+            todosTotalToday: todosForDay.length,
+            todosDoneToday: todosDoneToday,
+            journalCountToday: journalCountForDay,
+            onAddPriorityTodo: onAddTodo,
+            onSaveQuickJournal: onSaveQuickJournal!,
+          ),
+        if (journalEntries.isNotEmpty || moments.isNotEmpty)
+          OnThisDayCard(
+            selectedDate: selectedDate,
+            journalEntries: journalEntries,
+            moments: moments,
+            onOpenTab: onOpenTab,
+          ),
         StaggeredFadeSlide(
           index: 1,
           child: QuoteBannerCard(
@@ -138,9 +176,11 @@ class DashboardTab extends StatelessWidget {
           child: TodayTodosCard(
             selectedDate: selectedDate,
             todos: todosForDay,
+            yesterdayPendingTodos: yesterdayPendingTodos,
             onAddTodo: onAddTodo,
             onToggleTodo: onToggleTodo,
             onDeleteTodo: onDeleteTodo,
+            onCarryOverYesterdayTodos: onCarryOverYesterdayTodos,
           ),
         ),
         const SizedBox(height: 14),

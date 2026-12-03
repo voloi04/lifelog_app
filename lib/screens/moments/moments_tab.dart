@@ -10,6 +10,7 @@ import '../../models/permanent_note_model.dart';
 import '../../services/device_bridge_service.dart';
 import '../../services/moment_photo_cache.dart';
 import '../../widgets/cute_date_time_picker.dart';
+import '../../widgets/global_search_sheet.dart';
 import '../../widgets/note_video_player_dialog.dart';
 import '../../widgets/premium_ui.dart';
 
@@ -58,6 +59,16 @@ class _MomentsTabState extends State<MomentsTab> {
   bool _newestFirst = true; // Mặc định khoảnh khắc mới trên đầu
   _MomentViewMode _viewMode = _MomentViewMode.feed;
   int? _preferredGridColumns; // null => tự chọn 5 cột (4 cột nếu màn quá hẹp <360dp)
+  int? _selectedYear; // null => hiển thị tất cả các năm
+  bool _showSearch = false;
+  String _searchQuery = '';
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   int _resolveGridColumns(double screenWidth) {
     if (_preferredGridColumns != null) return _preferredGridColumns!;
@@ -1438,21 +1449,49 @@ class _MomentsTabState extends State<MomentsTab> {
     final screenWidth = MediaQuery.of(context).size.width;
     final gridCols = _resolveGridColumns(screenWidth);
 
-    final sorted = MomentModel.sortMoments(
+    final availableYears = widget.moments
+        .map((m) => m.momentDate.length >= 4
+            ? int.tryParse(m.momentDate.substring(0, 4))
+            : null)
+        .whereType<int>()
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+    final activeYear =
+        (_selectedYear != null && availableYears.contains(_selectedYear))
+            ? _selectedYear
+            : null;
+    final foldedQuery = foldVietnameseSearch(_searchQuery);
+
+    final allSorted = MomentModel.sortMoments(
       widget.moments,
       newestFirst: _newestFirst,
     );
-    final totalPhotos = widget.moments.fold<int>(
+    final sorted = allSorted.where((m) {
+      if (activeYear != null && !m.momentDate.startsWith('$activeYear-')) {
+        return false;
+      }
+      if (foldedQuery.isNotEmpty) {
+        final haystack = foldVietnameseSearch(
+          '${m.caption} ${m.momentDate} ${AppDateUtils.formatVn(m.momentDate)}',
+        );
+        if (!haystack.contains(foldedQuery)) return false;
+      }
+      return true;
+    }).toList();
+    final hasActiveFilter = activeYear != null || foldedQuery.isNotEmpty;
+
+    final totalPhotos = sorted.fold<int>(
       0,
       (sum, m) => sum + m.photoCount,
     );
-    final totalVideos = widget.moments.fold<int>(
+    final totalVideos = sorted.fold<int>(
       0,
       (sum, m) => sum + m.videoCount,
     );
     final headerMediaSummary = totalVideos > 0
-        ? '${widget.moments.length} kỷ niệm · ${totalPhotos > 0 ? '$totalPhotos ảnh · ' : ''}$totalVideos video'
-        : '${widget.moments.length} kỷ niệm · $totalPhotos hình';
+        ? '${sorted.length} kỷ niệm · ${totalPhotos > 0 ? '$totalPhotos ảnh · ' : ''}$totalVideos video'
+        : '${sorted.length} kỷ niệm · $totalPhotos hình';
 
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -1590,6 +1629,27 @@ class _MomentsTabState extends State<MomentsTab> {
                                     setState(() => _newestFirst = false);
                                   },
                                 ),
+                                const SizedBox(width: 6),
+                                _MomentFilterPill(
+                                  icon: _showSearch || foldedQuery.isNotEmpty
+                                      ? Icons.search_off_rounded
+                                      : Icons.search_rounded,
+                                  label: foldedQuery.isNotEmpty ? 'Đang tìm' : 'Tìm',
+                                  active: _showSearch || foldedQuery.isNotEmpty,
+                                  accent: AppTheme.aquaSplashDeep,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      if (_showSearch) {
+                                        _showSearch = false;
+                                        _searchQuery = '';
+                                        _searchCtrl.clear();
+                                      } else {
+                                        _showSearch = true;
+                                      }
+                                    });
+                                  },
+                                ),
                               ],
                             ),
                           ),
@@ -1639,6 +1699,77 @@ class _MomentsTabState extends State<MomentsTab> {
                         ),
                       ],
                     ),
+
+                    // Ô tìm kiếm nhanh theo chú thích hoặc ngày tháng trong Khoảnh khắc
+                    if (_showSearch) ...[
+                      const SizedBox(height: 9),
+                      TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _searchQuery = v),
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Tìm theo chú thích, ngày (VD: Đà Lạt, 2026)...',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: AppTheme.aquaSplashDeep,
+                          ),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Xóa từ khóa',
+                                  icon: const Icon(Icons.close_rounded, size: 17),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                      ),
+                    ],
+
+                    // Hàng chọn lọc theo Năm (Tất cả / 2026 / 2025...)
+                    if (availableYears.isNotEmpty) ...[
+                      const SizedBox(height: 9),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _MomentFilterPill(
+                              icon: Icons.auto_awesome_motion_rounded,
+                              label: 'Tất cả (${widget.moments.length})',
+                              active: activeYear == null,
+                              accent: AppTheme.aquaSplashDeep,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _selectedYear = null);
+                              },
+                            ),
+                            for (final y in availableYears) ...[
+                              const SizedBox(width: 6),
+                              _MomentFilterPill(
+                                icon: Icons.calendar_today_rounded,
+                                label: '$y',
+                                active: activeYear == y,
+                                accent: AppTheme.accentPink,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(
+                                    () => _selectedYear =
+                                        activeYear == y ? null : y,
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
 
                     // Khi đang ở chế độ Lưới ô: cho chọn nhanh 3 / 4 / 5 ô ngang cho vừa mắt màn hình
                     if (_viewMode == _MomentViewMode.grid) ...[
@@ -1708,8 +1839,83 @@ class _MomentsTabState extends State<MomentsTab> {
           ),
         ),
 
-        // 2. Nội dung Khoảnh khắc (Trống / Bình thường / Ô lưới)
-        if (sorted.isEmpty)
+        // 2. Nội dung Khoảnh khắc (Trống / Không khớp bộ lọc / Bình thường / Ô lưới)
+        if (sorted.isEmpty && hasActiveFilter)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+            sliver: SliverToBoxAdapter(
+              child: DepthCard(
+                padding:
+                    const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppTheme.aquaSplash.withValues(alpha: 0.22),
+                      ),
+                      child: const Icon(
+                        Icons.search_off_rounded,
+                        size: 26,
+                        color: AppTheme.aquaSplashDeep,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Không có khoảnh khắc khớp bộ lọc',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Thử đổi năm hoặc xóa từ khóa để xem lại toàn bộ kỷ niệm của bạn.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        _searchCtrl.clear();
+                        setState(() {
+                          _selectedYear = null;
+                          _searchQuery = '';
+                          _showSearch = false;
+                        });
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.aquaSplashDeep,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.filter_alt_off_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                      label: const Text(
+                        'Xóa bộ lọc',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else if (sorted.isEmpty)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
             sliver: SliverToBoxAdapter(

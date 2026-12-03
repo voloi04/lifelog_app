@@ -1,93 +1,95 @@
-# LifeLog — Ứng dụng Kỷ luật Cá nhân, Nhật ký & Kết nối Bạn bè
+# LifeLog v1.1.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc & Kết nối Bạn bè
 
-> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, giúp bạn theo dõi thói quen hằng ngày, quản lý công việc theo Ma trận Eisenhower, viết nhật ký cuốn tập, gửi thư cho tương lai, lưu giữ khoảnh khắc ảnh gốc HD, kết bạn lập **Nhóm Thử thách Kỷ luật** và theo dõi hành trình trưởng thành theo hệ thống **100 Cấp độ RPG**.
+> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, mang ngôn ngữ thiết kế **Nunito Sans** kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink**, giúp bạn xây dựng kỷ luật mỗi ngày, ghi chép nhật ký 10 cảm xúc, quản lý công việc theo Ma trận Eisenhower, lưu giữ khoảnh khắc ảnh/video HD cục bộ, xuất thẻ tổng kết **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
 
 ---
 
-## Tính năng nổi bật
+## Điểm nổi bật trên phiên bản v1.1.0
+
+- **Hệ thống RPG 100 Cấp độ · 8 Bậc Danh hiệu cao cấp**: Khung viền kim loại, ánh sáng hào quang và màu sắc riêng theo từng bậc (*Tân binh Khởi hành* → *Huyền thoại Kỷ luật* **Tím Hoàng Gia** ở LV.90 → *Đấng Sáng Tạo Kỷ Nguyên* ở LV.100).
+- **Chuỗi Streak kiểu Duolingo + Khiên băng bảo vệ**: Đạt mỗi **7 ngày liên tiếp** tự tặng **+1 Khiên băng** (tối đa 2 khiên), tự động cứu chuỗi khi lỡ quên 1 ngày lẻ.
+- **Màn hình Ăn mừng Pháo giấy theo cấp bậc**: Tự bật khi Lên Cấp, Thăng Bậc mới hoặc chạm mốc Streak (`3, 7, 14, 30, 60, 100, 365 ngày`) — cấp bậc càng cao hiệu ứng tia sáng, vòng huy chương & pháo giấy càng rực rỡ, hỗ trợ **Lưu ảnh khoe HD** & **Chia sẻ**.
+- **Nhật ký 10 Cảm xúc & Lịch nhiệt Cảm xúc (30 ngày)**: Gắn 1 trong 10 cảm xúc (`😄 🥰 🤩 😎 😌 🙂 😴 😢 😣 😤`) khi viết Nhật ký; mỗi ô ngày trên Lịch nhiệt tự động hiển thị **cảm xúc xuất hiện nhiều nhất trong ngày đó**.
+- **LifeLog Wrapped (Sáng & Tối có hiệu ứng)**: Tổng kết hành trình theo **Tháng** hoặc **Cả Năm** với 2 phong cách **Pearl Light** & **Cosmic Dark**, hiệu ứng aurora chuyển động và xuất ảnh 3x HD.
+- **Nghi thức 30 giây Đầu ngày / Cuối ngày, Ngày này năm xưa & Chuyển việc hôm qua**: Giảm tối đa thao tác thủ công để biến việc ghi chép mỗi ngày thành thói quen tự nhiên.
+- **Âm thanh phản hồi nhẹ & Giờ nhắc cá nhân hóa**: Tùy chỉnh giờ nhắc Việc cần làm / Giữ chuỗi Streak, âm thanh ting/bụp dịu tai (chỉ tự im khi máy ở chế độ Im lặng hoàn toàn).
+- **Tìm kiếm nhanh toàn app (không dấu)** & **Hướng dẫn sử dụng từng chức năng** tích hợp ngay trong Cài đặt.
+- **Sao lưu JSON toàn diện lưu thẳng `Downloads/LifeLog`**: Đóng gói toàn bộ dữ liệu + ảnh HD (Khoảnh khắc, Ghi chú Vĩnh viễn & Thư Tương lai) trong 1 file duy nhất, kết hợp khóa **PIN 4 số + Vân tay**.
+
+---
+
+## Chi tiết từng phân khu
 
 ### 1. Tổng quan (Dashboard)
-- **Hệ thống RPG 100 Cấp độ & 8 Bậc Danh hiệu** (*Tân binh Khởi hành* → *Đấng Sáng Tạo Kỷ Nguyên* ở Cấp 100, sau Cấp 100 vẫn tiếp tục tích lũy XP).
-- **Chuỗi Streak 5 ô** & thanh kinh nghiệm cầu vồng cập nhật tức thì từ **7 nguồn kỷ luật**:
-  - Hoàn thành Việc cần làm (`+10 XP`)
-  - Ghi nhận `+1` Hoạt động (`+8 XP`)
-  - Hoàn thành Mục tiêu Ma trận (`+15 XP`)
-  - Cập nhật Hồ sơ Chỉ số (`+5 XP`)
-  - Viết dòng Nhật ký (`+12 XP`)
-  - Đăng Khoảnh khắc ảnh (`+20 XP`)
-  - Chinh phục Mục tiêu Cuộc đời (`+50 XP`)
-- **Khung Chào ngày mới & Kho Câu truyền cảm hứng** cá nhân.
-- **Việc cần làm hôm nay**: Chạm vòng tròn để hoàn thành, chạm nội dung để xem chi tiết / hoàn thành / xóa.
-- **Hoạt động (`+1`)**: Bấm `+1` ghi nhận nhanh, chạm vào nội dung để xem 4 bộ đếm chi tiết (Tuần, Tháng, Năm, Tổng), ghi nhận kèm giờ & ghi chú, sửa/lịch sử/lưu trữ/xóa.
-- **Đếm ngày**: Mặc định tự tạo mốc **`Số ngày đã sống`** dựa theo ngày tháng năm sinh lúc đăng ký; hỗ trợ cả đếm xuôi (`SINCE`) và đếm ngược (`UNTIL`).
+- **Thẻ RPG Cấp độ & Streak**: Tích lũy XP tự động từ **7 nguồn kỷ luật** (Việc cần làm `+10 XP`, Hoạt động `+8 XP`, Ma Trận `+15 XP`, Chỉ số `+5 XP`, Nhật ký `+12 XP`, Khoảnh khắc `+20 XP`, Mục tiêu Cuộc đời `+50 XP`), hiển thị số **Khiên băng** & 5 ô ngày Streak.
+- **Nghi thức 30 giây**: Buổi sáng nhắc nhập nhanh 1 mục tiêu ưu tiên số 1; buổi tối từ 17:00 nhắc chạm nhanh 1 trong 10 biểu tượng cảm xúc (gọn gàng không chữ) và ghi 1 câu khép ngày.
+- **Ngày này năm xưa (On This Day)**: Khơi gợi lại Nhật ký & Khoảnh khắc cùng ngày của các năm trước (hoặc 1 tháng trước).
+- **Kho Câu truyền cảm hứng**: Có thể thêm câu cá nhân, xóa hoặc khôi phục lại câu nói mặc định không thích.
+- **Việc cần làm hôm nay**: Tự nhắc **Chuyển việc chưa xong hôm qua sang hôm nay** chỉ với 1 chạm; chạm vòng tròn để hoàn thành, chạm nội dung xem chi tiết.
+- **Hoạt động (`+1`) & Đếm ngày**: Bấm `+1` ghi nhận tức thì, xem chi tiết 4 bộ đếm (Tuần/Tháng/Năm/Tổng), tự động có mốc *Số ngày đã sống* theo ngày sinh.
 
 ### 2. Ma trận Eisenhower
-- Chia công việc/mục tiêu theo 4 ô ưu tiên màu sắc riêng (**Q1 Làm ngay**, **Q2 Lên lịch**, **Q3 Ủy quyền**, **Q4 Loại bỏ**), hỗ trợ ngày hạn chót và hoàn thành trực tiếp trong xem chi tiết.
+- Phân loại công việc theo 4 ô ưu tiên (**Q1 Làm ngay**, **Q2 Lên lịch**, **Q3 Ủy quyền**, **Q4 Loại bỏ**) kèm bộ chọn ngày giờ cute và đặt **số phút nhắc trước tùy ý** (thông báo hoạt động ngay cả khi tắt app).
 
-### 3. Nhật ký, Thư gửi Tương lai, Ghi chú Vĩnh viễn & Mục tiêu Cuộc đời
-- **Nhật ký mỗi ngày**: Trang giấy cuốn tập có đường lề & kẻ ngang, tách trang theo từng ngày, hỗ trợ **Xem nhiều ngày** kèm tìm kiếm & lọc 7/30 ngày.
-- **Thư gửi Tương lai**: Chọn ngày tháng năm tương lai, niêm phong ẩn nội dung cho tới đúng ngày nhận với quy tắc khóa chặt (`>1 năm`: sửa 30 ngày đầu; `7 ngày–1 năm`: sửa 7 ngày đầu; `<7 ngày`: khóa ngay; cấm rút ngắn ngày nhận).
-- **Ghi chú Vĩnh viễn**: Chia thành nhiều **Phần / Chủ đề tách biệt** (VD: *Java Language*, *Tiếng Anh*, *Ý tưởng*...) và đính kèm **Ảnh thư viện, Chụp ảnh & Video** (lưu 100% cục bộ trên máy, hỗ trợ phóng to ảnh & phát video trực tiếp).
-- **Mục tiêu Cuộc đời**: Phân loại theo **Của năm**, **1–3 năm**, **Cả đời** kết hợp **Phần tùy chỉnh riêng**, kèm **Checklist các chặng thực hiện** tính tiến độ `%`.
+### 3. Nhật ký, Ghi chú Vĩnh viễn, Thư gửi Tương lai & Mục tiêu Cuộc đời
+- **Nhật ký mỗi ngày**: Trang vở kẻ ngang tách trang theo ngày, hỗ trợ 10 cảm xúc, xem nhiều ngày & tìm kiếm nhanh.
+- **Ghi chú Vĩnh viễn**: Chia theo nhiều Phần/Chủ đề tách biệt, đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
+- **Thư gửi Tương lai**: Niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận.
+- **Mục tiêu Cuộc đời**: Phân loại *Của năm / 1–3 năm / Cả đời* + phần tùy chỉnh & Checklist tiến độ `%`.
 
 ### 4. Hồ sơ Chỉ số
-- Theo dõi các chỉ số sức khỏe, tài chính & mục tiêu định lượng (mặc định có chỉ số mẫu vui vẻ *Số dư tài khoản: 0 VND*), tự tính **BMI** chuẩn cho cả `cm` và `m`, vẽ biểu đồ đường cong mượt.
+- Theo dõi chỉ số Sức khỏe & Tài chính, tự tính **BMI** cho cả `cm` và `m`, vẽ biểu đồ biến thiên trực quan.
 
-### 5. Khoảnh khắc (Photo Diary)
-- Đăng nhiều ảnh gốc **100% HD** lưu trực tiếp trên bộ nhớ thiết bị (không tốn dung lượng Cloud, tốc độ mở tức thì), hỗ trợ chế độ xem **Bình thường** (vuốt ngang từng ảnh) và **Ô lưới** (3 / 4 / 5 ô), lọc Mới nhất / Cũ nhất và phóng to ảnh toàn màn hình.
+### 5. Khoảnh khắc (Photo & Video Diary)
+- Đăng tối đa **10 ảnh/video HD** mỗi kỷ niệm (lưu 100% cục bộ không tốn dung lượng Cloud), xem dạng **Bình thường** hoặc **Ô lưới (3/4/5 ô)**, lọc nhanh theo **Năm (`2026`, `2025`...)** và tìm kiếm theo chú thích/ngày.
 
 ### 6. Lịch LifeLog
-- Lịch **Âm–Dương Việt Nam** tính toán động chính xác giai đoạn 1900–2100+, chọn ngày nhanh, đánh dấu ngày sao ⭐, xem việc & hoạt động theo ngày, hỗ trợ Admin chỉnh sửa ngày lễ hệ thống.
+- Lịch **Âm–Dương Việt Nam** động chính xác 1900–2100+, tích hợp **70+ ngày lễ Việt Nam & Quốc tế** (Ngày Văn hóa Việt Nam 24/11, Halloween 31/10, Quốc tế Nam giới 19/11...), đánh dấu sao ⭐, tự động **thu gọn** khi một ngày có quá nhiều mục (> 3 mục).
 
 ### 7. Bạn bè & Nhóm Thử thách Kỷ luật
-- **Kết bạn bằng `@username`**: Tìm bạn bè, gửi/duyệt lời mời kết bạn, sao chép nhanh `@username` của mình.
-- **Thử thách Nhóm Kỷ luật**: Tạo nhóm cùng bạn bè (VD: *Chạy bộ 30 ngày*, *Đọc sách 21 ngày*...), bấm `+1 Hôm nay` check-in chung, xem tiến độ & chuỗi Streak từng người và bấm **Nhắc nhẹ** người chưa hoàn thành.
-- **Gửi thư & Thư Hẹn Ngày cho Bạn bè**: Gửi thư ngay lập tức hoặc chọn **Hẹn ngày mở thư** (niêm phong kín cho tới đúng ngày hẹn mới mở khóa cho bạn bè đọc).
-- **Nhắc nhở & Gợi ý Hoạt động**: Gợi ý một hoạt động kèm lời cổ vũ; bạn bè bấm 1 nút **`Thêm vào Hoạt động`** để nhận luôn về danh sách của mình.
+- Kết bạn qua `@username` hoặc mục **Đề xuất kết bạn**, hiển thị đồng bộ **Level, khung bậc danh hiệu, chuỗi Streak & Avatar** mới nhất của bạn bè.
+- Lập **Nhóm Thử thách Kỷ luật** check-in chung hằng ngày kèm minh chứng ảnh/video, gửi **Thư hẹn ngày** & **Gợi ý Hoạt động** 1 chạm.
 
 ### 8. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
-- Đặt ngay trước tab **Thống kê**, áp dụng phân quyền **3 cấp chặt chẽ** (bảo vệ cả giao diện lẫn Cloud Firestore Security Rules):
-  1. **Admin của Admin (Tối cao)**: Duy nhất 1 tài khoản (`17vovanloi@gmail.com`) — toàn quyền cấp & gỡ quyền Admin cho các tài khoản khác.
-  2. **Quản trị viên (Admin)**: Mở trang Admin, gửi Thông báo Hệ thống (màu đỏ), cấp quyền Admin cho Thành viên — **không thể gỡ quyền Admin lẫn nhau**.
-  3. **Thành viên (User)**: Không hiển thị trang Admin.
-- **Gửi Thông báo Hệ thống (Màu đỏ)**: Phát thông báo quan trọng tới **Hộp thư & Thông báo** của mọi tài khoản.
+- Phân quyền **3 cấp chặt chẽ** (bảo vệ cả UI lẫn Cloud Firestore Security Rules): **Super Admin (`17vovanloi@gmail.com`)** → **Admin** → **Thành viên**. Hỗ trợ phát Thông báo Hệ thống màu đỏ và xử lý thư hỗ trợ người dùng.
 
-### 9. Hộp thư & Thông báo trên Header + Thống kê All + Cài đặt
-- **Hộp thư trên Header**: Tổng hợp Thư tương lai đã tới, Tin nhắn & Gợi ý từ bạn bè và Thông báo Hệ thống màu đỏ; hỗ trợ **Tick đã xem**, **Đã xem hết** và **Xóa thư khỏi hộp thư cá nhân**.
-- **Thống kê All** *(luôn ở vị trí cuối cùng)*: Biểu đồ kỷ luật 12 tháng, ngày tích cực và KPI đồng bộ đủ 7 nguồn.
-- **Cài đặt & Tài khoản**: Xem/đổi Ảnh đại diện, đổi Tên hiển thị, đổi `@username` (khóa 7 ngày sau mỗi lần đổi), gửi/kiểm tra xác thực Email, Đổi/Đặt mật khẩu, Quên mật khẩu (bắt buộc email đã xác thực), chọn **Hình nền ứng dụng** (6 chủ đề + ảnh cá nhân), **Chế độ Tối/Sáng**, bộ chọn **16 triệu màu 2D HSV + HEX**, và **Xuất / Nhập sao lưu `.json`** (+ ảnh HD) lưu máy hoặc Google Drive.
+### 9. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
+- **Thống kê All**: Biểu đồ 12 tháng, **Lịch nhiệt Cảm xúc (30 ngày)** hiển thị cảm xúc chủ đạo mỗi ngày, và **LifeLog Wrapped** (Sáng/Tối).
+- **Thanh tiêu đề**: Chọn ngày nhanh, Hộp thư thông báo, **Kính lúp Tìm kiếm toàn app** và Avatar mở Cài đặt.
+- **Cài đặt**: Hồ sơ Lý lịch cá nhân, Đổi Avatar/Username, Xác thực Email & Mật khẩu, Hình nền & Dark Mode, Tùy chỉnh giờ nhắc & Âm thanh phản hồi, Khóa PIN + Vân tay, **Hướng dẫn sử dụng chi tiết**, Xuất/Nhập sao lưu JSON (`Downloads/LifeLog`), Đặt lại dữ liệu (`RESET`) và thông tin Admin (`17vovanloi@gmail.com`).
 
 ---
 
-## Hướng dẫn cài đặt & sử dụng
+## Hướng dẫn cài đặt
 
-### Cách 1: Cài trực tiếp trên điện thoại Android (APK)
-1. Tải file `LifeLog.apk` từ mục **Releases** của kho lưu trữ (hoặc file `LifeLog.apk` sau khi build).
-2. Mở file trên điện thoại Android → cho phép cài đặt từ nguồn này → bấm **Cài đặt**.
-3. Mở app **LifeLog**, đăng ký bằng **Tên hiển thị + Username + Ngày tháng năm sinh + Email + Mật khẩu** (hoặc đăng nhập nhanh bằng **Google**).
-4. Kiểm tra email để bấm liên kết **Xác thực Email** (để mở tính năng Quên mật khẩu an toàn).
+### Cách 1: Cài trực tiếp trên Android (Khuyên dùng)
+1. Tải file **`LifeLog.apk`** mới nhất tại mục **Releases** trên GitHub: `https://github.com/voloi04/lifelog_app/releases`.
+2. Mở file trên điện thoại Android → cho phép cài đặt từ nguồn này → bấm **Cài đặt** (từ v1.0.0 trở đi dùng chung khóa ký `lifelog-release.jks`, có thể cài đè trực tiếp không mất dữ liệu).
+3. Đăng ký tài khoản mới hoặc đăng nhập Google và xác thực email trong Cài đặt.
 
-### Cách 2: Chạy trực tiếp từ mã nguồn (Android Studio / VS Code)
-Yêu cầu: **Flutter SDK 3.50+** (Dart `^3.14`), đã cấu hình Firebase (`lib/firebase_options.dart` & `android/app/google-services.json`).
+### Cách 2: Chạy & Build từ mã nguồn
+Yêu cầu **Flutter SDK 3.50+** (Dart `^3.14`), đã đặt `lib/firebase_options.dart`, `android/app/google-services.json`, và (khi build release ký riêng) `android/key.properties` + `android/app/lifelog-release.jks`.
 
 ```bash
-# 1. Tải các gói phụ thuộc
+# 1. Cài dependencies
 flutter pub get
 
-# 2. Chạy trên trình duyệt Chrome (Web) — hoặc chọn Chrome (web) trong Android Studio rồi bấm Run
+# 2. Chạy trên Web hoặc thiết bị Android
 flutter run -d chrome
-
-# 3. Chạy trên điện thoại Android đang cắm cáp USB
 flutter run
 
-# 4. Kiểm tra phân tích tĩnh & chạy toàn bộ bài test
-flutter analyze
+# 3. Kiểm tra phân tích tĩnh & toàn bộ 40+ bài test
+dart analyze
 flutter test
 
-# 5. Đóng gói bản cài đặt Android Release APK
+# 4. Build bản Android Release APK
 flutter build apk --release
 ```
 
-### Đọc thêm tài liệu mã nguồn
-- Xem chi tiết kiến trúc mã nguồn, chức năng từng file & cách mở rộng tính năng tại **[CODE_GUIDE.md](CODE_GUIDE.md)**.
-- Xem nhật ký kiến trúc & giới hạn kỹ thuật tại **[AI_CONTEXT.md](AI_CONTEXT.md)**.
+### Tài liệu kỹ thuật liên quan
+- [CODE_GUIDE.md](CODE_GUIDE.md) — Kiến trúc mã nguồn & hướng dẫn mở rộng.
+- [AI_CONTEXT.md](AI_CONTEXT.md) — Nhật ký kiến trúc & quy ước kỹ thuật.
+
+---
+
+**Phát triển & Quản trị**: Võ Văn Lợi · Liên hệ: `17vovanloi@gmail.com`

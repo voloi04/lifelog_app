@@ -25,6 +25,8 @@ import '../../models/social_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/lifelog_repository.dart';
 import '../../services/notification_service.dart';
+import '../../services/sound_feedback_service.dart';
+import '../../widgets/celebration_modal.dart';
 import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/global_search_sheet.dart';
 import '../../widgets/premium_ui.dart';
@@ -116,6 +118,11 @@ class _HomeShellState extends State<HomeShell>
   List<AdminSupportMessageModel> _adminSupportMessages = const [];
   List<AdminSupportMessageModel> _mySentAdminMessages = const [];
   String _lastPublicProfileSig = '';
+  Timer? _celebrationSettleTimer;
+  bool _initialStreamsSettled = false;
+  bool _celebrationDialogOpen = false;
+  int _lastEvaluatedXp = -1;
+  int _lastEvaluatedStreak = -1;
 
   List<_LifeLogModuleSpec> get _visibleModules =>
       _kLifeLogModules.where((m) => !m.adminOnly || _isAdmin).toList();
@@ -147,6 +154,11 @@ class _HomeShellState extends State<HomeShell>
     _futureLettersBroadcast = _repo.watchAllFutureLetters().asBroadcastStream();
     _bootstrapUser();
     _subscribeStreams();
+    SoundFeedbackService.instance.init();
+    NotificationService.instance.loadReminderPreferences();
+    _celebrationSettleTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) _initialStreamsSettled = true;
+    });
     _notifTapSub = NotificationService.instance.onNotificationTap.listen(
       _handleNotificationPayload,
     );
@@ -370,6 +382,7 @@ class _HomeShellState extends State<HomeShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _celebrationSettleTimer?.cancel();
     _tabAnimCtrl.dispose();
     _notifTapSub?.cancel();
     _accountsSub?.cancel();
@@ -587,6 +600,41 @@ class _HomeShellState extends State<HomeShell>
       displayName: displayName,
       username: _username,
     );
+  }
+
+  void _checkCelebrationIfNeeded(
+    GamificationSummary gamification,
+    String displayName,
+  ) {
+    if (!_initialStreamsSettled || _celebrationDialogOpen) return;
+    if (gamification.totalXp == _lastEvaluatedXp &&
+        gamification.currentStreak == _lastEvaluatedStreak) {
+      return;
+    }
+    _lastEvaluatedXp = gamification.totalXp;
+    _lastEvaluatedStreak = gamification.currentStreak;
+    CelebrationTracker.evaluate(
+      uid: widget.user.uid,
+      summary: gamification,
+    ).then((event) {
+      if (event == null || !mounted || _celebrationDialogOpen) return;
+      _celebrationDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          _celebrationDialogOpen = false;
+          return;
+        }
+        try {
+          await showCelebrationModal(
+            context,
+            event: event,
+            displayName: displayName,
+          );
+        } finally {
+          _celebrationDialogOpen = false;
+        }
+      });
+    });
   }
 
   String _normalizeActivityTitle(String value) =>
@@ -1000,6 +1048,9 @@ class _HomeShellState extends State<HomeShell>
           wallpaperController: widget.wallpaperController,
           initialUsername: _username,
           initialAvatarBytes: _avatarBytes,
+          onReminderSettingsChanged: () {
+            if (mounted) setState(() {});
+          },
         ),
       ),
     );
@@ -1009,6 +1060,27 @@ class _HomeShellState extends State<HomeShell>
   Widget build(BuildContext context) {
     final todosForSelectedDay =
         _todos.where((t) => t.targetDate == _selectedDate).toList();
+    final todayIso = AppDateUtils.todayIso();
+    final yesterdayPendingTodos = _selectedDate == todayIso
+        ? () {
+            final yesterdayIso = AppDateUtils.toIsoDate(
+              DateTime.now().subtract(const Duration(days: 1)),
+            );
+            final todayNormalizedTitles = todosForSelectedDay
+                .map((t) => t.title.trim().toLowerCase())
+                .toSet();
+            return _todos
+                .where(
+                  (t) =>
+                      t.targetDate == yesterdayIso &&
+                      !t.isCompleted &&
+                      !todayNormalizedTitles.contains(
+                        t.title.trim().toLowerCase(),
+                      ),
+                )
+                .toList();
+          }()
+        : const <DailyTodoModel>[];
 
     final gamification = _repo.computeGamification(
       allTodos: _todos,
@@ -1077,6 +1149,7 @@ class _HomeShellState extends State<HomeShell>
                 widget.user.email?.split('@').first ??
                 'LifeLog User')
             .trim();
+    _checkCelebrationIfNeeded(gamification, currentDisplayName);
     final modules = _visibleModules;
     final safeTabIndex = _tabIndex.clamp(0, modules.length - 1);
 
@@ -1089,6 +1162,9 @@ class _HomeShellState extends State<HomeShell>
         personalQuotes: _quotes,
         dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
         todosForDay: todosForSelectedDay,
+        yesterdayPendingTodos: yesterdayPendingTodos,
+        journalEntries: _journalEntries,
+        moments: _moments,
         activities: _activities,
         allActivityLogs: _activityLogs,
         counters: _counters,
@@ -1123,9 +1199,12 @@ class _HomeShellState extends State<HomeShell>
           await _repo.addTodo(title: title, targetDate: _selectedDate);
           if (!mounted) return;
           if (_selectedDate == AppDateUtils.todayIso()) {
+            final t = NotificationService.instance.todoReminderTime;
+            final hhmm =
+                '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
             await NotificationService.instance.ensurePermissionForTimedFeature(
               this.context,
-              featureName: 'Nhắc Việc cần làm lúc 20:00',
+              featureName: 'Nhắc Việc cần làm lúc $hhmm',
             );
           }
         },
@@ -1133,6 +1212,7 @@ class _HomeShellState extends State<HomeShell>
           final becomingDone = !todo.isCompleted;
           await _repo.toggleTodo(todo);
           if (becomingDone) {
+            SoundFeedbackService.instance.playTing();
             _showNotice(
               'Đã hoàn thành việc hôm nay!',
               color: AppTheme.accentEmerald,
@@ -1140,6 +1220,37 @@ class _HomeShellState extends State<HomeShell>
           }
         },
         onDeleteTodo: _repo.deleteTodo,
+        onCarryOverYesterdayTodos: (items) async {
+          final added = await _repo.carryOverTodosToDate(
+            todos: items,
+            targetDate: _selectedDate,
+          );
+          if (added > 0) {
+            SoundFeedbackService.instance.playChime();
+            _showNotice(
+              'Đã chuyển $added việc chưa xong sang hôm nay!',
+              color: AppTheme.aquaSplashDeep,
+            );
+          }
+        },
+        onSaveQuickJournal: (content, mood) async {
+          await _repo.addJournalEntry(
+            content: content,
+            entryDate: _selectedDate,
+            mood: mood,
+          );
+          SoundFeedbackService.instance.playChime();
+          _showNotice(
+            'Đã lưu nghi thức Nhật ký hôm nay!',
+            color: AppTheme.cutePinkDeep,
+          );
+        },
+        onOpenTab: (tabIndex, {isoDate}) {
+          if (isoDate != null && isoDate.isNotEmpty) {
+            setState(() => _selectedDate = isoDate);
+          }
+          _switchTab(tabIndex);
+        },
         onCreateActivity: ({
           required name,
           required colorHex,
@@ -1201,6 +1312,7 @@ class _HomeShellState extends State<HomeShell>
             loggedTime: loggedTime,
             note: note,
           );
+          SoundFeedbackService.instance.playPop();
           _showNotice(
             'Đã ghi nhận $activityName (+1)',
             color: AppTheme.accentEmerald,
@@ -1266,6 +1378,7 @@ class _HomeShellState extends State<HomeShell>
           final becomingDone = !goal.isCompleted;
           await _repo.toggleGoalCompleted(goal);
           if (becomingDone) {
+            SoundFeedbackService.instance.playTing();
             _showNotice(
               'Đã hoàn thành mục tiêu Ma Trận!',
               color: AppTheme.primaryDeep,
@@ -1290,6 +1403,23 @@ class _HomeShellState extends State<HomeShell>
             content: content,
             entryDate: entryDate,
           );
+          SoundFeedbackService.instance.playChime();
+          _showNotice(
+            'Đã lưu dòng nhật ký mới!',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onAddJournalEntryWithMood: ({
+          required content,
+          required entryDate,
+          mood,
+        }) async {
+          await _repo.addJournalEntry(
+            content: content,
+            entryDate: entryDate,
+            mood: mood,
+          );
+          SoundFeedbackService.instance.playChime();
           _showNotice(
             'Đã lưu dòng nhật ký mới!',
             color: AppTheme.primaryDeep,
@@ -1551,6 +1681,7 @@ class _HomeShellState extends State<HomeShell>
           final becomingDone = !goal.isCompleted;
           await _repo.toggleLifeGoalCompleted(goal);
           if (becomingDone) {
+            SoundFeedbackService.instance.playTing();
             _showNotice(
               'Chúc mừng chinh phục Mục tiêu Cuộc đời!',
               color: AppTheme.accentEmerald,
@@ -1742,6 +1873,7 @@ class _HomeShellState extends State<HomeShell>
           final becomingDone = !todo.isCompleted;
           await _repo.toggleTodo(todo);
           if (becomingDone) {
+            SoundFeedbackService.instance.playTing();
             _showNotice(
               'Đã hoàn thành việc trong Lịch!',
               color: AppTheme.accentEmerald,
@@ -1753,6 +1885,7 @@ class _HomeShellState extends State<HomeShell>
           final becomingDone = !goal.isCompleted;
           await _repo.toggleGoalCompleted(goal);
           if (becomingDone) {
+            SoundFeedbackService.instance.playTing();
             _showNotice(
               'Đã hoàn thành mục tiêu Ma Trận!',
               color: AppTheme.primaryDeep,
@@ -1878,6 +2011,9 @@ class _HomeShellState extends State<HomeShell>
         },
         onToggleDisciplineGroupCheckIn: (group) async {
           final checked = await _repo.toggleDisciplineGroupCheckIn(group: group);
+          if (checked) {
+            SoundFeedbackService.instance.playPop();
+          }
           _showNotice(
             checked
                 ? 'Đã Check-in "${group.title}" hôm nay! 🔥'
@@ -2050,6 +2186,7 @@ class _HomeShellState extends State<HomeShell>
         friendMessages: _friendMessages,
         disciplineGroups: _disciplineGroups,
         currentUid: widget.user.uid,
+        displayName: currentDisplayName,
       ),
     ];
 
@@ -2086,56 +2223,9 @@ class _HomeShellState extends State<HomeShell>
                 letterSpacing: -0.4,
               ),
             ),
-            const SizedBox(width: 8),
-            BouncyTap(
-              onTap: () => _openAccountSheet(gamification),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryBrand
-                      .withValues(alpha: isDark ? 0.22 : 0.16),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                    color: AppTheme.primaryBrand.withValues(alpha: 0.30),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.bolt_rounded,
-                      size: 12,
-                      color: AppTheme.accentAmber,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      'LV.${gamification.level}',
-                      style: AppTheme.monoStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: isDark
-                            ? AppTheme.babyBlueMid
-                            : AppTheme.primaryDeep,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
         ),
         actions: [
-          IconButton(
-            onPressed: _openGlobalSearchSheet,
-            tooltip: 'Tìm kiếm nhanh toàn app',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.search_rounded,
-              size: 22,
-              color: isDark ? AppTheme.aquaSplash : AppTheme.aquaSplashDeep,
-            ),
-          ),
           BouncyTap(
             onTap: _pickDate,
             child: Container(
@@ -2178,11 +2268,12 @@ class _HomeShellState extends State<HomeShell>
               ),
             ),
           ),
-          const SizedBox(width: 4),
-          // Nút Hộp thư & Thông báo trên Header (chỉ hiện thư tới & thông báo; tạm ẩn Dark Mode vào Cài đặt)
+          const SizedBox(width: 2),
+          // Nút Hộp thư & Thông báo trên Header
           IconButton(
             onPressed: _openMailboxSheet,
             tooltip: 'Hộp thư & Thông báo',
+            visualDensity: VisualDensity.compact,
             icon: Badge(
               isLabelVisible: unreadDeliveredLetters > 0,
               label: Text('$unreadDeliveredLetters'),
@@ -2198,6 +2289,17 @@ class _HomeShellState extends State<HomeShell>
                     ? AppTheme.accentPink
                     : (isDark ? AppTheme.babyBlueMid : const Color(0xFF334155)),
               ),
+            ),
+          ),
+          // Nút Kính lúp tìm kiếm nhanh nằm giữa Thư và Avatar
+          IconButton(
+            onPressed: _openGlobalSearchSheet,
+            tooltip: 'Tìm kiếm nhanh toàn app',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.search_rounded,
+              size: 22,
+              color: isDark ? AppTheme.aquaSplash : AppTheme.aquaSplashDeep,
             ),
           ),
           Padding(

@@ -681,76 +681,80 @@ class _XpStreakCardState extends State<XpStreakCard>
                     pulse: flamePulse,
                     isDarkSurface: darkCard,
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            AnimatedCountText(
-                              value: summary.currentStreak,
-                              style: AppTheme.monoStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w800,
-                                color: summary.currentStreak > 0
-                                    ? (tier.usesDarkLuxurySurface
-                                        ? const Color(0xFFFF9F43)
-                                        : AppTheme.streakDuoRedOrange)
-                                    : primaryTextColor,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              AnimatedCountText(
+                                value: summary.currentStreak,
+                                style: AppTheme.monoStyle(
+                                  fontSize: 18.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: summary.currentStreak > 0
+                                      ? (tier.usesDarkLuxurySurface
+                                          ? const Color(0xFFFF9F43)
+                                          : AppTheme.streakDuoRedOrange)
+                                      : primaryTextColor,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
+                              const SizedBox(width: 4),
+                              Text(
                                 'ngày streak',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
                                   color: primaryTextColor,
                                 ),
                               ),
-                            ),
-                            if (streakMood.isNotEmpty) ...[
-                              const SizedBox(width: 5),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6.5,
-                                  vertical: 2,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Tooltip(
+                          message:
+                              'Khiên băng bảo vệ (${summary.streakFreezesAvailable}/2): cứ mỗi 7 ngày liên tiếp tự tặng +1 khiên để cứu chuỗi nếu bạn lỡ quên 1 ngày.${streakMood.isNotEmpty ? ' Trạng thái: $streakMood' : ''} Kỷ lục cao nhất: ${summary.bestStreak} ngày.',
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.ac_unit_rounded,
+                                  size: 12,
+                                  color: tier.usesDarkLuxurySurface
+                                      ? AppTheme.aquaSplash
+                                      : AppTheme.aquaSplashDeep,
                                 ),
-                                decoration: BoxDecoration(
-                                  gradient: AppTheme.streakDuoGradient,
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: Text(
-                                  streakMood,
-                                  style: const TextStyle(
-                                    fontSize: 9.5,
+                                const SizedBox(width: 3.5),
+                                Text(
+                                  'Khiên băng: ${summary.streakFreezesAvailable}/2',
+                                  style: AppTheme.monoStyle(
+                                    fontSize: 10.5,
                                     fontWeight: FontWeight.w800,
-                                    color: Colors.white,
+                                    color: tier.usesDarkLuxurySurface
+                                        ? AppTheme.aquaSplash
+                                        : AppTheme.aquaSplashDeep,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        Text(
-                          'Kỷ lục: ${summary.bestStreak} ngày',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: subTextColor,
+                              ],
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  // 5 ô ngày Streak rực lửa đỏ-cam
+                  const SizedBox(width: 6),
+                  // 5 ô ngày Streak rực lửa đỏ-cam (gọn gàng không chèn chữ Streak)
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: (summary.last7Days.length > 5
@@ -759,19 +763,21 @@ class _XpStreakCardState extends State<XpStreakCard>
                             : summary.last7Days)
                         .map((day) {
                       return Padding(
-                        padding: const EdgeInsets.only(left: 5),
+                        padding: const EdgeInsets.only(left: 4),
                         child: Column(
                           children: [
                             AnimatedContainer(
                               duration: const Duration(milliseconds: 240),
-                              width: 27,
-                              height: 27,
+                              width: 25,
+                              height: 25,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(10),
                                 gradient: day.active
                                     ? AppTheme.streakDuoGradient
-                                    : null,
-                                color: day.active
+                                    : (day.isFrozen
+                                        ? AppTheme.aquaSplashGradient
+                                        : null),
+                                color: (day.active || day.isFrozen)
                                     ? null
                                     : (tier.usesDarkLuxurySurface
                                         ? Colors.white.withValues(alpha: 0.10)
@@ -815,15 +821,21 @@ class _XpStreakCardState extends State<XpStreakCard>
                                           color: Colors.white,
                                         ),
                                       )
-                                    : Text(
-                                        '·',
-                                        style: TextStyle(
-                                          color: tier.usesDarkLuxurySurface
-                                              ? Colors.white38
-                                              : Colors.grey.shade400,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
+                                    : day.isFrozen
+                                        ? const Icon(
+                                            Icons.shield_rounded,
+                                            size: 14,
+                                            color: Colors.white,
+                                          )
+                                        : Text(
+                                            '·',
+                                            style: TextStyle(
+                                              color: tier.usesDarkLuxurySurface
+                                                  ? Colors.white38
+                                                  : Colors.grey.shade400,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                               ),
                             ),
                             const SizedBox(height: 3),

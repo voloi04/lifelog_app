@@ -16,7 +16,10 @@ import '../../services/device_bridge_service.dart';
 import '../../services/lifelog_repository.dart';
 import '../../services/local_media_store.dart';
 import '../../services/notification_service.dart';
+import '../../services/sound_feedback_service.dart';
+import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/premium_ui.dart';
+import 'app_guide_sheet.dart';
 import 'local_media_vault_sheet.dart';
 import 'personal_bio_sheet.dart';
 
@@ -37,6 +40,7 @@ class SettingsScreen extends StatefulWidget {
     this.wallpaperController,
     this.initialUsername,
     this.initialAvatarBytes,
+    this.onReminderSettingsChanged,
   });
 
   final User user;
@@ -47,6 +51,7 @@ class SettingsScreen extends StatefulWidget {
   final WallpaperController? wallpaperController;
   final String? initialUsername;
   final Uint8List? initialAvatarBytes;
+  final VoidCallback? onReminderSettingsChanged;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -71,6 +76,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _usernameCooldownDays = 0;
   bool _includePhotosInBackup = true;
   bool _notificationsEnabled = false;
+  bool _soundEnabled = true;
+  bool _todoReminderEnabled = true;
+  TimeOfDay _todoReminderTime = const TimeOfDay(hour: 20, minute: 0);
+  bool _streakReminderEnabled = true;
+  TimeOfDay _streakReminderTime = const TimeOfDay(hour: 23, minute: 0);
   bool _busyAvatar = false;
   bool _busyVerify = false;
   bool _busyBackup = false;
@@ -126,9 +136,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  String _formatHm(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
   Future<void> _loadNotificationStatus() async {
     final granted = await NotificationService.instance.isPermissionGranted();
-    if (mounted) setState(() => _notificationsEnabled = granted);
+    await NotificationService.instance.loadReminderPreferences();
+    await SoundFeedbackService.instance.init();
+    if (mounted) {
+      setState(() {
+        _notificationsEnabled = granted;
+        _soundEnabled = SoundFeedbackService.instance.isEnabled;
+        _todoReminderEnabled = NotificationService.instance.todoReminderEnabled;
+        _todoReminderTime = NotificationService.instance.todoReminderTime;
+        _streakReminderEnabled =
+            NotificationService.instance.streakReminderEnabled;
+        _streakReminderTime = NotificationService.instance.streakReminderTime;
+      });
+    }
+  }
+
+  Future<void> _pickTodoReminderTime() async {
+    HapticFeedback.selectionClick();
+    final picked = await showCuteTimePicker(
+      context: context,
+      initialTime: _todoReminderTime,
+      helpText: 'Chọn giờ nhắc Việc cần làm hằng ngày',
+    );
+    if (picked == null) return;
+    await NotificationService.instance.saveReminderPreferences(
+      todoTime: picked,
+      todoEnabled: true,
+    );
+    if (mounted) {
+      setState(() {
+        _todoReminderTime = picked;
+        _todoReminderEnabled = true;
+      });
+    }
+    widget.onReminderSettingsChanged?.call();
+    _toast(
+      'Đã đặt giờ nhắc Việc cần làm lúc ${_formatHm(picked)}',
+      color: AppTheme.aquaSplashDeep,
+    );
+  }
+
+  Future<void> _pickStreakReminderTime() async {
+    HapticFeedback.selectionClick();
+    final picked = await showCuteTimePicker(
+      context: context,
+      initialTime: _streakReminderTime,
+      helpText: 'Chọn giờ nhắc giữ chuỗi Streak hằng ngày',
+    );
+    if (picked == null) return;
+    await NotificationService.instance.saveReminderPreferences(
+      streakTime: picked,
+      streakEnabled: true,
+    );
+    if (mounted) {
+      setState(() {
+        _streakReminderTime = picked;
+        _streakReminderEnabled = true;
+      });
+    }
+    widget.onReminderSettingsChanged?.call();
+    _toast(
+      'Đã đặt giờ nhắc giữ Streak lúc ${_formatHm(picked)}',
+      color: AppTheme.streakDuoOrange,
+    );
   }
 
   Future<void> _loadUsernameCooldown() async {
@@ -838,8 +913,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         repo: widget.repo,
         includePhotos: _includePhotosInBackup,
       );
+      final locNote = (summary.savedLocation ?? '').isNotEmpty
+          ? ' · Đã lưu tại ${summary.savedLocation}'
+          : '';
       _toast(
-        'Đã xuất ${summary.docCount} mục${summary.photoCount > 0 ? ' + ${summary.photoCount} ảnh HD' : ''} (${summary.formattedSize})',
+        'Đã xuất ${summary.docCount} mục${summary.photoCount > 0 ? ' + ${summary.photoCount} ảnh HD' : ''} (${summary.formattedSize})$locNote',
         color: AppTheme.accentEmerald,
       );
     } catch (e) {
@@ -903,82 +981,169 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmAndResetAllData() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final confirmCtrl = TextEditingController();
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) {
+        builder: (ctx, setSheetState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final isReady = confirmCtrl.text.trim().toUpperCase() == 'RESET';
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            title: const Row(
-              children: [
-                Icon(
-                  Icons.restart_alt_rounded,
-                  color: AppTheme.accentCoral,
-                  size: 22,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Đặt lại dữ liệu để bắt đầu từ đầu?',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Thao tác này sẽ xóa sạch toàn bộ dữ liệu thử nghiệm: Việc cần làm, Hoạt động (+1), Ma Trận, Đếm ngày, Chỉ số, Sự kiện Lịch, Nhật ký, Ghi chú Vĩnh viễn, Mục tiêu, Khoảnh khắc, Thư tương lai và ảnh/video local để đưa bạn về Cấp 1 · 0 XP · 0 Streak.',
-                    style: TextStyle(fontSize: 12.5, height: 1.45),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Tài khoản đăng nhập, @username, Avatar, Lý lịch cá nhân, Quyền Admin và Danh sách bạn bè vẫn được GIỮ NGUYÊN.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.grey.shade600,
+          final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+
+          return Padding(
+            padding: EdgeInsets.only(bottom: bottomInset),
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+              ),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: confirmCtrl,
-                    onChanged: (_) => setDlgState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Nhập chữ RESET để xác nhận',
-                      hintText: 'RESET',
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: AppTheme.accentCoral.withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.restart_alt_rounded,
+                            color: AppTheme.accentCoral,
+                            size: 21,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'Đặt lại dữ liệu để bắt đầu từ đầu?',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSubtleSurface
+                            : AppTheme.lightSubtleSurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppTheme.accentCoral.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Thao tác này sẽ xóa sạch toàn bộ dữ liệu thử nghiệm: Việc cần làm, Hoạt động (+1), Ma Trận, Đếm ngày, Chỉ số, Sự kiện Lịch, Nhật ký, Ghi chú Vĩnh viễn, Mục tiêu, Khoảnh khắc, Thư tương lai và ảnh/video local để đưa bạn về Cấp 1 · 0 XP · 0 Streak.',
+                            style: TextStyle(fontSize: 12.5, height: 1.45),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Giữ nguyên: Tài khoản, @username, Avatar, Lý lịch cá nhân, Quyền Admin và Danh sách bạn bè.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppTheme.aquaSplash
+                                  : AppTheme.aquaSplashDeep,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: confirmCtrl,
+                      scrollPadding: const EdgeInsets.only(bottom: 120),
+                      textCapitalization: TextCapitalization.characters,
+                      onChanged: (_) => setSheetState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Nhập chữ RESET để xác nhận',
+                        hintText: 'RESET',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Text(
+                              'Hủy',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton(
+                            onPressed:
+                                !isReady ? null : () => Navigator.pop(ctx, true),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.accentCoral,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Text(
+                              'Xóa & Bắt đầu mới',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Hủy'),
-              ),
-              FilledButton(
-                onPressed: !isReady ? null : () => Navigator.pop(ctx, true),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.accentCoral,
-                ),
-                child: const Text(
-                  'Xóa & Bắt đầu mới',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
           );
         },
       ),
@@ -2002,7 +2167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Padding(
                           padding: const EdgeInsets.only(top: 4, bottom: 6),
                           child: Text(
-                            'MỤC TỰ THÊM (chạm để sửa / xóa)',
+                            'MỤC TỰ THÊM',
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,
@@ -2802,7 +2967,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       subtitle: Text(
                         _notificationsEnabled
-                            ? 'Đang bật (việc 20h, Streak 23h, Ma Trận, thư & bạn bè)'
+                            ? 'Đang bật (Việc ${_formatHm(_todoReminderTime)}, Streak ${_formatHm(_streakReminderTime)}, Ma Trận, thư & bạn bè)'
                             : 'Chưa cấp quyền — chạm để bật nhận thông báo',
                         style: TextStyle(
                           fontSize: 11,
@@ -2869,6 +3034,241 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                               ),
                             ),
+                    ),
+                    // Giờ nhắc cá nhân hóa (Việc cần làm & Giữ chuỗi Streak)
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSubtleSurface
+                            : AppTheme.lightSubtleSurface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDark
+                              ? AppTheme.darkBorder
+                              : AppTheme.lightBorder,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.checklist_rounded,
+                                size: 17,
+                                color: AppTheme.aquaSplashDeep,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Nhắc Việc cần làm hôm nay',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      _todoReminderEnabled
+                                          ? 'Báo khi vẫn còn việc chưa tick'
+                                          : 'Đang tắt nhắc việc hằng ngày',
+                                      style: TextStyle(
+                                        fontSize: 10.8,
+                                        color: Colors.grey.shade500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: _pickTodoReminderTime,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.aquaSplash.withValues(
+                                      alpha: isDark ? 0.22 : 0.28,
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    _formatHm(_todoReminderTime),
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? AppTheme.aquaSplash
+                                          : AppTheme.aquaSplashDeep,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Switch(
+                                value: _todoReminderEnabled,
+                                activeThumbColor: AppTheme.aquaSplashDeep,
+                                onChanged: (v) async {
+                                  HapticFeedback.selectionClick();
+                                  await NotificationService.instance
+                                      .saveReminderPreferences(todoEnabled: v);
+                                  if (mounted) {
+                                    setState(() => _todoReminderEnabled = v);
+                                  }
+                                  widget.onReminderSettingsChanged?.call();
+                                },
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 12),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.local_fire_department_rounded,
+                                size: 17,
+                                color: AppTheme.streakDuoOrange,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Nhắc giữ chuỗi Streak',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      _streakReminderEnabled
+                                          ? 'Báo khi hôm nay chưa ghi hoạt động'
+                                          : 'Đang tắt nhắc giữ chuỗi',
+                                      style: TextStyle(
+                                        fontSize: 10.8,
+                                        color: Colors.grey.shade500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: _pickStreakReminderTime,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.streakDuoOrange
+                                        .withValues(alpha: isDark ? 0.22 : 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    _formatHm(_streakReminderTime),
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.streakDuoOrange,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Switch(
+                                value: _streakReminderEnabled,
+                                activeThumbColor: AppTheme.streakDuoOrange,
+                                onChanged: (v) async {
+                                  HapticFeedback.selectionClick();
+                                  await NotificationService.instance
+                                      .saveReminderPreferences(
+                                    streakEnabled: v,
+                                  );
+                                  if (mounted) {
+                                    setState(() => _streakReminderEnabled = v);
+                                  }
+                                  widget.onReminderSettingsChanged?.call();
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 20),
+                    // Âm thanh phản hồi nhẹ nhàng khi tick việc / +1 / viết nhật ký / lên cấp
+                    Row(
+                      children: [
+                        Icon(
+                          _soundEnabled
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_off_rounded,
+                          color: _soundEnabled
+                              ? AppTheme.cutePinkDeep
+                              : Colors.grey.shade500,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Âm thanh phản hồi nhẹ',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'Tiếng ting/bụp dịu tai khi tick việc, +1, lưu nhật ký (tự im khi máy ở chế độ Im lặng)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            SoundFeedbackService.instance.playLevelUp();
+                          },
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            foregroundColor: AppTheme.cutePinkDeep,
+                          ),
+                          child: const Text(
+                            'Nghe thử',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: _soundEnabled,
+                          activeThumbColor: AppTheme.cutePinkDeep,
+                          onChanged: (v) async {
+                            HapticFeedback.selectionClick();
+                            await SoundFeedbackService.instance.setEnabled(v);
+                            if (mounted) setState(() => _soundEnabled = v);
+                            if (v) {
+                              SoundFeedbackService.instance.playTing();
+                            }
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -3039,7 +3439,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       subtitle: Text(
-                        '1 file duy nhất lưu trọn văn bản + toàn bộ ảnh HD (Khoảnh khắc, Ghi chú Vĩnh viễn, Thư gửi Tương lai) lên Google Drive để khôi phục sang máy mới.',
+                        'File xuất tự động lưu thẳng vào thư mục Downloads/LifeLog/ trên điện thoại (kèm bảng chia sẻ để đẩy lên Google Drive).',
                         style: TextStyle(
                           fontSize: 11,
                           color: Colors.grey.shade500,
@@ -3116,6 +3516,274 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+
+              // ---------------------------------------------------------------
+              // 4A. VỀ LIFELOG · PHIÊN BẢN & THÔNG TIN ADMIN
+              // ---------------------------------------------------------------
+              DepthCard(
+                accentGlow: AppTheme.aquaSplashDeep,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const LifeLogBrandLogo(size: 42, showShadow: false),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Text(
+                                    'LifeLog Mobile',
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient: AppTheme.aquaSplashGradient,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      'v1.1.0',
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Nhật ký cuộc sống & rèn kỷ luật cá nhân',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade500,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 11),
+                    Text(
+                      'LifeLog giúp bạn ghi lại hành trình sống mỗi ngày — từ việc cần làm, chuỗi thói quen (+1), Ma Trận ưu tiên, Nhật ký 10 cảm xúc & Lịch nhiệt tâm trạng, Lịch Âm–Dương, Khoảnh khắc ảnh/video HD, LifeLog Wrapped đến Thư gửi Tương lai và đồng hành cùng bạn bè.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: isDark
+                            ? Colors.grey.shade300
+                            : const Color(0xFF334155),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // Nút Hướng dẫn sử dụng chi tiết từng chức năng
+                    FilledButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        showAppGuideSheet(context);
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.aquaSplashDeep,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.menu_book_rounded,
+                        size: 18,
+                        color: Colors.white,
+                      ),
+                      label: const Text(
+                        'Hướng dẫn sử dụng từng chức năng',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSubtleSurface
+                            : AppTheme.lightSubtleSurface,
+                        borderRadius: BorderRadius.circular(15),
+                        border: Border.all(
+                          color: isDark
+                              ? AppTheme.darkBorder
+                              : AppTheme.lightBorder,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.admin_panel_settings_rounded,
+                                size: 17,
+                                color: AppTheme.aquaSplashDeep,
+                              ),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Phát triển & Quản trị (Admin)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Võ Văn Lợi · Super Admin',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 16),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.email_outlined,
+                                size: 17,
+                                color: AppTheme.cutePinkDeep,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Email liên hệ & hỗ trợ',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    SelectableText(
+                                      '17vovanloi@gmail.com',
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDark
+                                            ? AppTheme.cutePink
+                                            : AppTheme.cutePinkDeep,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Sao chép email Admin',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    const ClipboardData(
+                                      text: '17vovanloi@gmail.com',
+                                    ),
+                                  );
+                                  _toast(
+                                    'Đã sao chép email 17vovanloi@gmail.com',
+                                    color: AppTheme.aquaSplashDeep,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.copy_rounded,
+                                  size: 16,
+                                  color: AppTheme.cutePinkDeep,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 16),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.link_rounded,
+                                size: 17,
+                                color: AppTheme.primaryDeep,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Trang dự án & bản cập nhật (GitHub)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    SelectableText(
+                                      'https://github.com/voloi04/lifelog_app',
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? AppTheme.babyBlueMid
+                                            : AppTheme.primaryDeep,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Sao chép link GitHub',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    const ClipboardData(
+                                      text:
+                                          'https://github.com/voloi04/lifelog_app',
+                                    ),
+                                  );
+                                  _toast(
+                                    'Đã sao chép link GitHub LifeLog',
+                                    color: AppTheme.primaryDeep,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.copy_rounded,
+                                  size: 16,
+                                  color: AppTheme.primaryDeep,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
 
               // ---------------------------------------------------------------
               // 4B. ĐẶT LẠI DỮ LIỆU (BẮT ĐẦU LẠI TỪ ĐẦU)

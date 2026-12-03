@@ -19,7 +19,65 @@ import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
 import '../../widgets/color_picker_row.dart';
+import '../../widgets/lifelog_wrapped_sheet.dart';
 import '../../widgets/premium_ui.dart';
+
+/// Kết quả tổng hợp cảm xúc chủ đạo trong 1 ngày cho Lịch nhiệt Cảm xúc.
+class DayDominantMoodResult {
+  const DayDominantMoodResult({
+    required this.mood,
+    required this.counts,
+    required this.sampleEntry,
+  });
+
+  final JournalMood mood;
+  final Map<JournalMood, int> counts;
+  final JournalEntryModel sampleEntry;
+}
+
+/// Tìm cảm xúc xuất hiện **nhiều nhất** trong cùng một ngày (không lấy cảm xúc đầu tiên).
+/// Nếu có từ 2 cảm xúc bằng nhau về số lần -> ưu tiên cảm xúc được ghi gần nhất trong ngày.
+DayDominantMoodResult? resolveDominantMoodForDay(
+  List<JournalEntryModel> entriesForDate,
+) {
+  final tagged = entriesForDate.where((e) => e.mood != null).toList();
+  if (tagged.isEmpty) return null;
+
+  // Sắp xếp mới nhất lên đầu theo writtenTime / createdAt để giải hòa ưu tiên dòng mới nhất
+  tagged.sort((a, b) {
+    final tCmp = b.writtenTime.compareTo(a.writtenTime);
+    if (tCmp != 0) return tCmp;
+    final aTs = a.createdAt?.millisecondsSinceEpoch ?? 0;
+    final bTs = b.createdAt?.millisecondsSinceEpoch ?? 0;
+    return bTs.compareTo(aTs);
+  });
+
+  final counts = <JournalMood, int>{};
+  final latestEntryForMood = <JournalMood, JournalEntryModel>{};
+  for (final e in tagged) {
+    final m = e.mood!;
+    counts[m] = (counts[m] ?? 0) + 1;
+    latestEntryForMood.putIfAbsent(m, () => e);
+  }
+
+  JournalMood? winner;
+  int maxCount = -1;
+  // Duyệt theo thứ tự mới nhất -> cũ nhất để khi bằng số lần, cảm xúc mới nhất thắng
+  for (final e in tagged) {
+    final m = e.mood!;
+    final c = counts[m] ?? 0;
+    if (c > maxCount) {
+      maxCount = c;
+      winner = m;
+    }
+  }
+  if (winner == null) return null;
+  return DayDominantMoodResult(
+    mood: winner,
+    counts: counts,
+    sampleEntry: latestEntryForMood[winner]!,
+  );
+}
 
 /// Tab cuối: Thống kê All — Tổng quan toàn bộ tính năng LifeLog:
 /// RPG Cấp độ & Streak, Hoạt động 12 tháng, Việc cần làm, Ma trận Eisenhower Q1–Q4,
@@ -48,6 +106,7 @@ class StatsTab extends StatefulWidget {
     this.friendMessages = const <FriendMessageModel>[],
     this.disciplineGroups = const <DisciplineGroupModel>[],
     this.currentUid,
+    this.displayName,
   });
 
   final List<ActivityModel> activities;
@@ -70,6 +129,7 @@ class StatsTab extends StatefulWidget {
   final List<FriendMessageModel> friendMessages;
   final List<DisciplineGroupModel> disciplineGroups;
   final String? currentUid;
+  final String? displayName;
 
   @override
   State<StatsTab> createState() => _StatsTabState();
@@ -276,12 +336,33 @@ class _StatsTabState extends State<StatsTab> {
       }
     }
     int journalCountInYear = 0;
+    final moodCountsInYear = <JournalMood, int>{};
+    final journalEntriesByDate = <String, List<JournalEntryModel>>{};
     for (final j in widget.allJournalEntries) {
+      journalEntriesByDate.putIfAbsent(j.entryDate, () => []).add(j);
       if (j.entryDate.startsWith(yearPrefix)) {
         journalCountInYear += 1;
         activeDaysInYear.add(j.entryDate);
+        if (j.mood != null) {
+          moodCountsInYear[j.mood!] = (moodCountsInYear[j.mood!] ?? 0) + 1;
+        }
       }
     }
+    final dominantMoodByDate = <String, DayDominantMoodResult>{};
+    journalEntriesByDate.forEach((iso, list) {
+      final dom = resolveDominantMoodForDay(list);
+      if (dom != null) dominantMoodByDate[iso] = dom;
+    });
+    final sortedYearMoods = [...JournalMood.values]
+      ..sort((a, b) => (moodCountsInYear[b] ?? 0).compareTo(moodCountsInYear[a] ?? 0));
+    final totalMoodTaggedInYear =
+        moodCountsInYear.values.fold<int>(0, (sum, c) => sum + c);
+    final nowDate = DateTime.now();
+    final last30DaysIso = List<String>.generate(30, (i) {
+      final d = DateTime(nowDate.year, nowDate.month, nowDate.day)
+          .subtract(Duration(days: 29 - i));
+      return AppDateUtils.toIsoDate(d);
+    });
     int momentsCountInYear = 0;
     int photosCountInYear = 0;
     int videosCountInYear = 0;
@@ -566,6 +647,93 @@ class _StatsTabState extends State<StatsTab> {
         ],
         const SizedBox(height: 12),
 
+        // Banner LifeLog Wrapped — xuất ảnh tổng kết Tháng / Năm sắc nét
+        StaggeredFadeSlide(
+          index: 1,
+          child: DepthCard(
+            accentGlow: AppTheme.aquaSplashDeep,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              showLifeLogWrappedSheet(
+                context,
+                displayName: widget.displayName ?? 'Bạn',
+                gamification: widget.gamification,
+                activities: widget.activities,
+                allActivityLogs: widget.allActivityLogs,
+                allTodos: widget.allTodos,
+                allJournalEntries: widget.allJournalEntries,
+                allMoments: widget.allMoments,
+                allLifeGoals: widget.allLifeGoals,
+                initialYear: _selectedYear,
+                initialMonth: _focusedMonth ?? DateTime.now().month,
+              );
+            },
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.aquaSplash.withValues(
+                      alpha: isDark ? 0.24 : 0.22,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.auto_awesome_rounded,
+                    color: AppTheme.aquaSplashDeep,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'LifeLog Wrapped · Tổng kết Tháng / Năm',
+                        style: TextStyle(
+                          fontSize: 13.8,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Tạo thẻ ảnh tổng kết hành trình đẹp mắt để lưu hoặc chia sẻ',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.grey.shade500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.aquaSplashDeep,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Text(
+                    'Xem thẻ',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
         StaggeredFadeSlide(
           index: 1,
           child: GridView.count(
@@ -799,6 +967,178 @@ class _StatsTabState extends State<StatsTab> {
                       );
                     }),
                   ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Lịch nhiệt Cảm xúc (30 ngày gần nhất + Phân bố năm)
+        StaggeredFadeSlide(
+          index: 3,
+          child: DepthCard(
+            accentGlow: AppTheme.accentLavender,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppTheme.accentLavender.withValues(
+                          alpha: isDark ? 0.24 : 0.14,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.mood_rounded,
+                        size: 18,
+                        color: AppTheme.accentLavender,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Lịch nhiệt Cảm xúc (30 ngày)',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            totalMoodTaggedInYear > 0
+                                ? 'Hiện cảm xúc xuất hiện nhiều nhất mỗi ngày · $totalMoodTaggedInYear dòng năm $_selectedYear'
+                                : 'Chọn cảm xúc khi viết Nhật ký — ô mỗi ngày hiện cảm xúc nhiều nhất trong ngày đó',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Lưới 30 ô ngày (mỗi hàng 10 ô)
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: last30DaysIso.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 10,
+                    crossAxisSpacing: 6,
+                    mainAxisSpacing: 6,
+                    childAspectRatio: 1.0,
+                  ),
+                  itemBuilder: (ctx, idx) {
+                    final iso = last30DaysIso[idx];
+                    final dom = dominantMoodByDate[iso];
+                    final mood = dom?.mood;
+                    final entry = dom?.sampleEntry;
+                    final dayNum = iso.substring(8, 10);
+                    final dayBreakdown = dom == null
+                        ? ''
+                        : (dom.counts.entries.toList()
+                              ..sort((a, b) => b.value.compareTo(a.value)))
+                            .map((e) => '${e.key.emoji} ${e.key.label} (${e.value})')
+                            .join(' · ');
+                    return Tooltip(
+                      message: mood != null
+                          ? '${AppDateUtils.formatVn(iso)}: ${mood.emoji} ${mood.label} (chủ đạo)'
+                          : '${AppDateUtils.formatVn(iso)}: Chưa gắn cảm xúc',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _showStatInfoPopup(
+                          icon: mood?.icon ?? Icons.menu_book_rounded,
+                          color: mood?.color ?? AppTheme.accentLavender,
+                          title: 'Tâm trạng ngày ${AppDateUtils.formatVn(iso)}',
+                          value: mood != null
+                              ? '${mood.emoji} ${mood.label}'
+                              : 'Chưa ghi cảm xúc',
+                          details: [
+                            if (dom != null) ...[
+                              'Cảm xúc nổi bật nhất trong ngày (${dom.counts[dom.mood]} lần)',
+                              if (dom.counts.length > 1)
+                                'Phân bố trong ngày: $dayBreakdown',
+                              if (entry != null) 'Nhật ký: "${entry.content}"',
+                            ] else
+                              'Hãy chọn biểu tượng cảm xúc khi viết Nhật ký để vẽ bản đồ tâm trạng ngày này.',
+                          ],
+                        ),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: mood != null
+                                ? mood.color.withValues(
+                                    alpha: isDark ? 0.78 : 0.85,
+                                  )
+                                : (isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : const Color(0xFFEAF3F9)),
+                            borderRadius: BorderRadius.circular(8),
+                            border: mood != null
+                                ? null
+                                : Border.all(
+                                    color: isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.lightBorder,
+                                  ),
+                          ),
+                          child: Text(
+                            mood != null ? mood.emoji : dayNum,
+                            style: TextStyle(
+                              fontSize: mood != null ? 13 : 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: mood != null
+                                  ? Colors.white
+                                  : Colors.grey.shade500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                // Tổng kết cảm xúc trong năm (sắp xếp theo cảm xúc nhiều nhất lên đầu)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final m in sortedYearMoods)
+                      if (totalMoodTaggedInYear == 0 ||
+                          (moodCountsInYear[m] ?? 0) > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: m.color.withValues(
+                              alpha: isDark ? 0.16 : 0.11,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: m.color.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            '${m.emoji} ${m.label}: ${moodCountsInYear[m] ?? 0}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? Colors.white : m.color,
+                            ),
+                          ),
+                        ),
+                  ],
                 ),
               ],
             ),

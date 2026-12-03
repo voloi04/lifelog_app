@@ -50,6 +50,7 @@ class JournalTab extends StatefulWidget {
     this.lifeGoalSections = const <LifeGoalSectionModel>[],
     required this.lifeGoals,
     required this.onAddJournalEntry,
+    this.onAddJournalEntryWithMood,
     required this.onDeleteJournalEntry,
     required this.onCreateFutureLetter,
     required this.onUpdateFutureLetter,
@@ -88,6 +89,11 @@ class JournalTab extends StatefulWidget {
     required String content,
     required String entryDate,
   }) onAddJournalEntry;
+  final Future<void> Function({
+    required String content,
+    required String entryDate,
+    JournalMood? mood,
+  })? onAddJournalEntryWithMood;
   final Future<void> Function(String entryId) onDeleteJournalEntry;
 
   final Future<void> Function({
@@ -203,6 +209,7 @@ class _JournalTabState extends State<JournalTab> {
   final _journalCtrl = TextEditingController();
   final _permNoteCtrl = TextEditingController();
   final _lifeGoalCtrl = TextEditingController();
+  JournalMood? _selectedMood;
   final _picker = ImagePicker();
 
   late String _viewingJournalDate;
@@ -265,11 +272,20 @@ class _JournalTabState extends State<JournalTab> {
     HapticFeedback.lightImpact();
     setState(() => _savingJournal = true);
     try {
-      await widget.onAddJournalEntry(
-        content: text,
-        entryDate: _viewingJournalDate,
-      );
+      if (widget.onAddJournalEntryWithMood != null) {
+        await widget.onAddJournalEntryWithMood!(
+          content: text,
+          entryDate: _viewingJournalDate,
+          mood: _selectedMood,
+        );
+      } else {
+        await widget.onAddJournalEntry(
+          content: text,
+          entryDate: _viewingJournalDate,
+        );
+      }
       _journalCtrl.clear();
+      setState(() => _selectedMood = null);
     } finally {
       if (mounted) setState(() => _savingJournal = false);
     }
@@ -4083,6 +4099,76 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const SizedBox(height: 11),
 
+                // Hàng chọn cảm xúc nhanh cho dòng Nhật ký (tùy chọn)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: JournalMood.values.map((m) {
+                      final active = _selectedMood == m;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: BouncyTap(
+                          scaleDown: 0.94,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(
+                              () => _selectedMood = active ? null : m,
+                            );
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9.5,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(99),
+                              color: active
+                                  ? m.color.withValues(
+                                      alpha: isDark ? 0.28 : 0.18,
+                                    )
+                                  : (isDark
+                                      ? AppTheme.darkSubtleSurface
+                                      : AppTheme.lightSubtleSurface),
+                              border: Border.all(
+                                color: active
+                                    ? m.color
+                                    : (isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.lightBorder),
+                                width: active ? 1.4 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(m.emoji,
+                                    style: const TextStyle(fontSize: 13)),
+                                const SizedBox(width: 4),
+                                Text(
+                                  m.label,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: active
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: active
+                                        ? m.color
+                                        : (isDark
+                                            ? Colors.grey.shade300
+                                            : Colors.grey.shade700),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 9),
+
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -5796,6 +5882,25 @@ class _RuledNotebookPage extends StatelessWidget {
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
+                                if (entry.mood != null) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: entry.mood!.color.withValues(
+                                        alpha: isDark ? 0.22 : 0.14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      entry.mood!.emoji,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                ],
                                 Expanded(
                                   child: Text(
                                     entry.content,
