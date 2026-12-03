@@ -184,16 +184,16 @@ class XpStreakCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Container(
-                      height: 12,
+                      height: 13,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(99),
                         color: isDark
                             ? AppTheme.darkBorder
-                            : const Color(0xFFE4F1FA),
+                            : const Color(0xFFE2F1FB),
                         border: Border.all(
                           color: isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : Colors.white.withValues(alpha: 0.9),
+                              : Colors.white.withValues(alpha: 0.92),
                           width: 0.8,
                         ),
                       ),
@@ -217,32 +217,55 @@ class XpStreakCard extends StatelessWidget {
                                   ),
                                   gradient: const LinearGradient(
                                     colors: [
-                                      Color(0xFF0284C7), // Sky sâu
-                                      Color(0xFF38BDF8), // Baby Blue
-                                      Color(0xFF10B981), // Xanh ngọc
+                                      Color(0xFF0284C7), // Xanh đại dương
+                                      Color(0xFF06B6D4), // Ngọc lam sáng
+                                      Color(0xFF10B981), // Xanh ngọc lục bảo
+                                      Color(0xFFFBBF24), // Vàng nắng RPG
+                                      Color(0xFFF97316), // Cam rực rỡ
                                     ],
+                                    stops: [0.0, 0.28, 0.54, 0.80, 1.0],
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.12),
+                                      color: Colors.black.withValues(alpha: 0.14),
                                       blurRadius: 6,
                                       offset: const Offset(0, 2),
                                     ),
                                   ],
                                 ),
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: Container(
-                                    height: 4,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 1.5,
+                                child: Stack(
+                                  children: [
+                                    Align(
+                                      alignment: Alignment.topCenter,
+                                      child: Container(
+                                        height: 4,
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                          color: Colors.white
+                                              .withValues(alpha: 0.40),
+                                        ),
+                                      ),
                                     ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(99),
-                                      color: Colors.white.withValues(alpha: 0.36),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Container(
+                                        width: 5,
+                                        height: 5,
+                                        margin: const EdgeInsets.only(right: 3),
+                                        decoration: BoxDecoration(
+                                          // unslop-anything-ignore status-dot (điểm sáng đầu thanh tiến độ EXP)
+                                          shape: BoxShape.circle,
+                                          color: Colors.white
+                                              .withValues(alpha: 0.85),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ),
                             );
