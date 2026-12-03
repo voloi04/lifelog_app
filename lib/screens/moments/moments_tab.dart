@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,18 +6,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/moment_model.dart';
+import '../../models/permanent_note_model.dart';
+import '../../services/device_bridge_service.dart';
 import '../../services/moment_photo_cache.dart';
+import '../../widgets/note_video_player_dialog.dart';
 import '../../widgets/premium_ui.dart';
 
 enum _MomentViewMode { feed, grid }
 
-/// Tab 5 (ngay trước trang Lịch): **Khoảnh khắc** — Nhật ký ảnh cá nhân kiểu Instagram
+/// Tab 5 (ngay trước trang Lịch): **Khoảnh khắc** — Nhật ký ảnh & video cá nhân kiểu Instagram
 /// (không có avatar, nút thích hay chia sẻ).
-/// - Hỗ trợ tải nhiều ảnh trong 1 lần (tối đa 10 ảnh/khoảnh khắc), hiển thị ảnh đầu tiên
-///   và kéo ngang để xem các ảnh tiếp theo.
-/// - Bộ lọc sắp xếp: Mới nhất (mặc định ảnh mới lên đầu) / Cũ nhất.
-/// - Bộ lọc hiển thị: Bình thường (lướt dọc từng khoảnh khắc) / Lưới ô ngang (mặc định 5 ô
-///   hoặc chuyển 3 / 4 / 5 ô tùy màn hình; mỗi ô đại diện trọn 1 khoảnh khắc nhiều ảnh).
+/// - Hỗ trợ đăng tự do nhiều ảnh, chỉ video hoặc kết hợp cả ảnh + video (tối đa 10 tệp/khoảnh khắc).
+/// - Hiển thị mục bìa đầu tiên và kéo ngang để xem toàn bộ ảnh/video tiếp theo.
+/// - Bộ lọc sắp xếp: Mới nhất (mặc định lên đầu) / Cũ nhất.
+/// - Bộ lọc hiển thị: Bình thường (lướt dọc từng khoảnh khắc) / Lưới ô ngang (3 / 4 / 5 ô).
 class MomentsTab extends StatefulWidget {
   const MomentsTab({
     super.key,
@@ -30,7 +33,8 @@ class MomentsTab extends StatefulWidget {
   final List<MomentModel> moments;
   final Future<Uint8List?> Function(String photoId) loadPhotoBytes;
   final Future<void> Function({
-    required List<Uint8List> photoBytesList,
+    List<Uint8List> photoBytesList,
+    List<({Uint8List bytes, String type, String? fileName})> mediaDrafts,
     required String caption,
     required String momentDate,
     required String momentTime,
@@ -48,15 +52,34 @@ class MomentsTab extends StatefulWidget {
 }
 
 class _MomentsTabState extends State<MomentsTab> {
-  static const int _maxPhotosPerMoment = 10;
+  static const int _maxMediaPerMoment = 10;
 
-  bool _newestFirst = true; // Mặc định ảnh mới trên đầu
+  bool _newestFirst = true; // Mặc định khoảnh khắc mới trên đầu
   _MomentViewMode _viewMode = _MomentViewMode.feed;
   int? _preferredGridColumns; // null => tự chọn 5 cột (4 cột nếu màn quá hẹp <360dp)
 
   int _resolveGridColumns(double screenWidth) {
     if (_preferredGridColumns != null) return _preferredGridColumns!;
     return screenWidth < 360 ? 4 : 5;
+  }
+
+  Future<void> _playMomentVideo(NoteMediaAttachment item) async {
+    final bytes = await widget.loadPhotoBytes(item.id);
+    if (!mounted) return;
+    if (bytes == null || bytes.isEmpty) {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Không tìm thấy tệp video này trên thiết bị.',
+        accent: AppTheme.accentCoral,
+      );
+      return;
+    }
+    await showNoteVideoPlayerDialog(
+      context,
+      mediaId: item.id,
+      bytes: bytes,
+      fileName: item.fileName ?? 'Video khoảnh khắc',
+    );
   }
 
   Future<void> _confirmDeleteMoment(MomentModel moment) async {
@@ -69,7 +92,7 @@ class _MomentsTabState extends State<MomentsTab> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
         ),
         content: Text(
-          'Toàn bộ ${moment.photoCount} ảnh và nội dung của khoảnh khắc ngày ${AppDateUtils.formatVn(moment.momentDate)} sẽ bị xóa vĩnh viễn.',
+          'Toàn bộ ${moment.mediaSummaryLabel} và nội dung của khoảnh khắc ngày ${AppDateUtils.formatVn(moment.momentDate)} sẽ bị xóa vĩnh viễn.',
           style: const TextStyle(fontSize: 13.5, height: 1.45),
         ),
         actions: [
@@ -90,17 +113,25 @@ class _MomentsTabState extends State<MomentsTab> {
     }
   }
 
-  /// Trình đăng Khoảnh khắc mới: chọn nhiều ảnh hoặc chụp ảnh, chọn ngày/giờ & ghi câu chuyện
+  /// Trình đăng Khoảnh khắc mới: tự do chọn nhiều ảnh, chụp ảnh, chọn video hoặc quay video
   void _openCreateMomentSheet() {
     FocusManager.instance.primaryFocus?.unfocus();
     final picker = ImagePicker();
     final captionCtrl = TextEditingController();
-    final pickedBytes = <Uint8List>[];
+    final pickedMedia = <({Uint8List bytes, String type, String? fileName})>[];
     String momentDate = AppDateUtils.todayIso();
     String momentTime = AppDateUtils.nowTimeHm();
     String? errorMsg;
     bool picking = false;
     bool saving = false;
+
+    String buildPickedSummary() {
+      final imgs = pickedMedia.where((m) => m.type != 'video').length;
+      final vids = pickedMedia.where((m) => m.type == 'video').length;
+      if (imgs > 0 && vids > 0) return '$imgs ảnh · $vids video';
+      if (vids > 0) return '$vids video';
+      return '$imgs ảnh';
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -111,13 +142,13 @@ class _MomentsTabState extends State<MomentsTab> {
         builder: (ctx, setModalState) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
 
-          Future<void> pickFromGallery() async {
+          Future<void> pickPhotosFromGallery() async {
             if (picking || saving) return;
-            final remaining = _maxPhotosPerMoment - pickedBytes.length;
+            final remaining = _maxMediaPerMoment - pickedMedia.length;
             if (remaining <= 0) {
               setModalState(
                 () => errorMsg =
-                    'Mỗi khoảnh khắc lưu tối đa $_maxPhotosPerMoment tấm ảnh.',
+                    'Mỗi khoảnh khắc lưu tối đa $_maxMediaPerMoment tệp ảnh/video.',
               );
               return;
             }
@@ -126,16 +157,16 @@ class _MomentsTabState extends State<MomentsTab> {
               errorMsg = null;
             });
             try {
-              // Giữ nguyên 100% ảnh gốc HD không nén / không hạ độ phân giải
-              final files = await picker.pickMultiImage(
-                limit: remaining,
-              );
+              final files = await picker.pickMultiImage(limit: remaining);
               if (files.isNotEmpty) {
-                final limited = files.take(remaining);
-                for (final f in limited) {
+                for (final f in files.take(remaining)) {
                   final bytes = await f.readAsBytes();
                   if (bytes.isNotEmpty) {
-                    pickedBytes.add(bytes);
+                    pickedMedia.add((
+                      bytes: bytes,
+                      type: 'image',
+                      fileName: f.name,
+                    ));
                   }
                 }
               }
@@ -150,10 +181,10 @@ class _MomentsTabState extends State<MomentsTab> {
 
           Future<void> takePhoto() async {
             if (picking || saving) return;
-            if (pickedBytes.length >= _maxPhotosPerMoment) {
+            if (pickedMedia.length >= _maxMediaPerMoment) {
               setModalState(
                 () => errorMsg =
-                    'Mỗi khoảnh khắc lưu tối đa $_maxPhotosPerMoment tấm ảnh.',
+                    'Mỗi khoảnh khắc lưu tối đa $_maxMediaPerMoment tệp ảnh/video.',
               );
               return;
             }
@@ -162,18 +193,58 @@ class _MomentsTabState extends State<MomentsTab> {
               errorMsg = null;
             });
             try {
-              // Chụp giữ nguyên ảnh gốc HD chất lượng cao nhất của máy ảnh
-              final file = await picker.pickImage(
-                source: ImageSource.camera,
-              );
+              final file = await picker.pickImage(source: ImageSource.camera);
               if (file != null) {
                 final bytes = await file.readAsBytes();
                 if (bytes.isNotEmpty) {
-                  pickedBytes.add(bytes);
+                  pickedMedia.add((
+                    bytes: bytes,
+                    type: 'image',
+                    fileName: file.name,
+                  ));
                 }
               }
             } catch (_) {
               errorMsg = 'Không thể mở máy ảnh trên thiết bị này.';
+            } finally {
+              if (ctx.mounted) {
+                setModalState(() => picking = false);
+              }
+            }
+          }
+
+          Future<void> pickVideo({required ImageSource source}) async {
+            if (picking || saving) return;
+            if (pickedMedia.length >= _maxMediaPerMoment) {
+              setModalState(
+                () => errorMsg =
+                    'Mỗi khoảnh khắc lưu tối đa $_maxMediaPerMoment tệp ảnh/video.',
+              );
+              return;
+            }
+            setModalState(() {
+              picking = true;
+              errorMsg = null;
+            });
+            try {
+              final file = await picker.pickVideo(
+                source: source,
+                maxDuration: const Duration(minutes: 5),
+              );
+              if (file != null) {
+                final bytes = await file.readAsBytes();
+                if (bytes.isNotEmpty) {
+                  pickedMedia.add((
+                    bytes: bytes,
+                    type: 'video',
+                    fileName: file.name,
+                  ));
+                }
+              }
+            } catch (_) {
+              errorMsg = source == ImageSource.camera
+                  ? 'Không thể mở máy quay trên thiết bị này.'
+                  : 'Không thể mở thư viện video. Vui lòng thử lại.';
             } finally {
               if (ctx.mounted) {
                 setModalState(() => picking = false);
@@ -217,7 +288,7 @@ class _MomentsTabState extends State<MomentsTab> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Icon(
-                            Icons.add_a_photo_rounded,
+                            Icons.perm_media_rounded,
                             color: Colors.white,
                             size: 19,
                           ),
@@ -235,7 +306,7 @@ class _MomentsTabState extends State<MomentsTab> {
                                 ),
                               ),
                               Text(
-                                'Chọn tối đa $_maxPhotosPerMoment ảnh · ảnh đầu tiên làm ảnh bìa',
+                                'Tự do ảnh & video (tối đa $_maxMediaPerMoment tệp) · mục đầu làm bìa',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: Colors.grey.shade500,
@@ -258,71 +329,126 @@ class _MomentsTabState extends State<MomentsTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // 2 nút chọn nhiều ảnh / chụp ảnh
-                          Row(
+                          // Các nút chọn tự do Ảnh & Video (thư viện / máy ảnh / máy quay)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  onPressed: picking || saving
-                                      ? null
-                                      : pickFromGallery,
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppTheme.accentPink,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.photo_library_rounded,
-                                    size: 18,
-                                    color: Colors.white,
-                                  ),
-                                  label: Text(
-                                    picking
-                                        ? 'Đang mở...'
-                                        : 'Chọn nhiều ảnh',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              OutlinedButton.icon(
-                                onPressed:
-                                    picking || saving ? null : takePhoto,
-                                style: OutlinedButton.styleFrom(
+                              FilledButton.icon(
+                                onPressed: picking || saving
+                                    ? null
+                                    : pickPhotosFromGallery,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.accentPink,
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
+                                    horizontal: 13,
+                                    vertical: 11,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: BorderRadius.circular(13),
                                   ),
                                 ),
                                 icon: const Icon(
-                                  Icons.camera_alt_outlined,
-                                  size: 18,
+                                  Icons.photo_library_rounded,
+                                  size: 17,
+                                  color: Colors.white,
                                 ),
-                                label: const Text(
-                                  'Chụp ảnh',
-                                  style: TextStyle(
+                                label: Text(
+                                  picking ? 'Đang mở...' : 'Chọn ảnh',
+                                  style: const TextStyle(
                                     fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
+                              FilledButton.icon(
+                                onPressed: picking || saving
+                                    ? null
+                                    : () =>
+                                        pickVideo(source: ImageSource.gallery),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.accentLavender,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                    vertical: 11,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.video_library_rounded,
+                                  size: 17,
+                                  color: Colors.white,
+                                ),
+                                label: const Text(
+                                  'Chọn video',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              if (!kIsWeb) ...[
+                                OutlinedButton.icon(
+                                  onPressed:
+                                      picking || saving ? null : takePhoto,
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 11,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(13),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.camera_alt_outlined,
+                                    size: 17,
+                                  ),
+                                  label: const Text(
+                                    'Chụp ảnh',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: picking || saving
+                                      ? null
+                                      : () =>
+                                          pickVideo(source: ImageSource.camera),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 11,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(13),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.videocam_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Quay video',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 12),
 
-                          // Dải xem trước các ảnh đã chọn (chạm ảnh khác để đặt làm ảnh bìa)
-                          if (pickedBytes.isEmpty)
+                          // Dải xem trước ảnh & video đã chọn (chạm vào mục bất kỳ để đặt làm bìa)
+                          if (pickedMedia.isEmpty)
                             Container(
                               height: 112,
                               alignment: Alignment.center,
@@ -342,14 +468,14 @@ class _MomentsTabState extends State<MomentsTab> {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(
-                                    Icons.collections_outlined,
+                                    Icons.perm_media_outlined,
                                     size: 28,
                                     color: AppTheme.accentPink
-                                        .withValues(alpha: 0.6),
+                                        .withValues(alpha: 0.65),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    'Chưa có ảnh nào. Bấm "Chọn nhiều ảnh" để tải lên 1 hoặc nhiều tấm!',
+                                    'Chưa có ảnh hoặc video nào. Bạn có thể chọn chỉ ảnh, chỉ video hoặc kết hợp cả hai!',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontSize: 12,
@@ -364,7 +490,7 @@ class _MomentsTabState extends State<MomentsTab> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  'Đã chọn ${pickedBytes.length}/$_maxPhotosPerMoment ảnh',
+                                  'Đã chọn ${pickedMedia.length}/$_maxMediaPerMoment (${buildPickedSummary()})',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -373,9 +499,9 @@ class _MomentsTabState extends State<MomentsTab> {
                                         : Colors.grey.shade700,
                                   ),
                                 ),
-                                if (pickedBytes.length > 1)
+                                if (pickedMedia.length > 1)
                                   Text(
-                                    'Chạm ảnh để đưa lên đầu',
+                                    'Chạm để đặt bìa',
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: Colors.grey.shade500,
@@ -388,18 +514,20 @@ class _MomentsTabState extends State<MomentsTab> {
                               height: 98,
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
-                                itemCount: pickedBytes.length,
+                                itemCount: pickedMedia.length,
                                 separatorBuilder: (_, _) =>
                                     const SizedBox(width: 8),
                                 itemBuilder: (ctx, i) {
+                                  final item = pickedMedia[i];
+                                  final isVid = item.type == 'video';
                                   return GestureDetector(
                                     onTap: i == 0
                                         ? null
                                         : () {
                                             setModalState(() {
                                               final chosen =
-                                                  pickedBytes.removeAt(i);
-                                              pickedBytes.insert(0, chosen);
+                                                  pickedMedia.removeAt(i);
+                                              pickedMedia.insert(0, chosen);
                                             });
                                           },
                                     child: Stack(
@@ -407,12 +535,65 @@ class _MomentsTabState extends State<MomentsTab> {
                                         ClipRRect(
                                           borderRadius:
                                               BorderRadius.circular(14),
-                                          child: Image.memory(
-                                            pickedBytes[i],
-                                            width: 98,
-                                            height: 98,
-                                            fit: BoxFit.cover,
-                                          ),
+                                          child: isVid
+                                              ? Container(
+                                                  width: 98,
+                                                  height: 98,
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    gradient: LinearGradient(
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                      colors: [
+                                                        Color(0xFF1E293B),
+                                                        Color(0xFF0F172A),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  child: Column(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    children: [
+                                                      const Icon(
+                                                        Icons
+                                                            .play_circle_fill_rounded,
+                                                        size: 32,
+                                                        color: Colors.white,
+                                                      ),
+                                                      const SizedBox(height: 3),
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 6,
+                                                        ),
+                                                        child: Text(
+                                                          item.fileName ??
+                                                              'Video',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 9.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color:
+                                                                Colors.white70,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                )
+                                              : Image.memory(
+                                                  item.bytes,
+                                                  width: 98,
+                                                  height: 98,
+                                                  fit: BoxFit.cover,
+                                                ),
                                         ),
                                         if (i == 0)
                                           Positioned(
@@ -431,10 +612,36 @@ class _MomentsTabState extends State<MomentsTab> {
                                                     BorderRadius.circular(6),
                                               ),
                                               child: const Text(
-                                                'Ảnh bìa',
+                                                'Bìa',
                                                 style: TextStyle(
                                                   fontSize: 9.5,
                                                   fontWeight: FontWeight.w800,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        if (isVid && i > 0)
+                                          Positioned(
+                                            left: 5,
+                                            bottom: 5,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 5,
+                                                vertical: 1.5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.accentLavender
+                                                    .withValues(alpha: 0.9),
+                                                borderRadius:
+                                                    BorderRadius.circular(5),
+                                              ),
+                                              child: const Text(
+                                                'VIDEO',
+                                                style: TextStyle(
+                                                  fontSize: 8.5,
+                                                  fontWeight: FontWeight.w900,
                                                   color: Colors.white,
                                                 ),
                                               ),
@@ -445,7 +652,7 @@ class _MomentsTabState extends State<MomentsTab> {
                                           top: 4,
                                           child: GestureDetector(
                                             onTap: () => setModalState(
-                                              () => pickedBytes.removeAt(i),
+                                              () => pickedMedia.removeAt(i),
                                             ),
                                             child: Container(
                                               width: 22,
@@ -592,7 +799,7 @@ class _MomentsTabState extends State<MomentsTab> {
                           const SizedBox(height: 16),
 
                           FilledButton.icon(
-                            onPressed: saving || pickedBytes.isEmpty
+                            onPressed: saving || pickedMedia.isEmpty
                                 ? null
                                 : () async {
                                     setModalState(() {
@@ -601,9 +808,18 @@ class _MomentsTabState extends State<MomentsTab> {
                                     });
                                     HapticFeedback.mediumImpact();
                                     try {
+                                      final drafts = List<
+                                          ({
+                                            Uint8List bytes,
+                                            String type,
+                                            String? fileName,
+                                          })>.from(pickedMedia);
                                       await widget.onCreateMoment(
-                                        photoBytesList:
-                                            List<Uint8List>.from(pickedBytes),
+                                        photoBytesList: drafts
+                                            .where((d) => d.type != 'video')
+                                            .map((d) => d.bytes)
+                                            .toList(),
+                                        mediaDrafts: drafts,
                                         caption: captionCtrl.text.trim(),
                                         momentDate: momentDate,
                                         momentTime: momentTime,
@@ -646,7 +862,7 @@ class _MomentsTabState extends State<MomentsTab> {
                             label: Text(
                               saving
                                   ? 'Đang lưu khoảnh khắc...'
-                                  : 'Lưu khoảnh khắc (${pickedBytes.length} ảnh)',
+                                  : 'Lưu khoảnh khắc (${buildPickedSummary()})',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: Colors.white,
@@ -866,7 +1082,83 @@ class _MomentsTabState extends State<MomentsTab> {
     );
   }
 
-  /// Mở trình xem ảnh toàn màn hình (phóng to pinch-to-zoom + kéo ngang giữa các ảnh)
+  Future<void> _downloadMomentMediaItem(
+    MomentModel moment,
+    NoteMediaAttachment item,
+    int index,
+  ) async {
+    final bytes = await widget.loadPhotoBytes(item.id);
+    if (!mounted) return;
+    if (bytes == null || bytes.isEmpty) {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Không tìm thấy dữ liệu tệp trên thiết bị.',
+        accent: AppTheme.accentCoral,
+      );
+      return;
+    }
+    final baseName = 'LifeLog_${moment.momentDate}_${index + 1}';
+    final saved = await DeviceBridgeService.instance.saveMediaToDevice(
+      bytes: bytes,
+      baseName: baseName,
+      isVideoHint: item.isVideo,
+    );
+    if (!mounted) return;
+    if (saved != null) {
+      HapticFeedback.mediumImpact();
+      XpCelebrationOverlay.show(
+        context,
+        message: item.isVideo
+            ? 'Đã tải video về máy ($saved)'
+            : 'Đã tải ảnh về Thư viện ($saved)',
+        accent: AppTheme.accentEmerald,
+      );
+    } else {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Không thể tải tệp về máy. Vui lòng thử lại.',
+        accent: AppTheme.accentCoral,
+      );
+    }
+  }
+
+  Future<void> _downloadAllMomentMedia(MomentModel moment) async {
+    final items = moment.effectiveMediaItems;
+    if (items.isEmpty) return;
+    if (items.length == 1) {
+      await _downloadMomentMediaItem(moment, items.first, 0);
+      return;
+    }
+    int savedCount = 0;
+    for (int i = 0; i < items.length; i++) {
+      final item = items[i];
+      final bytes = await widget.loadPhotoBytes(item.id);
+      if (bytes == null || bytes.isEmpty) continue;
+      final saved = await DeviceBridgeService.instance.saveMediaToDevice(
+        bytes: bytes,
+        baseName: 'LifeLog_${moment.momentDate}_${i + 1}',
+        isVideoHint: item.isVideo,
+      );
+      if (saved != null) savedCount += 1;
+    }
+    if (!mounted) return;
+    if (savedCount > 0) {
+      HapticFeedback.mediumImpact();
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Đã tải $savedCount/${items.length} tệp vào Thư viện (LifeLog)!',
+        accent: AppTheme.accentEmerald,
+      );
+    } else {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Không tìm thấy dữ liệu ảnh/video để tải về.',
+        accent: AppTheme.accentCoral,
+      );
+    }
+  }
+
+  /// Mở trình xem ảnh & video toàn màn hình (phóng to ảnh + phát video + kéo ngang giữa các mục + tải về máy)
   void _openFullscreenGallery(MomentModel moment, {int initialIndex = 0}) {
     FocusManager.instance.primaryFocus?.unfocus();
     Navigator.of(context).push(
@@ -876,6 +1168,9 @@ class _MomentsTabState extends State<MomentsTab> {
           moment: moment,
           initialIndex: initialIndex,
           loadPhotoBytes: widget.loadPhotoBytes,
+          onPlayVideo: _playMomentVideo,
+          onDownloadMedia: (item, idx) =>
+              _downloadMomentMediaItem(moment, item, idx),
         ),
         transitionsBuilder: (_, anim, _, child) =>
             FadeTransition(opacity: anim, child: child),
@@ -950,7 +1245,7 @@ class _MomentsTabState extends State<MomentsTab> {
                             ),
                           ),
                           Text(
-                            '${moment.photoCount} ảnh kỷ niệm',
+                            '${moment.mediaSummaryLabel} kỷ niệm',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Colors.grey.shade500,
@@ -976,13 +1271,17 @@ class _MomentsTabState extends State<MomentsTab> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(20),
                         child: _MomentPhotoCarousel(
-                          photoIds: moment.photoIds,
+                          mediaItems: moment.effectiveMediaItems,
                           loadPhotoBytes: widget.loadPhotoBytes,
                           aspectRatio: 1.05,
-                          onTapPhoto: (idx) => _openFullscreenGallery(
-                            moment,
-                            initialIndex: idx,
-                          ),
+                          onTapMedia: (idx) {
+                            final media = moment.effectiveMediaItems[idx];
+                            if (media.isVideo) {
+                              _playMomentVideo(media);
+                            } else {
+                              _openFullscreenGallery(moment, initialIndex: idx);
+                            }
+                          },
                         ),
                       ),
                       if (moment.caption.isNotEmpty) ...[
@@ -1014,6 +1313,37 @@ class _MomentsTabState extends State<MomentsTab> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
+                          if (moment.effectiveMediaItems.isNotEmpty)
+                            FilledButton.icon(
+                              onPressed: () async {
+                                Navigator.pop(ctx);
+                                await _downloadAllMomentMedia(moment);
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.primaryDeep,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.download_rounded,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                              label: Text(
+                                moment.effectiveMediaItems.length > 1
+                                    ? 'Tải về (${moment.effectiveMediaItems.length})'
+                                    : 'Tải về máy',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                           OutlinedButton.icon(
                             onPressed: () {
                               Navigator.pop(ctx);
@@ -1111,6 +1441,13 @@ class _MomentsTabState extends State<MomentsTab> {
       0,
       (sum, m) => sum + m.photoCount,
     );
+    final totalVideos = widget.moments.fold<int>(
+      0,
+      (sum, m) => sum + m.videoCount,
+    );
+    final headerMediaSummary = totalVideos > 0
+        ? '${widget.moments.length} kỷ niệm · ${totalPhotos > 0 ? '$totalPhotos ảnh · ' : ''}$totalVideos video'
+        : '${widget.moments.length} kỷ niệm · $totalPhotos hình';
 
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -1163,7 +1500,7 @@ class _MomentsTabState extends State<MomentsTab> {
                                 ),
                               ),
                               Text(
-                                '${widget.moments.length} kỷ niệm · $totalPhotos hình',
+                                headerMediaSummary,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -1198,13 +1535,13 @@ class _MomentsTabState extends State<MomentsTab> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.add_a_photo_rounded,
+                                  Icons.perm_media_rounded,
                                   size: 15,
                                   color: Colors.white,
                                 ),
                                 SizedBox(width: 5),
                                 Text(
-                                  'Đăng ảnh',
+                                  'Đăng mới',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -1458,10 +1795,14 @@ class _MomentsTabState extends State<MomentsTab> {
                   key: ValueKey('feed_${moment.id}'),
                   moment: moment,
                   loadPhotoBytes: widget.loadPhotoBytes,
-                  onTapPhoto: (photoIdx) => _openFullscreenGallery(
-                    moment,
-                    initialIndex: photoIdx,
-                  ),
+                  onTapMedia: (mediaIdx) {
+                    final media = moment.effectiveMediaItems[mediaIdx];
+                    if (media.isVideo) {
+                      _playMomentVideo(media);
+                    } else {
+                      _openFullscreenGallery(moment, initialIndex: mediaIdx);
+                    }
+                  },
                   onTapDetails: () => _openMomentDetailModal(moment),
                 );
               },
@@ -1503,13 +1844,13 @@ class _MomentFeedCard extends StatelessWidget {
     super.key,
     required this.moment,
     required this.loadPhotoBytes,
-    required this.onTapPhoto,
+    required this.onTapMedia,
     required this.onTapDetails,
   });
 
   final MomentModel moment;
   final Future<Uint8List?> Function(String photoId) loadPhotoBytes;
-  final ValueChanged<int> onTapPhoto;
+  final ValueChanged<int> onTapMedia;
   final VoidCallback onTapDetails;
 
   @override
@@ -1534,12 +1875,12 @@ class _MomentFeedCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Khung ảnh lớn kéo ngang
+            // Khung ảnh & video lớn kéo ngang
             _MomentPhotoCarousel(
-              photoIds: moment.photoIds,
+              mediaItems: moment.effectiveMediaItems,
               loadPhotoBytes: loadPhotoBytes,
               aspectRatio: 1.05,
-              onTapPhoto: onTapPhoto,
+              onTapMedia: onTapMedia,
             ),
 
             // Phần thời gian + nội dung kiểu nhật ký ảnh (chạm để mở chi tiết / chỉnh sửa / xóa)
@@ -1586,7 +1927,7 @@ class _MomentFeedCard extends StatelessWidget {
   }
 }
 
-/// Ô vuông trong chế độ Lưới (1 ô đại diện trọn 1 khoảnh khắc chứa 1 hoặc nhiều ảnh).
+/// Ô vuông trong chế độ Lưới (1 ô đại diện trọn 1 khoảnh khắc chứa ảnh, video hoặc kết hợp).
 class _MomentGridTile extends StatelessWidget {
   const _MomentGridTile({
     super.key,
@@ -1603,6 +1944,9 @@ class _MomentGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cover = moment.coverMedia;
+    final coverIsVideo = cover != null && cover.isVideo;
+
     return GestureDetector(
       onTap: onTap,
       child: ClipRRect(
@@ -1610,12 +1954,49 @@ class _MomentGridTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _CachedMomentPhoto(
-              photoId: moment.coverPhotoId,
-              loadPhotoBytes: loadPhotoBytes,
-            ),
-            // Huy hiệu nhiều ảnh ở góc phải trên (khi 1 ô chứa nhiều ảnh của 1 khoảnh khắc)
-            if (moment.hasMultiplePhotos)
+            if (coverIsVideo)
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF1E293B),
+                      Color(0xFF312E81),
+                      Color(0xFF0F172A),
+                    ],
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.play_circle_fill_rounded,
+                      size: compact ? 26 : 34,
+                      color: Colors.white.withValues(alpha: 0.94),
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(height: 3),
+                      const Text(
+                        'VIDEO',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              )
+            else
+              _CachedMomentPhoto(
+                photoId: moment.coverPhotoId,
+                loadPhotoBytes: loadPhotoBytes,
+              ),
+            // Huy hiệu nhiều tệp hoặc có video ở góc phải trên
+            if (moment.hasMultipleMedia)
               Positioned(
                 top: 4,
                 right: 4,
@@ -1632,13 +2013,15 @@ class _MomentGridTile extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.filter_none_rounded,
+                        moment.hasVideos
+                            ? Icons.video_collection_rounded
+                            : Icons.filter_none_rounded,
                         size: compact ? 9.5 : 11,
                         color: Colors.white,
                       ),
                       const SizedBox(width: 2.5),
                       Text(
-                        '${moment.photoCount}',
+                        '${moment.mediaCount}',
                         style: AppTheme.monoStyle(
                           fontSize: compact ? 9 : 10,
                           fontWeight: FontWeight.w800,
@@ -1646,6 +2029,26 @@ class _MomentGridTile extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              )
+            else if (moment.hasVideos)
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 4 : 5.5,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.58),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(
+                    Icons.videocam_rounded,
+                    size: compact ? 10.5 : 12,
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -1685,19 +2088,19 @@ class _MomentGridTile extends StatelessWidget {
   }
 }
 
-/// Khung kéo ngang nhiều ảnh (`PageView.builder`) kèm bộ đếm góc phải `1/4` và chấm chỉ báo.
+/// Khung kéo ngang nhiều ảnh & video (`PageView.builder`) kèm bộ đếm góc phải `1/4` và chấm chỉ báo.
 class _MomentPhotoCarousel extends StatefulWidget {
   const _MomentPhotoCarousel({
-    required this.photoIds,
+    required this.mediaItems,
     required this.loadPhotoBytes,
     required this.aspectRatio,
-    required this.onTapPhoto,
+    required this.onTapMedia,
   });
 
-  final List<String> photoIds;
+  final List<NoteMediaAttachment> mediaItems;
   final Future<Uint8List?> Function(String photoId) loadPhotoBytes;
   final double aspectRatio;
-  final ValueChanged<int> onTapPhoto;
+  final ValueChanged<int> onTapMedia;
 
   @override
   State<_MomentPhotoCarousel> createState() => _MomentPhotoCarouselState();
@@ -1721,7 +2124,7 @@ class _MomentPhotoCarouselState extends State<_MomentPhotoCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    final total = widget.photoIds.length;
+    final total = widget.mediaItems.length;
     if (total == 0) {
       return AspectRatio(
         aspectRatio: widget.aspectRatio,
@@ -1748,10 +2151,17 @@ class _MomentPhotoCarouselState extends State<_MomentPhotoCarousel> {
             itemCount: total,
             onPageChanged: (idx) => setState(() => _currentIndex = idx),
             itemBuilder: (context, idx) {
+              final item = widget.mediaItems[idx];
+              if (item.isVideo) {
+                return _MomentVideoSlideCard(
+                  item: item,
+                  onTapPlay: () => widget.onTapMedia(idx),
+                );
+              }
               return GestureDetector(
-                onTap: () => widget.onTapPhoto(idx),
+                onTap: () => widget.onTapMedia(idx),
                 child: _CachedMomentPhoto(
-                  photoId: widget.photoIds[idx],
+                  photoId: item.id,
                   loadPhotoBytes: widget.loadPhotoBytes,
                 ),
               );
@@ -1912,17 +2322,147 @@ class _CachedMomentPhotoState extends State<_CachedMomentPhoto> {
   }
 }
 
-/// Trình xem ảnh toàn màn hình nền tối có phóng to (pinch-to-zoom) & kéo ngang.
+/// Thẻ trình chiếu cho slide Video trong Khoảnh khắc — chạm để phát video HD toàn màn hình.
+class _MomentVideoSlideCard extends StatelessWidget {
+  const _MomentVideoSlideCard({
+    required this.item,
+    required this.onTapPlay,
+  });
+
+  final NoteMediaAttachment item;
+  final VoidCallback onTapPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTapPlay,
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF0F172A),
+              Color(0xFF1E1B4B),
+              Color(0xFF0A111A),
+            ],
+          ),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.accentPink.withValues(alpha: 0.88),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      width: 2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.accentPink.withValues(alpha: 0.45),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 42,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.videocam_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        (item.fileName ?? '').trim().isNotEmpty
+                            ? item.fileName!.trim()
+                            : 'Chạm để phát video',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Positioned(
+              left: 12,
+              top: 12,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: AppTheme.accentLavender.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.videocam_rounded, size: 13, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text(
+                      'VIDEO',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Trình xem ảnh & video toàn màn hình nền tối có phóng to (pinch-to-zoom), phát video & kéo ngang.
 class _FullScreenMomentGallery extends StatefulWidget {
   const _FullScreenMomentGallery({
     required this.moment,
     required this.initialIndex,
     required this.loadPhotoBytes,
+    required this.onPlayVideo,
+    required this.onDownloadMedia,
   });
 
   final MomentModel moment;
   final int initialIndex;
   final Future<Uint8List?> Function(String photoId) loadPhotoBytes;
+  final Future<void> Function(NoteMediaAttachment item) onPlayVideo;
+  final Future<void> Function(NoteMediaAttachment item, int index)
+      onDownloadMedia;
 
   @override
   State<_FullScreenMomentGallery> createState() =>
@@ -1932,13 +2472,15 @@ class _FullScreenMomentGallery extends StatefulWidget {
 class _FullScreenMomentGalleryState extends State<_FullScreenMomentGallery> {
   late final PageController _ctrl;
   late int _index;
+  bool _downloading = false;
 
   @override
   void initState() {
     super.initState();
+    final items = widget.moment.effectiveMediaItems;
     _index = widget.initialIndex.clamp(
       0,
-      widget.moment.photoIds.isEmpty ? 0 : widget.moment.photoIds.length - 1,
+      items.isEmpty ? 0 : items.length - 1,
     );
     _ctrl = PageController(initialPage: _index);
   }
@@ -1951,7 +2493,8 @@ class _FullScreenMomentGalleryState extends State<_FullScreenMomentGallery> {
 
   @override
   Widget build(BuildContext context) {
-    final total = widget.moment.photoIds.length;
+    final items = widget.moment.effectiveMediaItems;
+    final total = items.length;
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -1963,12 +2506,21 @@ class _FullScreenMomentGalleryState extends State<_FullScreenMomentGallery> {
               itemCount: total,
               onPageChanged: (i) => setState(() => _index = i),
               itemBuilder: (ctx, i) {
+                final item = items[i];
+                if (item.isVideo) {
+                  return Center(
+                    child: _MomentVideoSlideCard(
+                      item: item,
+                      onTapPlay: () => widget.onPlayVideo(item),
+                    ),
+                  );
+                }
                 return InteractiveViewer(
                   minScale: 1.0,
                   maxScale: 4.0,
                   child: Center(
                     child: _CachedMomentPhoto(
-                      photoId: widget.moment.photoIds[i],
+                      photoId: item.id,
                       loadPhotoBytes: widget.loadPhotoBytes,
                       fit: BoxFit.contain,
                     ),
@@ -2010,6 +2562,66 @@ class _FullScreenMomentGalleryState extends State<_FullScreenMomentGallery> {
                         ),
                       ),
                     ),
+                  if (items.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(99),
+                      onTap: _downloading
+                          ? null
+                          : () async {
+                              setState(() => _downloading = true);
+                              try {
+                                await widget.onDownloadMedia(
+                                  items[_index],
+                                  _index,
+                                );
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _downloading = false);
+                                }
+                              }
+                            },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_downloading)
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            else
+                              const Icon(
+                                Icons.download_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                            const SizedBox(width: 5),
+                            const Text(
+                              'Tải về',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -4,6 +4,7 @@ import '../core/constants/visual_icons.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
 import '../models/day_counter_model.dart';
+import '../services/notification_service.dart';
 import 'color_picker_row.dart';
 import 'premium_ui.dart';
 
@@ -282,6 +283,13 @@ class DayCountersCard extends StatelessWidget {
                               if (picked != null) {
                                 setModalState(() =>
                                     refDate = AppDateUtils.toIsoDate(picked));
+                                if (mode == CounterMode.until && ctx.mounted) {
+                                  await NotificationService.instance
+                                      .ensurePermissionForTimedFeature(
+                                    ctx,
+                                    featureName: 'Đếm ngược ngày',
+                                  );
+                                }
                               }
                             },
                             icon: const Icon(Icons.event_rounded, size: 18),

@@ -84,3 +84,43 @@ Future<String?> getFilePathImpl(String namespace, String key) async {
   if (!await file.exists()) return null;
   return file.path;
 }
+
+Future<List<LocalMediaFileInfo>> listFilesImpl(String namespace) async {
+  final dir = await _dirForNamespace(namespace);
+  if (dir == null || !await dir.exists()) return const <LocalMediaFileInfo>[];
+  final items = <LocalMediaFileInfo>[];
+  await for (final entity in dir.list(followLinks: false)) {
+    if (entity is File) {
+      final stat = await entity.stat();
+      final name = entity.uri.pathSegments.isNotEmpty
+          ? entity.uri.pathSegments.last
+          : entity.path.split(Platform.pathSeparator).last;
+      final key = name.endsWith('.bin')
+          ? name.substring(0, name.length - 4)
+          : name;
+      items.add(
+        LocalMediaFileInfo(
+          namespace: namespace,
+          key: key,
+          sizeBytes: stat.size,
+          modifiedAt: stat.modified,
+          filePath: entity.path,
+        ),
+      );
+    }
+  }
+  items.sort(
+    (a, b) => (b.modifiedAt ?? DateTime(2000))
+        .compareTo(a.modifiedAt ?? DateTime(2000)),
+  );
+  return items;
+}
+
+Future<String> getRootStorageLocationImpl() async {
+  try {
+    final base = await getApplicationDocumentsDirectory();
+    return '${base.path}/lifelog_media';
+  } catch (_) {
+    return 'Bộ nhớ nội bộ ứng dụng /lifelog_media';
+  }
+}

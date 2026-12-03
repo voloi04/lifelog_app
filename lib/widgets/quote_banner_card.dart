@@ -33,6 +33,7 @@ class QuoteBannerCard extends StatefulWidget {
 class _QuoteBannerCardState extends State<QuoteBannerCard> {
   final _random = math.Random();
   QuoteModel? _activeQuote;
+  final List<String> _deckIds = <String>[];
   int _shuffleTurns = 0;
 
   List<QuoteModel> get _pool => <QuoteModel>[
@@ -52,11 +53,42 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
     _pickInitialIfNeeded();
   }
 
+  void _refillDeck(List<QuoteModel> pool, {String? excludeId}) {
+    final ids = pool
+        .map((q) => q.id)
+        .where((id) => excludeId == null || id != excludeId)
+        .toList();
+    // Fisher-Yates shuffle đảm bảo duyệt hết toàn bộ kho câu nói trước khi lặp lại
+    for (int i = ids.length - 1; i > 0; i--) {
+      final j = _random.nextInt(i + 1);
+      final tmp = ids[i];
+      ids[i] = ids[j];
+      ids[j] = tmp;
+    }
+    _deckIds
+      ..clear()
+      ..addAll(ids);
+  }
+
   void _pickInitialIfNeeded() {
     final pool = _pool;
     if (pool.isEmpty) return;
-    if (_activeQuote == null || !pool.any((q) => q.id == _activeQuote!.id)) {
-      _activeQuote = pool[_random.nextInt(pool.length)];
+    final poolIdSet = pool.map((q) => q.id).toSet();
+    _deckIds.removeWhere((id) => !poolIdSet.contains(id));
+
+    if (_activeQuote == null || !poolIdSet.contains(_activeQuote!.id)) {
+      _refillDeck(pool);
+      final firstId = _deckIds.isNotEmpty ? _deckIds.removeAt(0) : pool.first.id;
+      _activeQuote = pool.firstWhere((q) => q.id == firstId, orElse: () => pool.first);
+    } else {
+      // Nếu vừa thêm câu cá nhân mới chưa có trong hàng đợi, chèn ngẫu nhiên vào deck hiện tại
+      final existingQueued = _deckIds.toSet();
+      for (final q in pool) {
+        if (q.id != _activeQuote!.id && !existingQueued.contains(q.id)) {
+          final insertAt = _deckIds.isEmpty ? 0 : _random.nextInt(_deckIds.length + 1);
+          _deckIds.insert(insertAt, q.id);
+        }
+      }
     }
   }
 
@@ -64,10 +96,16 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
     final pool = _pool;
     if (pool.length <= 1) return;
     HapticFeedback.selectionClick();
-    final candidates = pool.where((q) => q.id != _activeQuote?.id).toList();
+    final poolById = <String, QuoteModel>{for (final q in pool) q.id: q};
+    _deckIds.removeWhere((id) => !poolById.containsKey(id) || id == _activeQuote?.id);
+    if (_deckIds.isEmpty) {
+      _refillDeck(pool, excludeId: _activeQuote?.id);
+    }
+    final nextId = _deckIds.isNotEmpty ? _deckIds.removeAt(0) : pool.first.id;
+    final nextQuote = poolById[nextId] ?? pool.first;
     setState(() {
       _shuffleTurns += 1;
-      _activeQuote = candidates[_random.nextInt(candidates.length)];
+      _activeQuote = nextQuote;
     });
   }
 

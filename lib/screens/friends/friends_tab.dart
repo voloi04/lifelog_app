@@ -7,6 +7,7 @@ import '../../core/utils/date_utils.dart';
 import '../../models/activity_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
@@ -108,6 +109,7 @@ class FriendsTab extends StatefulWidget {
     this.onToggleDisciplineGroupCheckIn,
     this.onSaveDisciplineCheckInProof,
     this.onAddMemberToDisciplineGroup,
+    this.onCancelDisciplineGroupInvite,
     this.onAcceptDisciplineGroupInvite,
     this.onDeclineDisciplineGroupInvite,
     this.onLeaveDisciplineGroup,
@@ -180,6 +182,11 @@ class FriendsTab extends StatefulWidget {
     required String friendUid,
     required String friendName,
   })? onAddMemberToDisciplineGroup;
+  final Future<void> Function({
+    required String groupId,
+    required String friendUid,
+    required String friendName,
+  })? onCancelDisciplineGroupInvite;
   final Future<void> Function(DisciplineGroupModel group)?
       onAcceptDisciplineGroupInvite;
   final Future<void> Function(String groupId)? onDeclineDisciplineGroupInvite;
@@ -410,8 +417,14 @@ class _FriendsTabState extends State<FriendsTab> {
                             label: 'Hẹn ngày mở',
                             active: scheduleEnabled,
                             color: AppTheme.accentLavender,
-                            onTap: () =>
-                                setModalState(() => scheduleEnabled = true),
+                            onTap: () async {
+                              setModalState(() => scheduleEnabled = true);
+                              await NotificationService.instance
+                                  .ensurePermissionForTimedFeature(
+                                ctx,
+                                featureName: 'Thư hẹn ngày cho bạn bè',
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -1699,7 +1712,7 @@ class _FriendsTabState extends State<FriendsTab> {
     final invitable = acceptedFriends
         .where((f) => !group.memberUids.contains(f.otherUid(widget.currentUid)))
         .toList();
-    final invitedNow = <String>{};
+    final localInvited = Set<String>.from(group.invitedUids);
 
     showModalBottomSheet<void>(
       context: context,
@@ -1809,8 +1822,7 @@ class _FriendsTabState extends State<FriendsTab> {
                             final fUid = f.otherUid(widget.currentUid);
                             final fName = f.otherName(widget.currentUid);
                             final fUser = f.otherUsername(widget.currentUid);
-                            final alreadyInvited =
-                                group.isInvited(fUid) || invitedNow.contains(fUid);
+                            final isPending = localInvited.contains(fUid);
 
                             return Container(
                               padding: const EdgeInsets.all(11),
@@ -1866,51 +1878,87 @@ class _FriendsTabState extends State<FriendsTab> {
                                       ],
                                     ),
                                   ),
-                                  FilledButton.icon(
-                                    onPressed: alreadyInvited
-                                        ? null
-                                        : () async {
-                                            setModalState(
-                                              () => invitedNow.add(fUid),
-                                            );
-                                            await widget
-                                                .onAddMemberToDisciplineGroup
-                                                ?.call(
-                                              groupId: group.id,
-                                              friendUid: fUid,
-                                              friendName: fName,
-                                            );
-                                          },
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: alreadyInvited
-                                          ? AppTheme.accentWarm
-                                          : AppTheme.accentLavender,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 8,
+                                  if (isPending)
+                                    OutlinedButton.icon(
+                                      onPressed: () async {
+                                        setModalState(
+                                          () => localInvited.remove(fUid),
+                                        );
+                                        await widget
+                                            .onCancelDisciplineGroupInvite
+                                            ?.call(
+                                          groupId: group.id,
+                                          friendUid: fUid,
+                                          friendName: fName,
+                                        );
+                                      },
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppTheme.accentWarm,
+                                        side: BorderSide(
+                                          color: AppTheme.accentWarm
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 8,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                        ),
                                       ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(11),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 15,
                                       ),
-                                    ),
-                                    icon: Icon(
-                                      alreadyInvited
-                                          ? Icons.hourglass_top_rounded
-                                          : Icons.person_add_alt_1_rounded,
-                                      size: 15,
-                                      color: Colors.white,
-                                    ),
-                                    label: Text(
-                                      alreadyInvited
-                                          ? 'Đang chờ'
-                                          : 'Gửi lời mời',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
+                                      label: const Text(
+                                        'Đang chờ · Hủy',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    FilledButton.icon(
+                                      onPressed: () async {
+                                        setModalState(
+                                          () => localInvited.add(fUid),
+                                        );
+                                        await widget
+                                            .onAddMemberToDisciplineGroup
+                                            ?.call(
+                                          groupId: group.id,
+                                          friendUid: fUid,
+                                          friendName: fName,
+                                        );
+                                      },
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            AppTheme.accentLavender,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 11,
+                                          vertical: 8,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.person_add_alt_1_rounded,
+                                        size: 15,
                                         color: Colors.white,
                                       ),
+                                      label: const Text(
+                                        'Gửi lời mời',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             );
@@ -1933,7 +1981,10 @@ class _FriendsTabState extends State<FriendsTab> {
     final todayIso = AppDateUtils.todayIso();
     final accent = colorFromHex(group.colorHex);
     final isCreator = group.creatorUid == widget.currentUid;
-    bool localCheckedToday = group.hasCheckedInOn(widget.currentUid, todayIso);
+    final localMyCheckIns = List<String>.from(
+      group.memberCheckIns[widget.currentUid] ?? const <String>[],
+    );
+    final localInvitedUids = List<String>.from(group.invitedUids);
     final todayProof = group.proofOf(widget.currentUid, todayIso);
     final createdDateText = group.createdAt != null
         ? AppDateUtils.formatVn(AppDateUtils.toIsoDate(group.createdAt!))
@@ -1947,6 +1998,30 @@ class _FriendsTabState extends State<FriendsTab> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final localCheckedToday = localMyCheckIns.contains(todayIso);
+          final liveCheckIns = <String, List<String>>{
+            ...group.memberCheckIns,
+            widget.currentUid: List<String>.from(localMyCheckIns),
+          };
+          final liveGroup = DisciplineGroupModel(
+            id: group.id,
+            title: group.title,
+            activityName: group.activityName,
+            description: group.description,
+            colorHex: group.colorHex,
+            iconKey: group.iconKey,
+            targetDays: group.targetDays,
+            creatorUid: group.creatorUid,
+            creatorName: group.creatorName,
+            memberUids: group.memberUids,
+            memberNames: group.memberNames,
+            invitedUids: List<String>.from(localInvitedUids),
+            invitedNames: group.invitedNames,
+            memberCheckIns: liveCheckIns,
+            memberProofs: group.memberProofs,
+            createdAt: group.createdAt,
+            updatedAt: group.updatedAt,
+          );
 
           return Container(
             constraints: BoxConstraints(
@@ -2053,11 +2128,16 @@ class _FriendsTabState extends State<FriendsTab> {
                         FilledButton.icon(
                           onPressed: () async {
                             HapticFeedback.lightImpact();
-                            setModalState(
-                              () => localCheckedToday = !localCheckedToday,
-                            );
+                            final prevGroup = liveGroup;
+                            setModalState(() {
+                              if (localMyCheckIns.contains(todayIso)) {
+                                localMyCheckIns.remove(todayIso);
+                              } else {
+                                localMyCheckIns.add(todayIso);
+                              }
+                            });
                             await widget.onToggleDisciplineGroupCheckIn
-                                ?.call(group);
+                                ?.call(prevGroup);
                           },
                           style: FilledButton.styleFrom(
                             backgroundColor: localCheckedToday
@@ -2092,7 +2172,7 @@ class _FriendsTabState extends State<FriendsTab> {
                           OutlinedButton.icon(
                             onPressed: () {
                               Navigator.pop(ctx);
-                              _openDisciplineProofUploadSheet(group);
+                              _openDisciplineProofUploadSheet(liveGroup);
                             },
                             style: OutlinedButton.styleFrom(
                               foregroundColor: accent,
@@ -2124,7 +2204,7 @@ class _FriendsTabState extends State<FriendsTab> {
                           children: [
                             Expanded(
                               child: Text(
-                                'THÀNH VIÊN (${group.todayCheckedInCount(todayIso)}/${group.memberUids.length}) · CHẠM ĐỂ XEM MINH CHỨNG',
+                                'THÀNH VIÊN (${liveGroup.todayCheckedInCount(todayIso)}/${liveGroup.memberUids.length}) · CHẠM ĐỂ XEM MINH CHỨNG',
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
@@ -2137,24 +2217,23 @@ class _FriendsTabState extends State<FriendsTab> {
                         ),
                         const SizedBox(height: 8),
 
-                        for (final memberUid in group.memberUids) ...[
+                        for (final memberUid in liveGroup.memberUids) ...[
                           Builder(
                             builder: (_) {
-                              final name = group.displayNameOf(memberUid);
-                              final doneToday = memberUid == widget.currentUid
-                                  ? localCheckedToday
-                                  : group.hasCheckedInOn(memberUid, todayIso);
+                              final name = liveGroup.displayNameOf(memberUid);
+                              final doneToday =
+                                  liveGroup.hasCheckedInOn(memberUid, todayIso);
                               final daysDone =
-                                  group.memberCheckInCount(memberUid);
+                                  liveGroup.memberCheckInCount(memberUid);
                               final streak =
-                                  group.memberCurrentStreak(memberUid);
+                                  liveGroup.memberCurrentStreak(memberUid);
                               final hasProofToday =
-                                  group.hasProofMediaOn(memberUid, todayIso);
+                                  liveGroup.hasProofMediaOn(memberUid, todayIso);
                               final isMe = memberUid == widget.currentUid;
                               return InkWell(
                                 borderRadius: BorderRadius.circular(15),
                                 onTap: () => _openDisciplineMemberHistorySheet(
-                                  group,
+                                  liveGroup,
                                   memberUid,
                                 ),
                                 child: Container(
@@ -2279,10 +2358,10 @@ class _FriendsTabState extends State<FriendsTab> {
                             },
                           ),
                         ],
-                        if (group.invitedUids.isNotEmpty) ...[
+                        if (liveGroup.invitedUids.isNotEmpty) ...[
                           const SizedBox(height: 10),
                           Text(
-                            'ĐANG CHỜ CHẤP NHẬN LỜI MỜI (${group.invitedUids.length})',
+                            'ĐANG CHỜ CHẤP NHẬN LỜI MỜI (${liveGroup.invitedUids.length}) · CHẠM × ĐỂ HỦY',
                             style: const TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,
@@ -2294,12 +2373,10 @@ class _FriendsTabState extends State<FriendsTab> {
                           Wrap(
                             spacing: 6,
                             runSpacing: 6,
-                            children: group.invitedUids.map((u) {
+                            children: liveGroup.invitedUids.map((u) {
+                              final invName = liveGroup.invitedDisplayNameOf(u);
                               return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
+                                padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
                                 decoration: BoxDecoration(
                                   color: AppTheme.accentWarm.withValues(
                                     alpha: isDark ? 0.16 : 0.10,
@@ -2320,11 +2397,35 @@ class _FriendsTabState extends State<FriendsTab> {
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      group.invitedDisplayNameOf(u),
+                                      invName,
                                       style: const TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
                                         color: AppTheme.accentWarm,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(99),
+                                      onTap: () async {
+                                        setModalState(
+                                          () => localInvitedUids.remove(u),
+                                        );
+                                        await widget
+                                            .onCancelDisciplineGroupInvite
+                                            ?.call(
+                                          groupId: group.id,
+                                          friendUid: u,
+                                          friendName: invName,
+                                        );
+                                      },
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(2),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 14,
+                                          color: AppTheme.accentWarm,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -2343,7 +2444,7 @@ class _FriendsTabState extends State<FriendsTab> {
                               onPressed: () {
                                 Navigator.pop(ctx);
                                 _openInviteFriendsToGroupSheet(
-                                  group,
+                                  liveGroup,
                                   acceptedFriends,
                                 );
                               },
@@ -4271,15 +4372,13 @@ class _FriendsTabState extends State<FriendsTab> {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
-                          widget.mySentAdminMessages.isNotEmpty
-                              ? '${widget.mySentAdminMessages.length} thư đã gửi · Theo dõi trạng thái Done'
-                              : 'Gửi góp ý, báo lỗi tới toàn bộ Admin',
+                        const Text(
+                          'Gửi góp ý, báo lỗi',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11.5,
-                            color: Colors.grey.shade500,
+                            color: Colors.grey,
                           ),
                         ),
                       ],

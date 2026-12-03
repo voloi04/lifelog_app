@@ -8,7 +8,9 @@ import 'package:lifelog_app/core/utils/date_utils.dart';
 import 'package:lifelog_app/core/utils/lunar_calendar.dart';
 import 'package:lifelog_app/models/activity_model.dart';
 import 'package:lifelog_app/models/calendar_model.dart';
+import 'package:lifelog_app/models/daily_todo_model.dart';
 import 'package:lifelog_app/models/day_counter_model.dart';
+import 'package:lifelog_app/models/eisenhower_goal_model.dart';
 import 'package:lifelog_app/models/future_letter_model.dart';
 import 'package:lifelog_app/models/gamification_model.dart';
 import 'package:lifelog_app/models/journal_entry_model.dart';
@@ -16,6 +18,7 @@ import 'package:lifelog_app/models/life_goal_model.dart';
 import 'package:lifelog_app/models/metric_model.dart';
 import 'package:lifelog_app/models/moment_model.dart';
 import 'package:lifelog_app/models/permanent_note_model.dart';
+import 'package:lifelog_app/models/personal_bio_model.dart';
 import 'package:lifelog_app/models/social_model.dart';
 import 'package:lifelog_app/screens/admin/admin_tab.dart';
 import 'package:lifelog_app/screens/friends/friends_tab.dart';
@@ -23,14 +26,20 @@ import 'package:lifelog_app/screens/journal/future_mailbox_sheet.dart';
 import 'package:lifelog_app/screens/journal/journal_tab.dart';
 import 'package:lifelog_app/screens/moments/moments_tab.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
+import 'package:lifelog_app/services/app_lock_service.dart';
 import 'package:lifelog_app/services/auth_service.dart';
 import 'package:lifelog_app/services/backup_service.dart';
+import 'package:lifelog_app/services/device_bridge_service.dart';
+import 'package:lifelog_app/services/local_media_store.dart';
 import 'package:lifelog_app/services/moment_photo_cache.dart';
+import 'package:lifelog_app/services/notification_service.dart';
 import 'package:lifelog_app/widgets/activities_card.dart';
+import 'package:lifelog_app/widgets/app_lock_gate.dart';
 import 'package:lifelog_app/widgets/color_picker_row.dart';
 import 'package:lifelog_app/widgets/premium_ui.dart';
 import 'package:lifelog_app/widgets/xp_streak_card.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('GamificationSummary computes RPG level and streak accurately', () {
@@ -651,7 +660,8 @@ void main() {
               moments: const [mOld, mNew],
               loadPhotoBytes: (_) async => tinyPng,
               onCreateMoment: ({
-                required photoBytesList,
+                photoBytesList = const <Uint8List>[],
+                mediaDrafts = const [],
                 required caption,
                 required momentDate,
                 required momentTime,
@@ -1960,6 +1970,372 @@ void main() {
       await tester.tap(find.text('Từ chối'));
       await tester.pumpAndSettle();
       expect(declinedGroupId, 'g-pending-1');
+    },
+  );
+
+  testWidgets(
+    'NotificationService schedules 20h todos, 23h streak, countdown, custom Eisenhower 16m reminder, Moment mixed photo+video, per-user soft delete & Stats popup',
+    (tester) async {
+      // 1. Kiểm tra tính giờ thông báo Ma trận Eisenhower tự nhập 16 phút:
+      //    Hạn 20:00 02/12/2026 - 16 phút = 19:44 02/12/2026!
+      final goal16m = EisenhowerGoalModel(
+        id: 'g-16m',
+        title: 'Nộp báo cáo đồ án',
+        quadrant: EisenhowerQuadrant.doFirst,
+        isCompleted: false,
+        dueDate: DateTime(2026, 12, 2, 20, 0),
+        remindBeforeMinutes: 16,
+      );
+      expect(goal16m.scheduledReminderTime, DateTime(2026, 12, 2, 19, 44));
+
+      final plans = NotificationService.buildScheduledPlans(
+        now: DateTime(2026, 12, 1, 10, 0),
+        todos: const [
+          DailyTodoModel(
+            id: 't1',
+            title: 'Ôn thi thuật toán',
+            targetDate: '2026-12-01',
+            isCompleted: false,
+          ),
+        ],
+        gamification: GamificationSummary.compute(
+          totalXp: 200,
+          activeDateSet: const {'2026-11-30'}, // Hôm nay 2026-12-01 chưa hoạt động
+        ),
+        counters: const [
+          DayCounterModel(
+            id: 'c1',
+            title: 'Bảo vệ đồ án',
+            referenceDate: '2026-12-10',
+            mode: CounterMode.until,
+            colorHex: '#F59E0B',
+            isArchived: false,
+          ),
+        ],
+        goals: [goal16m],
+        futureLetters: const [
+          FutureLetterModel(
+            id: 'fl-1',
+            title: 'Thư năm mới',
+            content: 'Cố lên!',
+            writtenDate: '2026-12-01',
+            writtenTime: '09:00',
+            deliverDate: '2027-01-01',
+            isRead: false,
+            isArchived: false,
+          ),
+        ],
+        friendMessages: const [],
+        currentUid: 'me',
+      );
+
+      // Có đủ lịch: 20h todo, 23h streak hôm nay, 23h streak ngày mai, đếm ngược, Ma trận 19:44, thư tương lai
+      expect(
+        plans.any((p) => p.id == NotificationService.idTodo20h && p.scheduledAt == DateTime(2026, 12, 1, 20, 0)),
+        isTrue,
+      );
+      expect(
+        plans.any((p) => p.id == NotificationService.idStreak23hToday && p.scheduledAt == DateTime(2026, 12, 1, 23, 0)),
+        isTrue,
+      );
+      expect(
+        plans.any((p) => p.scheduledAt == DateTime(2026, 12, 2, 19, 44) && p.title.contains('16 phút')),
+        isTrue,
+      );
+      expect(
+        plans.any((p) => p.scheduledAt == DateTime(2026, 12, 10, 8, 0) && p.title.contains('Bảo vệ đồ án')),
+        isTrue,
+      );
+      expect(
+        plans.any((p) => p.scheduledAt == DateTime(2027, 1, 1, 8, 0) && p.title.contains('Thư gửi tương lai')),
+        isTrue,
+      );
+
+      // 2. MomentModel hỗ trợ tự do ảnh + video trong cùng 1 khoảnh khắc & chỉ video
+      const mixedMoment = MomentModel(
+        id: 'm-mix',
+        caption: 'Chuyến đi Đà Lạt',
+        momentDate: '2026-12-01',
+        momentTime: '09:30',
+        photoIds: ['img1', 'vid1'],
+        mediaItems: [
+          NoteMediaAttachment(id: 'img1', type: 'image', fileName: 'a.jpg'),
+          NoteMediaAttachment(id: 'vid1', type: 'video', fileName: 'clip.mp4'),
+        ],
+      );
+      expect(mixedMoment.mediaCount, 2);
+      expect(mixedMoment.photoCount, 1);
+      expect(mixedMoment.videoCount, 1);
+      expect(mixedMoment.hasVideos, isTrue);
+      expect(mixedMoment.mediaSummaryLabel, '1 ảnh · 1 video');
+
+      // 3. FriendMessageModel hỗ trợ xóa mềm riêng từng người (`deletedByUids`)
+      const softDeletedMsg = FriendMessageModel(
+        id: 'fm-del',
+        fromUid: 'me',
+        fromName: 'Minh Anh',
+        toUid: 'u2',
+        toName: 'Tuấn Vũ',
+        participants: ['me', 'u2'],
+        type: FriendMessageType.letter,
+        title: 'Chào bạn',
+        content: 'Nội dung giữ cho bên kia',
+        deletedByUids: ['me'],
+      );
+      expect(softDeletedMsg.isDeletedFor('me'), isTrue);
+      expect(softDeletedMsg.isDeletedFor('u2'), isFalse);
+
+      // 4. StatsTab bấm vào ô thống kê nhỏ -> mở popup hiển thị trọn vẹn thông tin
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: const Scaffold(
+            body: StatsTab(
+              activities: [],
+              allActivityLogs: [],
+              allTodos: [],
+              allGoals: [],
+              metrics: [],
+              allMetricLogs: [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ngày tích cực'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ngày tích cực năm'), findsOneWidget);
+      await tester.tap(find.text('Đóng'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  test(
+    'NotificationService never cancels already-fired Matrix alerts & attaches routing payloads',
+    () {
+      final now = DateTime(2026, 12, 3, 19, 44, 5);
+      final firedMatrixTime = DateTime(2026, 12, 3, 19, 44, 0);
+      final futureObsoleteTime = DateTime(2026, 12, 3, 21, 0, 0);
+      final stillDesiredTime = DateTime(2026, 12, 3, 22, 0, 0);
+
+      // ID 300001 đã tới giờ phát (19:44:00 <= 19:44:05) -> KHÔNG được cancel!
+      // ID 300002 chưa tới giờ phát (21:00:00 > 19:44:05) và không còn trong desired -> ĐƯỢC cancel!
+      // ID 300003 vẫn nằm trong desired -> KHÔNG cancel!
+      final toCancel = NotificationService.staleIdsToCancel(
+        trackedFireTimes: {
+          300001: firedMatrixTime.millisecondsSinceEpoch,
+          300002: futureObsoleteTime.millisecondsSinceEpoch,
+          300003: stillDesiredTime.millisecondsSinceEpoch,
+        },
+        desiredIds: const {300003},
+        now: now,
+      );
+      expect(toCancel, equals(const [300002]));
+      expect(toCancel.contains(300001), isFalse);
+
+      final matrixGoal = EisenhowerGoalModel(
+        id: 'g-route',
+        title: 'Nộp báo cáo',
+        quadrant: EisenhowerQuadrant.doFirst,
+        dueDate: DateTime(2026, 12, 3, 21, 0),
+        remindBeforeMinutes: 15,
+        isCompleted: false,
+      );
+      final plans = NotificationService.buildScheduledPlans(
+        now: now,
+        todos: const [],
+        gamification: GamificationSummary.compute(totalXp: 0, activeDateSet: const {}),
+        counters: const [],
+        goals: [matrixGoal],
+        futureLetters: const [
+          FutureLetterModel(
+            id: 'fl-route',
+            title: 'Thư 2027',
+            content: 'Chào 2027',
+            writtenDate: '2026-12-03',
+            writtenTime: '10:00',
+            deliverDate: '2027-01-01',
+            isRead: false,
+            isArchived: false,
+          ),
+        ],
+        friendMessages: const [],
+        currentUid: 'me',
+      );
+      final matrixPlan = plans.firstWhere(
+        (p) => p.scheduledAt == DateTime(2026, 12, 3, 20, 45),
+      );
+      expect(matrixPlan.payload, NotificationService.payloadEisenhower);
+      final letterPlan = plans.firstWhere(
+        (p) => p.scheduledAt == DateTime(2027, 1, 1, 8, 0),
+      );
+      expect(
+        letterPlan.payload,
+        '${NotificationService.payloadFutureLetterPrefix}fl-route',
+      );
+    },
+  );
+
+  test(
+    'PersonalBioModel round-trips built-in + custom fields & media magic-byte detection works',
+    () {
+      const bio = PersonalBioModel(
+        birthDate: '2004-05-12',
+        gender: 'Nam',
+        hometown: 'Bình Định',
+        bloodType: 'O+',
+        occupation: 'Lập trình viên Flutter',
+        customFields: [
+          CustomBioField(id: 'cf_1', label: 'MBTI', value: 'INTJ'),
+          CustomBioField(id: 'cf_2', label: 'Cỡ giày', value: '42'),
+        ],
+      );
+      final rebuilt = PersonalBioModel.fromUserData({
+        'personalBio': bio.toBioMap(),
+        'customBioFields': bio.toCustomFieldsList(),
+      });
+      expect(rebuilt.hometown, 'Bình Định');
+      expect(rebuilt.bloodType, 'O+');
+      expect(rebuilt.customFields.length, 2);
+      expect(rebuilt.customFields.first.label, 'MBTI');
+      expect(rebuilt.customFields.first.value, 'INTJ');
+      expect(rebuilt.totalFilledCount, 7);
+
+      // JPEG / PNG / MP4 header detection & DeviceBridgeService MIME detection
+      final jpegHeader = Uint8List.fromList([
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01,
+      ]);
+      final pngHeader = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+      ]);
+      final mp4Header = Uint8List.fromList([
+        0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D,
+      ]);
+      expect(isLikelyVideoBytes(jpegHeader), isFalse);
+      expect(isLikelyVideoBytes(mp4Header), isTrue);
+      expect(DeviceBridgeService.detectExtensionAndMime(jpegHeader).ext, 'jpg');
+      expect(DeviceBridgeService.detectExtensionAndMime(pngHeader).ext, 'png');
+      expect(
+        DeviceBridgeService.detectExtensionAndMime(mp4Header).mimeType,
+        'video/mp4',
+      );
+    },
+  );
+
+  testWidgets(
+    'AppLockService & AppLockGate enforce 4-digit PIN pad and Fingerprint unlock cleanly',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      const uid = 'user_lock_test';
+
+      // Kiểm tra quy tắc mã PIN đúng 4 chữ số
+      expect(AppLockService.isValidPin('2468'), isTrue);
+      expect(AppLockService.isValidPin('0000'), isTrue);
+      expect(AppLockService.isValidPin('123'), isFalse);
+      expect(AppLockService.isValidPin('12345'), isFalse);
+      expect(AppLockService.isValidPin('abcd'), isFalse);
+
+      expect(await AppLockService.instance.isEnabled(uid), isFalse);
+      await AppLockService.instance.enableWithPin(
+        uid,
+        '2468',
+        biometricEnabled: true,
+      );
+      expect(await AppLockService.instance.isEnabled(uid), isTrue);
+      expect(await AppLockService.instance.isBiometricEnabled(uid), isTrue);
+      expect(await AppLockService.instance.verifyPin(uid, '0000'), isFalse);
+      expect(await AppLockService.instance.verifyPin(uid, '2468'), isTrue);
+
+      bool bioShouldSucceed = false;
+      int bioCalls = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: AppLockGate(
+            uid: uid,
+            displayName: 'Võ Lợi',
+            email: '17vovanloi@gmail.com',
+            canAuthenticateBiometrics: () async => true,
+            authenticateBiometrics: () async {
+              bioCalls += 1;
+              return bioShouldSucceed;
+            },
+            child: const Scaffold(
+              body: Center(child: Text('UNLOCKED_HOME_CONTENT')),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 150));
+
+      // Đang khóa -> hiện bàn phím PIN 4 số + nút vân tay (và tự hỏi vân tay 1 lần)
+      expect(find.text('Nhập mã PIN 4 số'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pin_key_biometric')), findsOneWidget);
+      expect(bioCalls, greaterThanOrEqualTo(1));
+      expect(find.text('UNLOCKED_HOME_CONTENT'), findsNothing);
+
+      // Nhập sai mã PIN 4 số (9-9-9-9) -> báo lỗi, vẫn khóa
+      for (int i = 0; i < 4; i++) {
+        await tester.tap(find.byKey(const ValueKey('pin_key_9')));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.textContaining('không đúng'), findsOneWidget);
+      expect(find.text('UNLOCKED_HOME_CONTENT'), findsNothing);
+
+      // Nhập đúng mã PIN 4 số (2-4-6-8) -> tự động mở khóa
+      for (final d in ['2', '4', '6', '8']) {
+        await tester.tap(find.byKey(ValueKey('pin_key_$d')));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('UNLOCKED_HOME_CONTENT'), findsOneWidget);
+
+      // Kiểm tra mở khóa trực tiếp bằng Vân tay khi khởi động mới
+      bioShouldSucceed = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: AppLockGate(
+            key: const ValueKey('bio_retest'),
+            uid: uid,
+            displayName: 'Võ Lợi',
+            canAuthenticateBiometrics: () async => true,
+            authenticateBiometrics: () async => bioShouldSucceed,
+            child: const Scaffold(
+              body: Center(child: Text('UNLOCKED_BY_FINGERPRINT')),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('UNLOCKED_BY_FINGERPRINT'), findsOneWidget);
+
+      // Đổi mã PIN 4 số & tắt khóa cần xác thực mã PIN hiện tại
+      expect(
+        await AppLockService.instance.changePin(
+          uid,
+          currentPin: '0000',
+          newPin: '1357',
+        ),
+        isFalse,
+      );
+      expect(
+        await AppLockService.instance.changePin(
+          uid,
+          currentPin: '2468',
+          newPin: '1357',
+        ),
+        isTrue,
+      );
+      expect(
+        await AppLockService.instance.disableWithVerification(uid, '1357'),
+        isTrue,
+      );
+      expect(await AppLockService.instance.isEnabled(uid), isFalse);
     },
   );
 }

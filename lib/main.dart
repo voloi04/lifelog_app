@@ -11,6 +11,8 @@ import 'firebase_options.dart';
 import 'screens/auth/auth_screen.dart';
 import 'screens/home/home_shell.dart';
 import 'services/auth_service.dart';
+import 'services/notification_service.dart';
+import 'widgets/app_lock_gate.dart';
 import 'widgets/premium_ui.dart';
 
 Future<void> main() async {
@@ -29,9 +31,12 @@ Future<void> main() async {
     );
   }
 
-  // 3. Khởi tạo GoogleSignIn v7 an toàn (không chặn khởi động app nếu thiếu Google Play Services)
+  // 3. Khởi tạo GoogleSignIn v7 & Dịch vụ Thông báo an toàn
   try {
     await AuthService.instance.initGoogleSignIn();
+  } catch (_) {}
+  try {
+    await NotificationService.instance.init();
   } catch (_) {}
 
   // 4. Nạp tùy chọn Light/Dark mode (mặc định Light Mode) & Hình nền ứng dụng
@@ -149,11 +154,20 @@ class LifeLogApp extends StatelessWidget {
                 if (user == null) {
                   child = const AuthScreen(key: ValueKey('auth_screen'));
                 } else {
-                  child = HomeShell(
-                    key: ValueKey('home_${user.uid}'),
-                    user: user,
-                    themeController: themeController,
-                    wallpaperController: wallpaperController,
+                  final greetingName = (user.displayName ?? '').trim().isNotEmpty
+                      ? user.displayName!.trim()
+                      : (user.email?.split('@').first ?? 'LifeLog User');
+                  child = AppLockGate(
+                    key: ValueKey('lock_${user.uid}'),
+                    uid: user.uid,
+                    displayName: greetingName,
+                    email: user.email,
+                    child: HomeShell(
+                      key: ValueKey('home_${user.uid}'),
+                      user: user,
+                      themeController: themeController,
+                      wallpaperController: wallpaperController,
+                    ),
                   );
                 }
               }

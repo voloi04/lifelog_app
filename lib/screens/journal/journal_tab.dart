@@ -2336,6 +2336,9 @@ class _JournalTabState extends State<JournalTab> {
   Future<void> _confirmDeleteLifeGoalSection(
     LifeGoalSectionModel section,
   ) async {
+    final sectionGoalCount = widget.lifeGoals
+        .where((g) => g.normalizedSectionId == section.id)
+        .length;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2345,7 +2348,9 @@ class _JournalTabState extends State<JournalTab> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
         ),
         content: Text(
-          'Phần "${section.title}" sẽ bị xóa. Các mục tiêu bên trong vẫn được giữ nguyên trong danh sách Tất cả.',
+          sectionGoalCount > 0
+              ? 'Phần "${section.title}" cùng toàn bộ $sectionGoalCount mục tiêu thuộc phần này sẽ bị xóa vĩnh viễn và không thể khôi phục.'
+              : 'Phần "${section.title}" sẽ bị xóa khỏi danh sách Mục tiêu cuộc đời.',
           style: const TextStyle(fontSize: 13.5, height: 1.45),
         ),
         actions: [
@@ -2356,7 +2361,10 @@ class _JournalTabState extends State<JournalTab> {
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(backgroundColor: AppTheme.accentCoral),
-            child: const Text('Xóa phần', style: TextStyle(color: Colors.white)),
+            child: Text(
+              sectionGoalCount > 0 ? 'Xóa phần & mục tiêu' : 'Xóa phần',
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -3821,8 +3829,6 @@ class _JournalTabState extends State<JournalTab> {
         .where((l) => !l.isDelivered())
         .toList()
       ..sort((a, b) => a.deliverDate.compareTo(b.deliverDate));
-    final unreadDeliveredCount =
-        receivedLetters.where((l) => !l.isRead).length;
     final visibleLetters = [...receivedLetters, ...sealedLetters];
 
     // 3. Ghi chú Vĩnh viễn — lọc chặt theo Phần đang mở
@@ -4193,16 +4199,6 @@ class _JournalTabState extends State<JournalTab> {
                         isLabelVisible: archivedLetters.isNotEmpty,
                         label: Text('${archivedLetters.length}'),
                         child: const Icon(Icons.archive_outlined, size: 20),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: widget.onOpenMailbox,
-                      tooltip: 'Mở Hộp thư thông báo',
-                      visualDensity: VisualDensity.compact,
-                      icon: Badge(
-                        isLabelVisible: unreadDeliveredCount > 0,
-                        label: Text('$unreadDeliveredCount'),
-                        child: const Icon(Icons.inbox_outlined, size: 20),
                       ),
                     ),
                     BouncyTap(

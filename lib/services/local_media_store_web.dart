@@ -87,3 +87,41 @@ Future<String?> writeTempFileImpl(String fileName, Uint8List bytes) async =>
     null;
 
 Future<String?> getFilePathImpl(String namespace, String key) async => null;
+
+Future<List<LocalMediaFileInfo>> listFilesImpl(String namespace) async {
+  final prefix = '$namespace/';
+  final map = <String, LocalMediaFileInfo>{};
+  for (final e in _webMemory.entries) {
+    if (e.key.startsWith(prefix)) {
+      final key = e.key.substring(prefix.length);
+      map[key] = LocalMediaFileInfo(
+        namespace: namespace,
+        key: key,
+        sizeBytes: e.value.length,
+        filePath: 'Browser RAM / LocalStorage ($namespace/$key)',
+      );
+    }
+  }
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final prefTarget = '$_webPrefPrefix$prefix';
+    for (final k in prefs.getKeys()) {
+      if (k.startsWith(prefTarget)) {
+        final key = k.substring(prefTarget.length);
+        if (!map.containsKey(key)) {
+          final b64 = prefs.getString(k) ?? '';
+          map[key] = LocalMediaFileInfo(
+            namespace: namespace,
+            key: key,
+            sizeBytes: (b64.length * 3) ~/ 4,
+            filePath: 'Browser LocalStorage ($namespace/$key)',
+          );
+        }
+      }
+    }
+  } catch (_) {}
+  return map.values.toList();
+}
+
+Future<String> getRootStorageLocationImpl() async =>
+    'Bộ nhớ cục bộ trình duyệt (Web LocalStorage & RAM)';

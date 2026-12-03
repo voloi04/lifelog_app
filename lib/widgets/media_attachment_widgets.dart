@@ -4,13 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/permanent_note_model.dart';
+import '../services/device_bridge_service.dart';
 import 'note_video_player_dialog.dart';
 import 'premium_ui.dart';
 
 /// Giới hạn dung lượng tối đa mỗi tệp khi đồng bộ liên-tài-khoản qua Cloud Firestore (12 MB).
 const int kMaxSharedMediaBytes = 12 * 1024 * 1024;
 
-/// Xem ảnh toàn màn hình hỗ trợ zoom 2 ngón (`InteractiveViewer`).
+/// Xem ảnh toàn màn hình hỗ trợ zoom 2 ngón (`InteractiveViewer`) + nút Tải ảnh về máy.
 void openFullScreenMediaImage(
   BuildContext context,
   Uint8List bytes, {
@@ -50,6 +51,33 @@ void openFullScreenMediaImage(
                 )
               else
                 const Spacer(),
+              Material(
+                color: Colors.black54,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'Tải ảnh về máy',
+                  onPressed: () async {
+                    final saved =
+                        await DeviceBridgeService.instance.saveMediaToDevice(
+                      bytes: bytes,
+                      baseName: title ?? 'LifeLog_image',
+                      isVideoHint: false,
+                    );
+                    if (!ctx.mounted) return;
+                    XpCelebrationOverlay.show(
+                      ctx,
+                      message: saved != null
+                          ? 'Đã tải ảnh về Thư viện ($saved)'
+                          : 'Không thể tải ảnh về máy.',
+                      accent: saved != null
+                          ? AppTheme.accentEmerald
+                          : AppTheme.accentCoral,
+                    );
+                  },
+                  icon: const Icon(Icons.download_rounded, color: Colors.white),
+                ),
+              ),
+              const SizedBox(width: 8),
               Material(
                 color: Colors.black54,
                 shape: const CircleBorder(),

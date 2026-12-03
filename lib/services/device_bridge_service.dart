@@ -1,0 +1,166 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'local_media_store.dart';
+
+/// Cầu nối đa nền tảng giữa Flutter và hệ điều hành:
+/// 1) Xác thực sinh trắc học (Vân tay / Khuôn mặt qua AndroidX BiometricPrompt).
+/// 2) Lưu trực tiếp ảnh/video HD về Thư viện ảnh máy (`Pictures/LifeLog` hoặc `Movies/LifeLog` trên Android;
+///    tải xuống trực tiếp trên trình duyệt Web).
+class DeviceBridgeService {
+  DeviceBridgeService._();
+  static final DeviceBridgeService instance = DeviceBridgeService._();
+
+  static const MethodChannel _channel = MethodChannel('lifelog/device_bridge');
+
+  /// Nhận diện phần mở rộng + MIME chuẩn từ dữ liệu byte (JPEG / PNG / GIF / WEBP / MP4 / WebM / AVI).
+  static ({String ext, String mimeType, bool isVideo}) detectExtensionAndMime(
+    Uint8List bytes, {
+    bool? videoHint,
+  }) {
+    final isVid = videoHint ?? isLikelyVideoBytes(bytes);
+    if (!isVid && bytes.length >= 12) {
+      if (bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47) {
+        return (ext: 'png', mimeType: 'image/png', isVideo: false);
+      }
+      if (bytes[0] == 0x47 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x38) {
+        return (ext: 'gif', mimeType: 'image/gif', isVideo: false);
+      }
+      if (bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x57 &&
+          bytes[9] == 0x45 &&
+          bytes[10] == 0x42 &&
+          bytes[11] == 0x50) {
+        return (ext: 'webp', mimeType: 'image/webp', isVideo: false);
+      }
+      return (ext: 'jpg', mimeType: 'image/jpeg', isVideo: false);
+    }
+    if (isVid && bytes.length >= 12) {
+      if (bytes[0] == 0x1A &&
+          bytes[1] == 0x45 &&
+          bytes[2] == 0xDF &&
+          bytes[3] == 0xA3) {
+        return (ext: 'webm', mimeType: 'video/webm', isVideo: true);
+      }
+      if (bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x41 &&
+          bytes[9] == 0x56 &&
+          bytes[10] == 0x49) {
+        return (ext: 'avi', mimeType: 'video/x-msvideo', isVideo: true);
+      }
+      return (ext: 'mp4', mimeType: 'video/mp4', isVideo: true);
+    }
+    return isVid
+        ? (ext: 'mp4', mimeType: 'video/mp4', isVideo: true)
+        : (ext: 'jpg', mimeType: 'image/jpeg', isVideo: false);
+  }
+
+  /// Kiểm tra thiết bị hiện tại có hỗ trợ mở khóa bằng vân tay / sinh trắc học không.
+  Future<bool> canAuthenticateBiometrics() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>('canAuthenticateBiometrics');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Bật hộp thoại xác thực Vân tay / Sinh trắc học gốc của Android.
+  Future<bool> authenticateBiometrics({
+    String title = 'Mở khóa LifeLog',
+    String subtitle = 'Chạm cảm biến vân tay để tiếp tục',
+    String negativeButton = 'Dùng mã PIN',
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final res = await _channel.invokeMethod<bool>(
+        'authenticateBiometrics',
+        {
+          'title': title,
+          'subtitle': subtitle,
+          'negativeButton': negativeButton,
+        },
+      );
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Tải/lưu ảnh hoặc video về bộ nhớ máy:
+  /// - Android: Lưu trực tiếp vào Thư viện ảnh (`Pictures/LifeLog` hoặc `Movies/LifeLog`).
+  /// - Web / nền tảng khác: Tải tệp trực tiếp qua trình duyệt / Share Sheet.
+  /// Trả về nhãn vị trí đã lưu (VD: `Pictures/LifeLog/...`) hoặc `null` nếu thất bại.
+  Future<String?> saveMediaToDevice({
+    required Uint8List bytes,
+    String? baseName,
+    bool? isVideoHint,
+  }) async {
+    if (bytes.isEmpty) return null;
+    final info = detectExtensionAndMime(bytes, videoHint: isVideoHint);
+    final rawBase = (baseName ?? 'lifelog_${DateTime.now().millisecondsSinceEpoch}')
+        .replaceAll(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final safeBase =
+        rawBase.isEmpty ? 'lifelog_${DateTime.now().millisecondsSinceEpoch}' : rawBase;
+    final fileName = '$safeBase.${info.ext}';
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final savedPath = await _channel.invokeMethod<String>(
+          'saveMediaToGallery',
+          {
+            'bytes': bytes,
+            'fileName': fileName,
+            'mimeType': info.mimeType,
+            'isVideo': info.isVideo,
+          },
+        );
+        if (savedPath != null && savedPath.isNotEmpty) {
+          return savedPath;
+        }
+      } catch (_) {
+        // Fallback sang Share Sheet bên dưới nếu cần
+      }
+    }
+
+    // Web (download trực tiếp) hoặc fallback an toàn trên nền tảng khác
+    try {
+      XFile xfile;
+      if (!kIsWeb) {
+        final tempPath =
+            await LocalMediaStore.instance.writeTempFile(fileName, bytes);
+        xfile = tempPath != null
+            ? XFile(tempPath, mimeType: info.mimeType, name: fileName)
+            : XFile.fromData(bytes, mimeType: info.mimeType, name: fileName);
+      } else {
+        xfile = XFile.fromData(bytes, mimeType: info.mimeType, name: fileName);
+      }
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [xfile],
+          fileNameOverrides: [fileName],
+          subject: fileName,
+          downloadFallbackEnabled: true,
+        ),
+      );
+      return kIsWeb ? 'Tệp tải xuống ($fileName)' : fileName;
+    } catch (_) {
+      return null;
+    }
+  }
+}

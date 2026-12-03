@@ -79,6 +79,154 @@ class _StatsTabState extends State<StatsTab> {
   int _selectedYear = DateTime.now().year;
   int? _focusedMonth; // 1..12 khi người dùng chạm vào 1 cột
 
+  /// Popup nhỏ gọn hiển thị đầy đủ 100% tiêu đề, giá trị & chi tiết khi bấm vào các ô thống kê nhỏ.
+  void _showStatInfoPopup({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String value,
+    required List<String> details,
+  }) {
+    HapticFeedback.selectionClick();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: color.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: isDark ? 0.22 : 0.14),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(icon, color: color, size: 21),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: isDark ? 0.14 : 0.08),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(color: color.withValues(alpha: 0.26)),
+                  ),
+                  child: Text(
+                    value,
+                    style: AppTheme.monoStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                    ),
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  for (final line in details)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Container(
+                              width: 5.5,
+                              height: 5.5,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              line,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.42,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.grey.shade200
+                                    : const Color(0xFF334155),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: color,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Đóng',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -135,10 +283,12 @@ class _StatsTabState extends State<StatsTab> {
     }
     int momentsCountInYear = 0;
     int photosCountInYear = 0;
+    int videosCountInYear = 0;
     for (final m in widget.allMoments) {
       if (m.momentDate.startsWith(yearPrefix)) {
         momentsCountInYear += 1;
         photosCountInYear += m.photoCount;
+        videosCountInYear += m.videoCount;
         activeDaysInYear.add(m.momentDate);
       }
     }
@@ -326,6 +476,18 @@ class _StatsTabState extends State<StatsTab> {
             index: 1,
             child: DepthCard(
               accentGlow: AppTheme.primaryBrand,
+              onTap: () => _showStatInfoPopup(
+                icon: Icons.military_tech_rounded,
+                color: AppTheme.primaryDeep,
+                title: 'Hành trình RPG & Chuỗi Streak',
+                value:
+                    'LV.${widget.gamification!.level} · ${widget.gamification!.rankTitle}',
+                details: [
+                  'Tổng điểm kinh nghiệm: ${widget.gamification!.totalXp} XP',
+                  'Chuỗi kỷ luật hiện tại: ${widget.gamification!.currentStreak} ngày liên tiếp',
+                  'Kỷ lục chuỗi cao nhất: ${widget.gamification!.bestStreak} ngày',
+                ],
+              ),
               child: Row(
                 children: [
                   Container(
@@ -396,6 +558,16 @@ class _StatsTabState extends State<StatsTab> {
                 label: 'Hoạt động $_selectedYear',
                 value: totalLogsInYear,
                 suffix: 'lần',
+                onTap: () => _showStatInfoPopup(
+                  icon: Icons.local_fire_department_rounded,
+                  color: AppTheme.accentCoral,
+                  title: 'Tổng số lần hoạt động năm $_selectedYear',
+                  value: '$totalLogsInYear lần',
+                  details: [
+                    'Số hoạt động đang theo dõi: ${activeActivities.length}',
+                    'Tổng tích lũy toàn thời gian: $allTimeActivityTotal lần',
+                  ],
+                ),
               ),
               _KpiCard(
                 icon: Icons.event_available_rounded,
@@ -403,6 +575,15 @@ class _StatsTabState extends State<StatsTab> {
                 label: 'Ngày tích cực',
                 value: activeDaysInYear.length,
                 suffix: 'ngày',
+                onTap: () => _showStatInfoPopup(
+                  icon: Icons.event_available_rounded,
+                  color: AppTheme.accentEmerald,
+                  title: 'Ngày tích cực năm $_selectedYear',
+                  value: '${activeDaysInYear.length} ngày',
+                  details: [
+                    'Tính mọi ngày bạn có ít nhất 1 hoạt động, việc xong, nhật ký, khoảnh khắc, chỉ số, mục tiêu hoặc check-in nhóm.',
+                  ],
+                ),
               ),
               _KpiCard(
                 icon: Icons.emoji_events_rounded,
@@ -410,6 +591,16 @@ class _StatsTabState extends State<StatsTab> {
                 label: 'Tổng tích lũy',
                 value: allTimeActivityTotal,
                 suffix: 'lần',
+                onTap: () => _showStatInfoPopup(
+                  icon: Icons.emoji_events_rounded,
+                  color: AppTheme.accentWarm,
+                  title: 'Tổng tích lũy hoạt động toàn thời gian',
+                  value: '$allTimeActivityTotal lần',
+                  details: [
+                    'Riêng năm $_selectedYear: $totalLogsInYear lần',
+                    'Tổng số mục hoạt động: ${widget.activities.length}',
+                  ],
+                ),
               ),
               _KpiCard(
                 icon: Icons.check_circle_rounded,
@@ -417,6 +608,15 @@ class _StatsTabState extends State<StatsTab> {
                 label: 'Việc đã xong',
                 value: completedTodosInYear,
                 suffix: 'việc',
+                onTap: () => _showStatInfoPopup(
+                  icon: Icons.check_circle_rounded,
+                  color: AppTheme.primaryDeep,
+                  title: 'Việc cần làm đã hoàn thành ($_selectedYear)',
+                  value: '$completedTodosInYear việc',
+                  details: [
+                    'Tổng việc cần làm mọi thời điểm: ${widget.allTodos.where((t) => t.isCompleted).length}/${widget.allTodos.length} việc đã xong.',
+                  ],
+                ),
               ),
             ],
           ),
@@ -616,7 +816,19 @@ class _StatsTabState extends State<StatsTab> {
 
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: Container(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.local_fire_department_rounded,
+                          color: color,
+                          title: act.name,
+                          value: '${stats.yearCount} lần ($_selectedYear)',
+                          details: [
+                            'Chiếm ${(share * 100).round()}% tổng số lần hoạt động năm $_selectedYear',
+                            'Tổng tích lũy toàn thời gian: ${stats.allTimeCount} lần',
+                          ],
+                        ),
+                        child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: isDark
@@ -721,6 +933,7 @@ class _StatsTabState extends State<StatsTab> {
                           ],
                         ),
                       ),
+                      ),
                     );
                   }),
               ],
@@ -783,37 +996,51 @@ class _StatsTabState extends State<StatsTab> {
                         padding: EdgeInsets.only(
                           right: q == EisenhowerQuadrant.eliminate ? 0 : 6,
                         ),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: q.color.withValues(alpha: isDark ? 0.14 : 0.08),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: q.color.withValues(alpha: 0.30),
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Text(
-                                q.code,
-                                style: AppTheme.monoStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: q.color,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '$qDone/${qGoals.length}',
-                                style: AppTheme.monoStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _showStatInfoPopup(
+                            icon: Icons.grid_view_rounded,
+                            color: q.color,
+                            title: '${q.code} · ${q.title}',
+                            value: '$qDone / ${qGoals.length} hoàn thành',
+                            details: [
+                              'Khuyến nghị hành động: ${q.actionLabel}',
+                              'Đang chờ xử lý: ${qGoals.length - qDone} mục',
                             ],
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  q.color.withValues(alpha: isDark ? 0.14 : 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: q.color.withValues(alpha: 0.30),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  q.code,
+                                  style: AppTheme.monoStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: q.color,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '$qDone/${qGoals.length}',
+                                  style: AppTheme.monoStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -830,65 +1057,79 @@ class _StatsTabState extends State<StatsTab> {
                 else
                   ...activeMetrics.map((m) {
                     final accent = colorFromHex(m.metric.colorHex);
+                    final latestStr = m.latestValue != null
+                        ? '${MetricWithLogs.formatValue(m.latestValue!, m.metric.unit)} ${m.metric.unit}'
+                        : '-- ${m.metric.unit}';
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(15),
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.monitor_heart_rounded,
+                          color: accent,
+                          title: m.metric.name,
+                          value: latestStr,
+                          details: [
+                            'Đơn vị đo: ${m.metric.unit}',
+                            'Tổng số lần ghi nhận: ${m.logs.length} mốc',
+                          ],
                         ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.darkSubtleSurface
-                              : AppTheme.lightSubtleSurface,
-                          borderRadius: BorderRadius.circular(15),
-                          border: Border.all(
-                            color: isDark
-                                ? AppTheme.darkBorder
-                                : AppTheme.lightBorder,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: accent,
-                                shape: BoxShape.circle,
-                              ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppTheme.darkSubtleSurface
+                                : AppTheme.lightSubtleSurface,
+                            borderRadius: BorderRadius.circular(15),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppTheme.darkBorder
+                                  : AppTheme.lightBorder,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                m.metric.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  shape: BoxShape.circle,
                                 ),
                               ),
-                            ),
-                            Text(
-                              m.latestValue != null
-                                  ? '${MetricWithLogs.formatValue(m.latestValue!, m.metric.unit)} ${m.metric.unit}'
-                                  : '-- ${m.metric.unit}',
-                              style: AppTheme.monoStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: accent,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  m.metric.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '(${m.logs.length} mốc)',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey.shade500,
+                              Text(
+                                latestStr,
+                                style: AppTheme.monoStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: accent,
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Text(
+                                '(${m.logs.length} mốc)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -922,6 +1163,15 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.accentLavender,
                         value: '$journalCountInYear',
                         label: 'Dòng nhật ký',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.menu_book_rounded,
+                          color: AppTheme.accentLavender,
+                          title: 'Nhật ký mỗi ngày ($_selectedYear)',
+                          value: '$journalCountInYear dòng',
+                          details: [
+                            'Tổng dòng nhật ký toàn thời gian: ${widget.allJournalEntries.length} dòng',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -930,7 +1180,20 @@ class _StatsTabState extends State<StatsTab> {
                         icon: Icons.photo_library_rounded,
                         color: AppTheme.accentPink,
                         value: '$momentsCountInYear',
-                        label: '$photosCountInYear ảnh lưu',
+                        label: videosCountInYear > 0
+                            ? '$photosCountInYear ảnh · $videosCountInYear video'
+                            : '$photosCountInYear ảnh lưu',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.photo_library_rounded,
+                          color: AppTheme.accentPink,
+                          title: 'Khoảnh khắc đã lưu ($_selectedYear)',
+                          value: '$momentsCountInYear khoảnh khắc',
+                          details: [
+                            'Ảnh gốc HD trong năm: $photosCountInYear ảnh',
+                            'Video trong năm: $videosCountInYear video',
+                            'Tổng khoảnh khắc toàn thời gian: ${widget.allMoments.length}',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -941,6 +1204,17 @@ class _StatsTabState extends State<StatsTab> {
                         value:
                             '$completedLifeGoalsCount/${widget.allLifeGoals.length}',
                         label: 'Mục tiêu đời',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.emoji_events_rounded,
+                          color: AppTheme.accentWarm,
+                          title: 'Mục tiêu Cuộc đời',
+                          value:
+                              '$completedLifeGoalsCount / ${widget.allLifeGoals.length} đã chinh phục',
+                          details: [
+                            'Đang thực hiện: ${widget.allLifeGoals.length - completedLifeGoalsCount} mục tiêu',
+                            'Đã lưu trữ: $archivedLifeGoalsCount mục tiêu',
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -954,6 +1228,17 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.primaryDeep,
                         value: '$deliveredLettersCount/$sealedLettersCount',
                         label: 'Thư mở/chờ ($archivedLettersCount lưu)',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.mail_lock_rounded,
+                          color: AppTheme.primaryDeep,
+                          title: 'Thư gửi Tương lai',
+                          value:
+                              '$deliveredLettersCount đã mở · $sealedLettersCount đang chờ',
+                          details: [
+                            'Tổng số thư tương lai: ${widget.allFutureLetters.length} bức thư',
+                            'Thư đã đưa vào kho lưu trữ: $archivedLettersCount thư',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -964,6 +1249,16 @@ class _StatsTabState extends State<StatsTab> {
                         value: '${widget.allPermanentNotes.length}',
                         label:
                             '${widget.allPermanentNoteSections.length} phần · $noteMediaCount tệp',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.push_pin_rounded,
+                          color: AppTheme.accentTeal,
+                          title: 'Ghi chú Vĩnh viễn',
+                          value: '${widget.allPermanentNotes.length} ghi chú',
+                          details: [
+                            'Số phần tự tạo: ${widget.allPermanentNoteSections.length} phần',
+                            'Tổng ảnh/video đính kèm trong ghi chú: $noteMediaCount tệp',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -973,6 +1268,16 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.accentEmerald,
                         value: '$doneLifeSteps/$totalLifeSteps',
                         label: 'Bước ($archivedLifeGoalsCount lưu)',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.checklist_rounded,
+                          color: AppTheme.accentEmerald,
+                          title: 'Lộ trình Mục tiêu Cuộc đời',
+                          value: '$doneLifeSteps / $totalLifeSteps bước xong',
+                          details: [
+                            'Số bước còn lại: ${totalLifeSteps - doneLifeSteps} bước',
+                            'Mục tiêu đã lưu trữ: $archivedLifeGoalsCount mục tiêu',
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -1006,6 +1311,16 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.accentOrange,
                         value: '$activeCountersCount',
                         label: 'Đếm ngày ($archivedCountersCount lưu)',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.hourglass_bottom_rounded,
+                          color: AppTheme.accentOrange,
+                          title: 'Cột mốc Đếm ngày',
+                          value: '$activeCountersCount mốc đang chạy',
+                          details: [
+                            'Mốc đã lưu trữ: $archivedCountersCount mốc',
+                            'Tổng cộng: ${widget.allCounters.length} cột mốc',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1015,6 +1330,16 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.accentAmber,
                         value: '$starredInYearCount/${widget.allStarredDays.length}',
                         label: 'Ngày gắn sao',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.star_rounded,
+                          color: AppTheme.accentAmber,
+                          title: 'Ngày gắn sao trên Lịch',
+                          value:
+                              '$starredInYearCount ngày ($_selectedYear) · ${widget.allStarredDays.length} tổng',
+                          details: [
+                            'Các ngày đặc biệt bạn đã đánh dấu sao vàng trên Lịch LifeLog.',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1024,6 +1349,15 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.primaryDeep,
                         value: '${widget.allCalendarEvents.length}',
                         label: 'Sự kiện Lịch',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.event_note_rounded,
+                          color: AppTheme.primaryDeep,
+                          title: 'Sự kiện cá nhân trên Lịch',
+                          value: '${widget.allCalendarEvents.length} sự kiện',
+                          details: [
+                            'Bao gồm các sự kiện ngày dương và ngày âm bạn đã tự tạo trên Lịch.',
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -1057,6 +1391,15 @@ class _StatsTabState extends State<StatsTab> {
                         color: const Color(0xFF6366F1),
                         value: '$acceptedFriendsCount',
                         label: 'Bạn bè',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.people_rounded,
+                          color: const Color(0xFF6366F1),
+                          title: 'Kết nối Bạn bè LifeLog',
+                          value: '$acceptedFriendsCount người bạn',
+                          details: [
+                            'Số bạn bè đã xác nhận kết nối qua @username trên LifeLog.',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1066,6 +1409,17 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.accentEmerald,
                         value: '${widget.disciplineGroups.length}',
                         label: '$myGroupCheckInsInYear check-in · 🔥$myGroupBestStreak',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.groups_rounded,
+                          color: AppTheme.accentEmerald,
+                          title: 'Thử thách Nhóm Kỷ luật',
+                          value: '${widget.disciplineGroups.length} nhóm đang tham gia',
+                          details: [
+                            'Số lần Check-in trong năm $_selectedYear: $myGroupCheckInsInYear lần',
+                            'Tổng tích lũy Check-in mọi thời điểm: $myGroupTotalCheckIns lần',
+                            'Kỷ lục chuỗi liên tiếp cao nhất: 🔥 $myGroupBestStreak ngày',
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1075,6 +1429,17 @@ class _StatsTabState extends State<StatsTab> {
                         color: AppTheme.accentPink,
                         value: '$receivedFriendMsgsCount/$sentFriendMsgsCount',
                         label: 'Thư bạn ($archivedFriendMsgsCount lưu)',
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.forum_rounded,
+                          color: AppTheme.accentPink,
+                          title: 'Thư & Gợi ý Bạn bè',
+                          value:
+                              '$receivedFriendMsgsCount đã nhận · $sentFriendMsgsCount đã gửi',
+                          details: [
+                            'Thư & gợi ý trong kho lưu trữ: $archivedFriendMsgsCount tin',
+                            'Tổng trao đổi hiện có: ${widget.friendMessages.length} tin',
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -1106,51 +1471,61 @@ class _MiniYearStatTile extends StatelessWidget {
     required this.color,
     required this.value,
     required this.label,
+    this.onTap,
   });
 
   final IconData icon;
   final Color color;
   final String value;
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-      decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkSubtleSurface : AppTheme.lightSubtleSurface,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(
-          color: color.withValues(alpha: 0.28),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+          decoration: BoxDecoration(
+            color:
+                isDark ? AppTheme.darkSubtleSurface : AppTheme.lightSubtleSurface,
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: color.withValues(alpha: 0.28),
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(height: 5),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.monoStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.monoStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: Colors.grey.shade500,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1163,6 +1538,7 @@ class _KpiCard extends StatelessWidget {
     required this.label,
     required this.value,
     required this.suffix,
+    this.onTap,
   });
 
   final IconData icon;
@@ -1170,6 +1546,7 @@ class _KpiCard extends StatelessWidget {
   final String label;
   final int value;
   final String suffix;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1177,6 +1554,7 @@ class _KpiCard extends StatelessWidget {
       accentGlow: color,
       padding: const EdgeInsets.all(14),
       borderRadius: 20,
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,

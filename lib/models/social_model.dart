@@ -287,6 +287,7 @@ class FriendMessageModel {
     this.suggestedActivityIcon,
     this.mediaItems = const <NoteMediaAttachment>[],
     this.archivedByUids = const <String>[],
+    this.deletedByUids = const <String>[],
     this.isRead = false,
     this.createdAt,
   });
@@ -308,6 +309,7 @@ class FriendMessageModel {
   final String? suggestedActivityIcon;
   final List<NoteMediaAttachment> mediaItems;
   final List<String> archivedByUids;
+  final List<String> deletedByUids;
   final bool isRead;
   final DateTime? createdAt;
 
@@ -318,6 +320,7 @@ class FriendMessageModel {
   int get videoCount => mediaItems.where((m) => m.isVideo).length;
   bool isIncomingFor(String myUid) => toUid == myUid;
   bool isArchivedFor(String myUid) => archivedByUids.contains(myUid);
+  bool isDeletedFor(String myUid) => deletedByUids.contains(myUid);
 
   /// Thư không hẹn ngày luôn mở ngay; thư hẹn ngày chỉ mở khi tới/qua `deliverDate`.
   bool isDelivered([DateTime? now]) {
@@ -348,6 +351,13 @@ class FriendMessageModel {
     final rawArchived = data['archivedByUids'];
     final archivedBy = rawArchived is List
         ? rawArchived
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : <String>[];
+    final rawDeleted = data['deletedByUids'];
+    final deletedBy = rawDeleted is List
+        ? rawDeleted
             .map((e) => e.toString())
             .where((e) => e.isNotEmpty)
             .toList()
@@ -385,6 +395,7 @@ class FriendMessageModel {
           (data['suggestedActivityIcon'] as String?)?.trim(),
       mediaItems: parsedMedia,
       archivedByUids: archivedBy,
+      deletedByUids: deletedBy,
       isRead: data['isRead'] as bool? ?? false,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );

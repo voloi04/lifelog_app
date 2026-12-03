@@ -4,7 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/eisenhower_goal_model.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/premium_ui.dart';
+
+const List<({int minutes, String label})> _kRemindPresets = [
+  (minutes: 0, label: 'Đúng giờ'),
+  (minutes: 5, label: '5 phút'),
+  (minutes: 15, label: '15 phút'),
+  (minutes: 30, label: '30 phút'),
+  (minutes: 60, label: '1 giờ'),
+  (minutes: 1440, label: '1 ngày'),
+];
 
 /// Tab 2: Ma Trận Eisenhower chuẩn 4 màu:
 /// - Q1 (Đỏ):          Khẩn cấp và Quan trọng
@@ -28,6 +38,7 @@ class EisenhowerTab extends StatefulWidget {
     String? note,
     required EisenhowerQuadrant quadrant,
     DateTime? dueDate,
+    int? remindBeforeMinutes,
   }) onCreateGoal;
   final Future<void> Function({
     required String goalId,
@@ -35,6 +46,7 @@ class EisenhowerTab extends StatefulWidget {
     String? note,
     required EisenhowerQuadrant quadrant,
     DateTime? dueDate,
+    int? remindBeforeMinutes,
   }) onUpdateGoal;
   final Future<void> Function(EisenhowerGoalModel goal) onToggleComplete;
   final Future<void> Function(String goalId) onDeleteGoal;
@@ -125,6 +137,13 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
     EisenhowerQuadrant quadrant = existing?.quadrant ?? initialQuadrant;
     DateTime? dueDate = existing?.dueDate;
     final DateTime? originalDue = existing?.dueDate;
+    const presetValues = {-1, 0, 5, 15, 30, 60, 1440};
+    int remindBeforeMinutes = existing?.remindBeforeMinutes ?? 0;
+    bool customRemindMode = existing?.remindBeforeMinutes != null &&
+        !presetValues.contains(existing!.remindBeforeMinutes);
+    final customMinCtrl = TextEditingController(
+      text: customRemindMode ? '${existing.remindBeforeMinutes}' : '',
+    );
     String? errorMsg;
     bool saving = false;
 
@@ -354,6 +373,14 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                         dueDate = picked;
                                         errorMsg = null;
                                       });
+                                      if (ctx.mounted) {
+                                        await NotificationService.instance
+                                            .ensurePermissionForTimedFeature(
+                                          ctx,
+                                          featureName:
+                                              'Hẹn giờ Ma Trận Eisenhower',
+                                        );
+                                      }
                                     }
                                   },
                                   icon: const Icon(Icons.schedule_rounded,
@@ -392,6 +419,151 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                               ],
                             ],
                           ),
+
+                          // Tùy chọn thông báo nhắc trước hạn (nhiều mốc sẵn + tự nhập số phút)
+                          if (dueDate != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              'Thông báo nhắc trước hạn:',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.grey.shade300
+                                    : Colors.grey.shade700,
+                              ),
+                            ),
+                            const SizedBox(height: 7),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                ..._kRemindPresets.map((p) {
+                                  final selected = !customRemindMode &&
+                                      remindBeforeMinutes == p.minutes;
+                                  return _RemindChip(
+                                    label: p.label,
+                                    selected: selected,
+                                    accent: qColor,
+                                    isDark: isDark,
+                                    onTap: () => setModalState(() {
+                                      customRemindMode = false;
+                                      remindBeforeMinutes = p.minutes;
+                                    }),
+                                  );
+                                }),
+                                _RemindChip(
+                                  label: 'Tự nhập phút',
+                                  selected: customRemindMode,
+                                  accent: qColor,
+                                  isDark: isDark,
+                                  onTap: () => setModalState(() {
+                                    customRemindMode = true;
+                                    final parsed = int.tryParse(
+                                      customMinCtrl.text.trim(),
+                                    );
+                                    remindBeforeMinutes =
+                                        (parsed != null && parsed >= 0)
+                                            ? parsed
+                                            : 15;
+                                    if (customMinCtrl.text.trim().isEmpty) {
+                                      customMinCtrl.text = '15';
+                                    }
+                                  }),
+                                ),
+                                _RemindChip(
+                                  label: 'Tắt',
+                                  selected: !customRemindMode &&
+                                      remindBeforeMinutes < 0,
+                                  accent: Colors.grey,
+                                  isDark: isDark,
+                                  onTap: () => setModalState(() {
+                                    customRemindMode = false;
+                                    remindBeforeMinutes = -1;
+                                  }),
+                                ),
+                              ],
+                            ),
+                            if (customRemindMode) ...[
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: customMinCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                onChanged: (val) {
+                                  final parsed = int.tryParse(val.trim());
+                                  setModalState(() {
+                                    remindBeforeMinutes =
+                                        (parsed != null && parsed >= 0)
+                                            ? parsed.clamp(0, 43200)
+                                            : 0;
+                                  });
+                                },
+                                decoration: const InputDecoration(
+                                  labelText: 'Số phút thông báo trước hạn',
+                                  hintText: 'VD: 16',
+                                  suffixText: 'phút',
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
+                            if (remindBeforeMinutes >= 0) ...[
+                              const SizedBox(height: 8),
+                              Builder(
+                                builder: (_) {
+                                  final fireTime = dueDate!.subtract(
+                                    Duration(minutes: remindBeforeMinutes),
+                                  );
+                                  final isPast =
+                                      fireTime.isBefore(DateTime.now());
+                                  final accentTip =
+                                      isPast ? AppTheme.accentWarm : qColor;
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 8.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accentTip.withValues(
+                                        alpha: isDark ? 0.16 : 0.08,
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: accentTip.withValues(alpha: 0.34),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          isPast
+                                              ? Icons.info_outline_rounded
+                                              : Icons
+                                                  .notifications_active_outlined,
+                                          size: 16,
+                                          color: accentTip,
+                                        ),
+                                        const SizedBox(width: 7),
+                                        Expanded(
+                                          child: Text(
+                                            isPast
+                                                ? 'Giờ nhắc ${AppDateUtils.formatDateTimeVn(fireTime)} đã qua — hãy giảm số phút hoặc chọn hạn xa hơn.'
+                                                : 'Sẽ thông báo lúc: ${AppDateUtils.formatDateTimeVn(fireTime)} (${EisenhowerGoalModel.formatRemindBeforeLabel(remindBeforeMinutes)})',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: accentTip,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
                           const SizedBox(height: 14),
 
                           // Ghi chú chi tiết (tối đa 2000 ký tự)
@@ -514,6 +686,10 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                                 note: noteCtrl.text.trim(),
                                                 quadrant: quadrant,
                                                 dueDate: dueDate,
+                                                remindBeforeMinutes:
+                                                    dueDate != null
+                                                        ? remindBeforeMinutes
+                                                        : null,
                                               );
                                             } else {
                                               await widget.onCreateGoal(
@@ -521,6 +697,10 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                                 note: noteCtrl.text.trim(),
                                                 quadrant: quadrant,
                                                 dueDate: dueDate,
+                                                remindBeforeMinutes:
+                                                    dueDate != null
+                                                        ? remindBeforeMinutes
+                                                        : null,
                                               );
                                             }
                                             if (ctx.mounted) Navigator.pop(ctx);
@@ -606,6 +786,14 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
             label: 'Thời hạn',
             value: AppDateUtils.formatDateTimeVn(goal.dueDate!),
             valueColor: q.color,
+          ),
+        if (goal.scheduledReminderTime != null)
+          (
+            icon: Icons.notifications_active_outlined,
+            label: 'Thông báo',
+            value:
+                '${AppDateUtils.formatDateTimeVn(goal.scheduledReminderTime!)} (${EisenhowerGoalModel.formatRemindBeforeLabel(goal.effectiveRemindBeforeMinutes)})',
+            valueColor: AppTheme.primaryDeep,
           ),
         if (goal.completedAt != null)
           (
@@ -1354,6 +1542,57 @@ class _QuadrantFilterPill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RemindChip extends StatelessWidget {
+  const _RemindChip({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accent;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(99),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent
+              : (isDark
+                  ? AppTheme.darkSubtleSurface
+                  : AppTheme.lightSubtleSurface),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: selected
+                ? accent
+                : (isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: selected
+                ? Colors.white
+                : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+          ),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import '../../core/utils/date_utils.dart';
 import '../../models/future_letter_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
@@ -225,6 +226,13 @@ Future<void> showFutureLetterComposerSheet(
                             );
                             if (picked != null) {
                               setModalState(() => deliverDt = picked);
+                              if (ctx.mounted) {
+                                await NotificationService.instance
+                                    .ensurePermissionForTimedFeature(
+                                  ctx,
+                                  featureName: 'Thư gửi Tương lai',
+                                );
+                              }
                             }
                           },
                           icon: const Icon(
@@ -1022,11 +1030,151 @@ Future<void> confirmDeleteFutureLetter(
   }
 }
 
+/// Mở popup đọc chi tiết Thư từ Bạn bè / Gợi ý Hoạt động (dùng chung cho Hộp thư & bấm từ thông báo OS).
+Future<void> showFriendMessageDetailSheet(
+  BuildContext context, {
+  required FriendMessageModel msg,
+  required bool isArchived,
+  Future<Uint8List?> Function(String mediaId)? loadSharedMediaBytes,
+  Future<void> Function({
+    required String name,
+    required String colorHex,
+    String? iconKey,
+  })? onAdoptSuggestedActivity,
+  Future<void> Function(String messageId, bool archived)? onArchiveFriendMessage,
+  Future<void> Function(String messageId)? onDeleteFriendMessage,
+}) {
+  final accent = msg.isActivityNudge
+      ? colorFromHex(msg.suggestedActivityColor ?? '#10B981')
+      : (isArchived ? AppTheme.accentWarm : AppTheme.accentEmerald);
+
+  return showDetailInfoSheet(
+    context,
+    minHeightFactor: 0.56,
+    headerTitle: msg.isActivityNudge
+        ? 'Gợi ý Hoạt động từ Bạn bè'
+        : 'Thư từ Bạn bè',
+    headerIcon: msg.isActivityNudge
+        ? Icons.local_fire_department_rounded
+        : Icons.forum_rounded,
+    accent: accent,
+    badgeText:
+        'Từ ${msg.fromName}${msg.fromUsername != null ? ' (@${msg.fromUsername})' : ''}${isArchived ? ' · Đã lưu trữ' : ''}',
+    mainTitle: msg.title,
+    metaRows: [
+      if ((msg.suggestedActivityName ?? '').isNotEmpty)
+        (
+          icon: Icons.bolt_rounded,
+          label: 'Hoạt động gợi ý',
+          value: msg.suggestedActivityName!,
+          valueColor: accent,
+        ),
+      if (msg.createdAt != null)
+        (
+          icon: Icons.schedule_rounded,
+          label: 'Thời gian gửi',
+          value: AppDateUtils.formatDateTimeVn(msg.createdAt!),
+          valueColor: null,
+        ),
+    ],
+    bodySectionTitle: 'NỘI DUNG',
+    bodyText: msg.content,
+    extraBodyWidget: msg.hasMedia
+        ? MediaAttachmentViewerSection(
+            mediaItems: msg.mediaItems,
+            loader: loadSharedMediaBytes,
+            titlePrefix: 'TRONG THƯ',
+            fallbackTitle: msg.title,
+          )
+        : null,
+    extraActionsBuilder: (sheetCtx) => [
+      if (msg.isActivityNudge &&
+          (msg.suggestedActivityName ?? '').isNotEmpty &&
+          onAdoptSuggestedActivity != null)
+        FilledButton.icon(
+          onPressed: () async {
+            Navigator.pop(sheetCtx);
+            await onAdoptSuggestedActivity(
+              name: msg.suggestedActivityName!,
+              colorHex: msg.suggestedActivityColor ?? '#10B981',
+              iconKey: msg.suggestedActivityIcon,
+            );
+          },
+          style: FilledButton.styleFrom(
+            backgroundColor: accent,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 13,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+          ),
+          icon: const Icon(
+            Icons.add_task_rounded,
+            size: 17,
+            color: Colors.white,
+          ),
+          label: const Text(
+            'Thêm vào Hoạt động',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      if (onArchiveFriendMessage != null)
+        OutlinedButton.icon(
+          onPressed: () {
+            Navigator.pop(sheetCtx);
+            onArchiveFriendMessage(msg.id, !isArchived);
+          },
+          icon: Icon(
+            isArchived ? Icons.unarchive_rounded : Icons.archive_outlined,
+            size: 17,
+          ),
+          label: Text(
+            isArchived ? 'Khôi phục' : 'Lưu trữ',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+          ),
+        ),
+      if (onDeleteFriendMessage != null)
+        OutlinedButton.icon(
+          onPressed: () {
+            Navigator.pop(sheetCtx);
+            onDeleteFriendMessage(msg.id);
+          },
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.accentCoral,
+            side: BorderSide(
+              color: AppTheme.accentCoral.withValues(alpha: 0.4),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+          ),
+          icon: const Icon(Icons.delete_outline_rounded, size: 17),
+          label: const Text(
+            'Xóa',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+    ],
+  );
+}
+
 /// Trung tâm Hộp thư & Thông báo mở từ thanh Header.
 /// Thiết kế tách biệt hoàn toàn với phần "Thư gửi Tương lai" trong tab Nhật ký:
 /// - Mang cấu trúc Hộp thư thông báo đa kênh sẵn sàng mở rộng (Thư tương lai, Hệ thống, Tin nhắn bạn bè / MXH, Lưu trữ).
 /// - CHỈ hiển thị những bức thư ĐÃ TỚI NGÀY NHẬN (không lộ thư đang niêm phong).
-/// - Mặt thẻ gọn kiểu thông báo (chạm để mở đọc, lưu trữ hoặc xóa bên trong).
+/// - Khi bấm vào từng loại thư, tự động di chuyển sang đúng trang nguồn (Nhật ký / Bạn bè / Admin) và mở đọc thư.
 void showFutureMailboxSheet(
   BuildContext context, {
   required Stream<List<FutureLetterModel>> lettersStream,
@@ -1074,6 +1222,9 @@ void showFutureMailboxSheet(
   int pendingFriendRequestCount = 0,
   int pendingGroupInviteCount = 0,
   VoidCallback? onOpenFriendsTab,
+  VoidCallback? onOpenJournalTab,
+  VoidCallback? onOpenAdminTab,
+  int initialChannel = 0,
   Future<void> Function({
     required String title,
     required String content,
@@ -1085,7 +1236,7 @@ void showFutureMailboxSheet(
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   // 0: Tất cả | 1: Thư tương lai | 2: Hệ thống (Đỏ) | 3: Tin nhắn bạn bè | 4: Lưu trữ
-  int activeChannel = 0;
+  int activeChannel = initialChannel.clamp(0, 4);
   final localReadAnnIds = Set<String>.from(readAnnouncementIds);
   final localDismissedAnnIds = Set<String>.from(dismissedAnnouncementIds);
   final localReadMsgIds = <String>{};
@@ -1324,6 +1475,36 @@ void showFutureMailboxSheet(
                           bodySectionTitle: 'NỘI DUNG THÔNG BÁO',
                           bodyText: ann.content,
                           extraActionsBuilder: (sheetCtx) => [
+                            if (onOpenAdminTab != null)
+                              FilledButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(sheetCtx);
+                                  Navigator.pop(ctx);
+                                  onOpenAdminTab();
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: systemRed,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 13,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.admin_panel_settings_rounded,
+                                  size: 17,
+                                  color: Colors.white,
+                                ),
+                                label: const Text(
+                                  'Mở trang Admin',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
                             if (onDismissSystemAnnouncement != null)
                               OutlinedButton.icon(
                                 onPressed: () {
@@ -1499,151 +1680,18 @@ void showFutureMailboxSheet(
                     borderRadius: BorderRadius.circular(18),
                     onTap: () {
                       if (unread) {
-                        setModalState(() => localReadMsgIds.add(msg.id));
                         onMarkFriendMessageRead?.call(msg.id);
                       }
-                      showDetailInfoSheet(
-                        ctx,
-                        minHeightFactor: 0.56,
-                        headerTitle: msg.isActivityNudge
-                            ? 'Gợi ý Hoạt động từ Bạn bè'
-                            : 'Thư từ Bạn bè',
-                        headerIcon: msg.isActivityNudge
-                            ? Icons.local_fire_department_rounded
-                            : Icons.forum_rounded,
-                        accent: accent,
-                        badgeText:
-                            'Từ ${msg.fromName}${msg.fromUsername != null ? ' (@${msg.fromUsername})' : ''}${isMsgArch ? ' · Đã lưu trữ' : ''}',
-                        mainTitle: msg.title,
-                        metaRows: [
-                          if ((msg.suggestedActivityName ?? '').isNotEmpty)
-                            (
-                              icon: Icons.bolt_rounded,
-                              label: 'Hoạt động gợi ý',
-                              value: msg.suggestedActivityName!,
-                              valueColor: accent,
-                            ),
-                          if (msg.createdAt != null)
-                            (
-                              icon: Icons.schedule_rounded,
-                              label: 'Thời gian gửi',
-                              value:
-                                  AppDateUtils.formatDateTimeVn(msg.createdAt!),
-                              valueColor: null,
-                            ),
-                        ],
-                        bodySectionTitle: 'NỘI DUNG',
-                        bodyText: msg.content,
-                        extraBodyWidget: msg.hasMedia
-                            ? MediaAttachmentViewerSection(
-                                mediaItems: msg.mediaItems,
-                                loader: loadSharedMediaBytes,
-                                titlePrefix: 'TRONG THƯ',
-                                fallbackTitle: msg.title,
-                              )
-                            : null,
-                        extraActionsBuilder: (sheetCtx) => [
-                          if (msg.isActivityNudge &&
-                              (msg.suggestedActivityName ?? '').isNotEmpty &&
-                              onAdoptSuggestedActivity != null)
-                            FilledButton.icon(
-                              onPressed: () async {
-                                Navigator.pop(sheetCtx);
-                                await onAdoptSuggestedActivity(
-                                  name: msg.suggestedActivityName!,
-                                  colorHex:
-                                      msg.suggestedActivityColor ?? '#10B981',
-                                  iconKey: msg.suggestedActivityIcon,
-                                );
-                              },
-                              style: FilledButton.styleFrom(
-                                backgroundColor: accent,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 13,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(15),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.add_task_rounded,
-                                size: 17,
-                                color: Colors.white,
-                              ),
-                              label: const Text(
-                                'Thêm vào Hoạt động',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          if (onArchiveFriendMessage != null)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(sheetCtx);
-                                setModalState(() {
-                                  localArchivedMsgOverride[msg.id] = !isMsgArch;
-                                  localReadMsgIds.add(msg.id);
-                                });
-                                onArchiveFriendMessage(msg.id, !isMsgArch);
-                              },
-                              icon: Icon(
-                                isMsgArch
-                                    ? Icons.unarchive_rounded
-                                    : Icons.archive_outlined,
-                                size: 17,
-                              ),
-                              label: Text(
-                                isMsgArch ? 'Khôi phục' : 'Lưu trữ',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 13,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(15),
-                                ),
-                              ),
-                            ),
-                          if (onDeleteFriendMessage != null)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(sheetCtx);
-                                setModalState(
-                                  () => localDeletedMsgIds.add(msg.id),
-                                );
-                                onDeleteFriendMessage(msg.id);
-                              },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppTheme.accentCoral,
-                                side: BorderSide(
-                                  color: AppTheme.accentCoral
-                                      .withValues(alpha: 0.4),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 13,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(15),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 17,
-                              ),
-                              label: const Text(
-                                'Xóa',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                        ],
+                      Navigator.pop(ctx);
+                      onOpenFriendsTab?.call();
+                      showFriendMessageDetailSheet(
+                        context,
+                        msg: msg,
+                        isArchived: isMsgArch,
+                        loadSharedMediaBytes: loadSharedMediaBytes,
+                        onAdoptSuggestedActivity: onAdoptSuggestedActivity,
+                        onArchiveFriendMessage: onArchiveFriendMessage,
+                        onDeleteFriendMessage: onDeleteFriendMessage,
                       );
                     },
                     child: Container(
@@ -1812,19 +1860,15 @@ void showFutureMailboxSheet(
                   InkWell(
                     borderRadius: BorderRadius.circular(18),
                     onTap: () {
-                      if (unread) {
-                        setModalState(() => localReadLetterIds.add(letter.id));
-                      }
+                      Navigator.pop(ctx);
+                      onOpenJournalTab?.call();
                       showDeliveredLetterReaderSheet(
-                        ctx,
+                        context,
                         letter: letter,
                         loadLetterMediaBytes: loadFutureLetterMediaBytes,
                         onMarkRead: onMarkRead,
                         onArchive: onArchiveLetter,
-                        onDelete: (l) async {
-                          setModalState(() => localDeletedLetterIds.add(l.id));
-                          await onDeleteLetter(l);
-                        },
+                        onDelete: onDeleteLetter,
                       );
                     },
                     child: Container(

@@ -24,6 +24,7 @@ import '../../models/quote_model.dart';
 import '../../models/social_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/lifelog_repository.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/premium_ui.dart';
 import '../admin/admin_tab.dart';
 import '../calendar/calendar_tab.dart';
@@ -62,6 +63,7 @@ class _HomeShellState extends State<HomeShell>
   final List<StreamSubscription<dynamic>> _subs = [];
   StreamSubscription<List<ManagedAccountModel>>? _accountsSub;
   StreamSubscription<List<AdminSupportMessageModel>>? _adminSupportSub;
+  StreamSubscription<String>? _notifTapSub;
 
   late final Stream<List<QuoteModel>> _quotesBroadcast;
   late final Stream<List<ActivityModel>> _activitiesBroadcast;
@@ -141,6 +143,17 @@ class _HomeShellState extends State<HomeShell>
     _futureLettersBroadcast = _repo.watchAllFutureLetters().asBroadcastStream();
     _bootstrapUser();
     _subscribeStreams();
+    _notifTapSub = NotificationService.instance.onNotificationTap.listen(
+      _handleNotificationPayload,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final launchPayload =
+          NotificationService.instance.takePendingLaunchPayload();
+      if (launchPayload != null && launchPayload.isNotEmpty) {
+        _handleNotificationPayload(launchPayload);
+      }
+    });
   }
 
   @override
@@ -344,12 +357,122 @@ class _HomeShellState extends State<HomeShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _tabAnimCtrl.dispose();
+    _notifTapSub?.cancel();
     _accountsSub?.cancel();
     _adminSupportSub?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }
     super.dispose();
+  }
+
+  void _handleNotificationPayload(String payload) {
+    if (!mounted) return;
+    final clean = payload.trim();
+    if (clean.isEmpty) return;
+
+    if (clean.startsWith('route:dashboard:')) {
+      _switchTab(0);
+      return;
+    }
+    if (clean == NotificationService.payloadEisenhower) {
+      _switchTab(1);
+      return;
+    }
+    if (clean.startsWith(NotificationService.payloadFutureLetterPrefix)) {
+      _switchTab(2);
+      final letterId =
+          clean.substring(NotificationService.payloadFutureLetterPrefix.length);
+      FutureLetterModel? matched;
+      for (final l in _futureLetters) {
+        if (l.id == letterId) {
+          matched = l;
+          break;
+        }
+      }
+      if (matched != null && matched.isDelivered()) {
+        final target = matched;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          showDeliveredLetterReaderSheet(
+            context,
+            letter: target,
+            loadLetterMediaBytes: _repo.loadFutureLetterMediaBytes,
+            onMarkRead: _repo.markFutureLetterRead,
+            onArchive: (letter, archived) async {
+              await _repo.setFutureLetterArchived(letter, archived);
+              _showNotice(
+                archived ? 'Đã lưu trữ bức thư' : 'Đã khôi phục bức thư',
+                color: AppTheme.accentWarm,
+              );
+            },
+            onDelete: (letter) async {
+              await _repo.deleteFutureLetter(letter);
+              _showNotice('Đã xóa bức thư', color: AppTheme.accentWarm);
+            },
+          );
+        });
+      }
+      return;
+    }
+    if (clean.startsWith(NotificationService.payloadFriendLetterPrefix) ||
+        clean.startsWith(NotificationService.payloadFriendNudgePrefix)) {
+      _switchTab(6);
+      final prefix =
+          clean.startsWith(NotificationService.payloadFriendLetterPrefix)
+              ? NotificationService.payloadFriendLetterPrefix
+              : NotificationService.payloadFriendNudgePrefix;
+      final msgId = clean.substring(prefix.length);
+      FriendMessageModel? matched;
+      for (final m in _friendMessages) {
+        if (m.id == msgId) {
+          matched = m;
+          break;
+        }
+      }
+      if (matched != null && matched.isDelivered()) {
+        final target = matched;
+        if (!target.isRead) {
+          _repo.markFriendMessageRead(target.id);
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          showFriendMessageDetailSheet(
+            context,
+            msg: target,
+            isArchived: target.isArchivedFor(widget.user.uid),
+            loadSharedMediaBytes: _repo.loadSharedMediaBytes,
+            onAdoptSuggestedActivity: _adoptSuggestedActivity,
+            onArchiveFriendMessage: (id, archived) async {
+              await _repo.setFriendMessageArchived(id, archived);
+              _showNotice(
+                archived
+                    ? 'Đã lưu trữ tin nhắn bạn bè'
+                    : 'Đã khôi phục tin nhắn bạn bè',
+                color: AppTheme.accentWarm,
+              );
+            },
+            onDeleteFriendMessage: _repo.deleteFriendMessage,
+          );
+        });
+      }
+      return;
+    }
+    if (clean == NotificationService.payloadFriendRequest ||
+        clean == NotificationService.payloadGroupInvite) {
+      _switchTab(6);
+      return;
+    }
+    if (clean.startsWith(NotificationService.payloadSystemAnnouncementPrefix)) {
+      _openMailboxSheet(initialChannel: 2);
+      return;
+    }
+    if (clean == NotificationService.payloadAdminSupport) {
+      if (_isAdmin) {
+        _switchTab(7);
+      }
+      return;
+    }
   }
 
   Future<void> _bootstrapUser() async {
@@ -480,7 +603,7 @@ class _HomeShellState extends State<HomeShell>
     );
   }
 
-  void _openMailboxSheet() {
+  void _openMailboxSheet({int initialChannel = 0}) {
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
     final pendingReqCount = _friendships
@@ -488,6 +611,7 @@ class _HomeShellState extends State<HomeShell>
         .length;
     showFutureMailboxSheet(
       context,
+      initialChannel: initialChannel,
       lettersStream: _futureLettersBroadcast,
       initialLetters: _futureLetters,
       loadFutureLetterMediaBytes: _repo.loadFutureLetterMediaBytes,
@@ -544,6 +668,8 @@ class _HomeShellState extends State<HomeShell>
       pendingFriendRequestCount: pendingReqCount,
       pendingGroupInviteCount: _invitedDisciplineGroups.length,
       onOpenFriendsTab: () => _switchTab(6),
+      onOpenJournalTab: () => _switchTab(2),
+      onOpenAdminTab: _isAdmin ? () => _switchTab(7) : null,
       onCreateLetter: ({
         required title,
         required content,
@@ -849,6 +975,22 @@ class _HomeShellState extends State<HomeShell>
       allLifeGoals: _lifeGoals,
     );
     _syncPublicProfileIfNeeded(gamification);
+    NotificationService.instance.scheduleSync(
+      currentUid: widget.user.uid,
+      isAdmin: _isAdmin,
+      todos: _todos,
+      gamification: gamification,
+      counters: _counters,
+      goals: _goals,
+      futureLetters: _futureLetters,
+      friendMessages: _friendMessages,
+      friendships: _friendships,
+      invitedDisciplineGroups: _invitedDisciplineGroups,
+      systemAnnouncements: _systemAnnouncements,
+      readAnnouncementIds: _readAnnouncementIds,
+      dismissedAnnouncementIds: _dismissedAnnouncementIds,
+      adminSupportMessages: _adminSupportMessages,
+    );
 
     final unreadFutureLetters = _futureLetters
         .where((l) => l.isDelivered() && !l.isArchived && !l.isRead)
@@ -912,8 +1054,16 @@ class _HomeShellState extends State<HomeShell>
           _showNotice('Đã thêm câu truyền cảm hứng');
         },
         onDeleteQuote: _repo.deleteQuote,
-        onAddTodo: (title) =>
-            _repo.addTodo(title: title, targetDate: _selectedDate),
+        onAddTodo: (title) async {
+          await _repo.addTodo(title: title, targetDate: _selectedDate);
+          if (!mounted) return;
+          if (_selectedDate == AppDateUtils.todayIso()) {
+            await NotificationService.instance.ensurePermissionForTimedFeature(
+              this.context,
+              featureName: 'Nhắc Việc cần làm lúc 20:00',
+            );
+          }
+        },
         onToggleTodo: (todo) async {
           final becomingDone = !todo.isCompleted;
           await _repo.toggleTodo(todo);
@@ -1022,12 +1172,14 @@ class _HomeShellState extends State<HomeShell>
           note,
           required quadrant,
           dueDate,
+          remindBeforeMinutes,
         }) =>
             _repo.createGoal(
               title: title,
               note: note,
               quadrant: quadrant,
               dueDate: dueDate,
+              remindBeforeMinutes: remindBeforeMinutes,
             ),
         onUpdateGoal: ({
           required goalId,
@@ -1035,6 +1187,7 @@ class _HomeShellState extends State<HomeShell>
           note,
           required quadrant,
           dueDate,
+          remindBeforeMinutes,
         }) =>
             _repo.updateGoal(
               goalId: goalId,
@@ -1042,6 +1195,7 @@ class _HomeShellState extends State<HomeShell>
               note: note,
               quadrant: quadrant,
               dueDate: dueDate,
+              remindBeforeMinutes: remindBeforeMinutes,
             ),
         onToggleComplete: (goal) async {
           final becomingDone = !goal.isCompleted;
@@ -1267,7 +1421,7 @@ class _HomeShellState extends State<HomeShell>
         onDeleteLifeGoalSection: (sectionId) async {
           await _repo.deleteLifeGoalSection(sectionId);
           _showNotice(
-            'Đã xóa phần mục tiêu (các mục tiêu bên trong vẫn được giữ nguyên)',
+            'Đã xóa phần mục tiêu và các mục tiêu bên trong',
             color: AppTheme.accentWarm,
           );
         },
@@ -1394,19 +1548,28 @@ class _HomeShellState extends State<HomeShell>
         moments: _moments,
         loadPhotoBytes: _repo.loadMomentPhotoBytes,
         onCreateMoment: ({
-          required photoBytesList,
+          photoBytesList = const <Uint8List>[],
+          mediaDrafts = const [],
           required caption,
           required momentDate,
           required momentTime,
         }) async {
           await _repo.createMoment(
             photoBytesList: photoBytesList,
+            mediaDrafts: mediaDrafts,
             caption: caption,
             momentDate: momentDate,
             momentTime: momentTime,
           );
+          final imgs = mediaDrafts.isNotEmpty
+              ? mediaDrafts.where((m) => m.type != 'video').length
+              : photoBytesList.length;
+          final vids = mediaDrafts.where((m) => m.type == 'video').length;
+          final summary = imgs > 0 && vids > 0
+              ? '$imgs ảnh · $vids video'
+              : (vids > 0 ? '$vids video' : '$imgs ảnh');
           _showNotice(
-            'Đã lưu khoảnh khắc (${photoBytesList.length} ảnh)!',
+            'Đã lưu khoảnh khắc ($summary)!',
             color: AppTheme.accentPink,
           );
         },
@@ -1685,6 +1848,20 @@ class _HomeShellState extends State<HomeShell>
           );
           _showNotice(
             'Đã gửi lời mời tới $friendName — đang chờ chấp nhận!',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onCancelDisciplineGroupInvite: ({
+          required groupId,
+          required friendUid,
+          required friendName,
+        }) async {
+          await _repo.cancelDisciplineGroupInvite(
+            groupId: groupId,
+            friendUid: friendUid,
+          );
+          _showNotice(
+            'Đã hủy lời mời tham gia nhóm tới $friendName',
             color: AppTheme.accentWarm,
           );
         },

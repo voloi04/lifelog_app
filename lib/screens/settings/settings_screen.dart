@@ -8,11 +8,17 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/theme/wallpaper_controller.dart';
 import '../../models/gamification_model.dart';
+import '../../models/personal_bio_model.dart';
+import '../../services/app_lock_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/backup_service.dart';
+import '../../services/device_bridge_service.dart';
 import '../../services/lifelog_repository.dart';
 import '../../services/local_media_store.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/premium_ui.dart';
+import 'local_media_vault_sheet.dart';
+import 'personal_bio_sheet.dart';
 
 /// Trang Cài đặt & Tài khoản hoàn chỉnh:
 /// - Chỉnh sửa Avatar, Tên hiển thị, Đặt/Đổi Username
@@ -54,8 +60,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _hasPassword;
 
   LocalMediaStats? _localPhotoStats;
+  LocalMediaStats? _allMediaStats;
+  String _mediaRootLocation = '';
+  PersonalBioModel _personalBio = const PersonalBioModel();
+  bool _loadingBio = true;
+  bool _appLockEnabled = false;
+  bool _appLockOnResume = true;
+  bool _biometricAvailable = false;
+  bool _biometricEnabled = false;
   int _usernameCooldownDays = 0;
   bool _includePhotosInBackup = true;
+  bool _notificationsEnabled = false;
   bool _busyAvatar = false;
   bool _busyVerify = false;
   bool _busyBackup = false;
@@ -72,8 +87,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _emailVerified = cur.emailVerified;
     _hasPassword = AuthService.hasPasswordProvider(cur);
     _loadLocalPhotoStats();
+    _loadPersonalBio();
+    _loadAppLockState();
     _loadUsernameCooldown();
+    _loadNotificationStatus();
     _silentRefreshVerification();
+  }
+
+  Future<void> _loadPersonalBio() async {
+    try {
+      final bio = await widget.repo.loadPersonalBio();
+      if (mounted) {
+        setState(() {
+          _personalBio = bio;
+          _loadingBio = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingBio = false);
+    }
+  }
+
+  Future<void> _loadAppLockState() async {
+    final enabled = await AppLockService.instance.isEnabled(widget.user.uid);
+    final resume =
+        await AppLockService.instance.isLockOnResume(widget.user.uid);
+    final bioEnabled =
+        await AppLockService.instance.isBiometricEnabled(widget.user.uid);
+    final bioAvail =
+        await DeviceBridgeService.instance.canAuthenticateBiometrics();
+    if (mounted) {
+      setState(() {
+        _appLockEnabled = enabled;
+        _appLockOnResume = resume;
+        _biometricEnabled = bioEnabled;
+        _biometricAvailable = bioAvail;
+      });
+    }
+  }
+
+  Future<void> _loadNotificationStatus() async {
+    final granted = await NotificationService.instance.isPermissionGranted();
+    if (mounted) setState(() => _notificationsEnabled = granted);
   }
 
   Future<void> _loadUsernameCooldown() async {
@@ -95,7 +150,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadLocalPhotoStats() async {
     final stats = await widget.repo.getLocalMomentsMediaStats();
-    if (mounted) setState(() => _localPhotoStats = stats);
+    final allStats = await widget.repo.getAllLocalMediaStats();
+    final rootLoc = await widget.repo.getLocalMediaRootLocation();
+    if (mounted) {
+      setState(() {
+        _localPhotoStats = stats;
+        _allMediaStats = allStats;
+        _mediaRootLocation = rootLoc;
+      });
+    }
   }
 
   Future<void> _silentRefreshVerification() async {
@@ -839,6 +902,590 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // ===========================================================================
+  // 4. HỒ SƠ LÝ LỊCH CÁ NHÂN & KHÓA BẢO MẬT MỞ APP
+  // ===========================================================================
+
+  Future<void> _saveBioAndRefresh(PersonalBioModel updated) async {
+    await widget.repo.savePersonalBio(updated);
+    if (mounted) {
+      setState(() => _personalBio = updated);
+      _toast('Đã lưu Hồ sơ Lý lịch cá nhân!', color: AppTheme.accentEmerald);
+    }
+  }
+
+  Future<void> _openEditBio() {
+    return showEditPersonalBioSheet(
+      context,
+      initial: _personalBio,
+      onSave: _saveBioAndRefresh,
+    );
+  }
+
+  Future<void> _openCustomBioField({CustomBioField? existing}) {
+    return showCustomBioFieldSheet(
+      context,
+      existing: existing,
+      onSave: (field) async {
+        final next = List<CustomBioField>.from(_personalBio.customFields);
+        final idx = next.indexWhere((f) => f.id == field.id);
+        if (idx >= 0) {
+          next[idx] = field;
+        } else {
+          next.add(field);
+        }
+        await _saveBioAndRefresh(_personalBio.copyWith(customFields: next));
+      },
+      onDelete: existing == null
+          ? null
+          : (id) async {
+              final next = _personalBio.customFields
+                  .where((f) => f.id != id)
+                  .toList();
+              await _saveBioAndRefresh(
+                _personalBio.copyWith(customFields: next),
+              );
+            },
+    );
+  }
+
+  Future<void> _openSetAppLockSheet() async {
+    final pinCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    bool obscure1 = true;
+    bool obscure2 = true;
+    bool enableBioToo = _biometricAvailable;
+    bool saving = false;
+    String? error;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          return Padding(
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Đặt mã PIN 4 số khóa App',
+                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Mỗi lần mở LifeLog hoặc vào tài khoản, ứng dụng sẽ yêu cầu nhập đúng 4 chữ số PIN (hoặc chạm vân tay).',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: Colors.grey.shade500,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: pinCtrl,
+                    obscureText: obscure1,
+                    keyboardType: TextInputType.number,
+                    maxLength: AppLockService.pinLength,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(AppLockService.pinLength),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'Mã PIN 4 số *',
+                      hintText: 'VD: 2468',
+                      prefixIcon: const Icon(Icons.pin_outlined),
+                      suffixIcon: IconButton(
+                        onPressed: () =>
+                            setModalState(() => obscure1 = !obscure1),
+                        icon: Icon(
+                          obscure1
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: confirmCtrl,
+                    obscureText: obscure2,
+                    keyboardType: TextInputType.number,
+                    maxLength: AppLockService.pinLength,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(AppLockService.pinLength),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'Nhập lại mã PIN 4 số *',
+                      prefixIcon: const Icon(Icons.verified_user_outlined),
+                      suffixIcon: IconButton(
+                        onPressed: () =>
+                            setModalState(() => obscure2 = !obscure2),
+                        icon: Icon(
+                          obscure2
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_biometricAvailable)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(
+                        Icons.fingerprint_rounded,
+                        color: AppTheme.primaryDeep,
+                      ),
+                      title: const Text(
+                        'Cho phép mở khóa bằng vân tay',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      value: enableBioToo,
+                      activeThumbColor: AppTheme.accentEmerald,
+                      onChanged: (v) => setModalState(() => enableBioToo = v),
+                    ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.accentCoral,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final p1 = pinCtrl.text.trim();
+                            final p2 = confirmCtrl.text.trim();
+                            if (!AppLockService.isValidPin(p1)) {
+                              setModalState(
+                                () => error =
+                                    'Mã PIN phải gồm đúng 4 chữ số (0–9).',
+                              );
+                              return;
+                            }
+                            if (p1 != p2) {
+                              setModalState(
+                                () => error = 'Mã PIN nhập lại không khớp.',
+                              );
+                              return;
+                            }
+                            setModalState(() {
+                              saving = true;
+                              error = null;
+                            });
+                            bool finalBio = false;
+                            if (_biometricAvailable && enableBioToo) {
+                              finalBio = await DeviceBridgeService.instance
+                                  .authenticateBiometrics(
+                                title: 'Kích hoạt mở khóa vân tay',
+                                subtitle:
+                                    'Chạm cảm biến vân tay để xác nhận bật cho LifeLog',
+                                negativeButton: 'Chỉ dùng mã PIN',
+                              );
+                            }
+                            await AppLockService.instance.enableWithPin(
+                              widget.user.uid,
+                              p1,
+                              lockOnResume: _appLockOnResume,
+                              biometricEnabled: finalBio,
+                            );
+                            if (mounted) {
+                              setState(() {
+                                _appLockEnabled = true;
+                                _biometricEnabled = finalBio;
+                              });
+                              _toast(
+                                finalBio
+                                    ? 'Đã bật khóa mã PIN 4 số & Vân tay!'
+                                    : 'Đã bật khóa mã PIN 4 số khi mở App!',
+                                color: AppTheme.accentEmerald,
+                              );
+                            }
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.primaryDeep,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.shield_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    label: Text(
+                      saving ? 'Đang kích hoạt...' : 'Bật khóa mã PIN 4 số',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openDisableAppLockDialog() async {
+    final pinCtrl = TextEditingController();
+    bool obscure = true;
+    bool checking = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Text(
+            'Tắt khóa mã PIN 4 số?',
+            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Nhập mã PIN 4 số hiện tại để xác nhận tắt khóa mở App.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pinCtrl,
+                obscureText: obscure,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: AppLockService.pinLength,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(AppLockService.pinLength),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Mã PIN 4 số hiện tại',
+                  suffixIcon: IconButton(
+                    onPressed: () =>
+                        setDialogState(() => obscure = !obscure),
+                    icon: Icon(
+                      obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              if (_biometricAvailable && _biometricEnabled) ...[
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  onPressed: checking
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            checking = true;
+                            error = null;
+                          });
+                          final ok = await DeviceBridgeService.instance
+                              .authenticateBiometrics(
+                            title: 'Tắt khóa LifeLog',
+                            subtitle: 'Xác thực vân tay để tắt khóa mở App',
+                            negativeButton: 'Nhập mã PIN',
+                          );
+                          if (!ok) {
+                            setDialogState(() => checking = false);
+                            return;
+                          }
+                          await AppLockService.instance
+                              .resetForUid(widget.user.uid);
+                          if (mounted) {
+                            setState(() {
+                              _appLockEnabled = false;
+                              _biometricEnabled = false;
+                            });
+                            _toast(
+                              'Đã tắt khóa bảo mật mở App',
+                              color: AppTheme.accentWarm,
+                            );
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                  icon: const Icon(Icons.fingerprint_rounded, size: 18),
+                  label: const Text(
+                    'Xác nhận bằng vân tay',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  error!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.accentCoral,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: checking
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        checking = true;
+                        error = null;
+                      });
+                      final ok = await AppLockService.instance
+                          .disableWithVerification(
+                        widget.user.uid,
+                        pinCtrl.text.trim(),
+                      );
+                      if (!ok) {
+                        setDialogState(() {
+                          checking = false;
+                          error = 'Mã PIN 4 số không đúng.';
+                        });
+                        return;
+                      }
+                      if (mounted) {
+                        setState(() {
+                          _appLockEnabled = false;
+                          _biometricEnabled = false;
+                        });
+                        _toast(
+                          'Đã tắt khóa bảo mật mở App',
+                          color: AppTheme.accentWarm,
+                        );
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.accentCoral,
+              ),
+              child: const Text(
+                'Xác nhận tắt',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openChangeAppLockSheet() async {
+    final oldCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    bool saving = false;
+    String? error;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding:
+              EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Đổi mã PIN 4 số mở App',
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: oldCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: AppLockService.pinLength,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(AppLockService.pinLength),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Mã PIN 4 số hiện tại *',
+                    prefixIcon: Icon(Icons.lock_outline_rounded),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: newCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: AppLockService.pinLength,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(AppLockService.pinLength),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Mã PIN 4 số mới *',
+                    prefixIcon: Icon(Icons.pin_outlined),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: AppLockService.pinLength,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(AppLockService.pinLength),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Nhập lại mã PIN 4 số mới *',
+                    prefixIcon: Icon(Icons.verified_user_outlined),
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.accentCoral,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final next = newCtrl.text.trim();
+                          if (!AppLockService.isValidPin(next)) {
+                            setModalState(
+                              () => error =
+                                  'Mã PIN mới phải gồm đúng 4 chữ số (0–9).',
+                            );
+                            return;
+                          }
+                          if (next != confirmCtrl.text.trim()) {
+                            setModalState(
+                              () => error = 'Mã PIN mới nhập lại không khớp.',
+                            );
+                            return;
+                          }
+                          setModalState(() {
+                            saving = true;
+                            error = null;
+                          });
+                          final ok = await AppLockService.instance.changePin(
+                            widget.user.uid,
+                            currentPin: oldCtrl.text.trim(),
+                            newPin: next,
+                          );
+                          if (!ok) {
+                            setModalState(() {
+                              saving = false;
+                              error = 'Mã PIN hiện tại không đúng.';
+                            });
+                            return;
+                          }
+                          if (mounted) {
+                            _toast(
+                              'Đã đổi mã PIN 4 số mở App!',
+                              color: AppTheme.accentEmerald,
+                            );
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.primaryDeep,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: const Icon(Icons.save_rounded,
+                      size: 18, color: Colors.white),
+                  label: Text(
+                    saving ? 'Đang lưu...' : 'Lưu mã PIN 4 số mới',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1107,6 +1754,269 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 14),
 
               // ---------------------------------------------------------------
+              // 1B. HỒ SƠ LÝ LỊCH CÁ NHÂN (QUÊ QUÁN, NHÓM MÁU, MỤC TỰ THÊM...)
+              // ---------------------------------------------------------------
+              DepthCard(
+                accentGlow: AppTheme.primaryBrand,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            gradient: AppTheme.brandButtonGradient,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.badge_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Hồ sơ Lý lịch Cá nhân',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                _loadingBio
+                                    ? 'Đang tải lý lịch...'
+                                    : (_personalBio.isEmpty
+                                        ? 'Ghi quê quán, nhóm máu, nghề nghiệp & mục riêng'
+                                        : 'Đã lưu ${_personalBio.totalFilledCount} thông tin cá nhân'),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (!_loadingBio && _personalBio.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : AppTheme.lightSubtleSurface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isDark
+                                ? AppTheme.darkBorder
+                                : AppTheme.lightBorder,
+                          ),
+                        ),
+                        child: Text(
+                          'Chưa có thông tin lý lịch nào. Bạn có thể ghi Quê quán, Nơi ở, Nhóm máu, SĐT, Nghề nghiệp, Lưu ý y tế hoặc tự thêm bất kỳ mục riêng nào (MBTI, Biển số xe, Cỡ áo...).',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      )
+                    else if (!_loadingBio) ...[
+                      for (final entry in _personalBio.filledBuiltInEntries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppTheme.darkSubtleSurface
+                                  : AppTheme.lightSubtleSurface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder,
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  entry.icon,
+                                  size: 16,
+                                  color: AppTheme.primaryDeep,
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 116,
+                                  child: Text(
+                                    entry.label,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.grey.shade500,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: SelectableText(
+                                    entry.value,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (_personalBio.customFields.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4, bottom: 6),
+                          child: Text(
+                            'MỤC TỰ THÊM (chạm để sửa / xóa)',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ),
+                        for (final cf in _personalBio.customFields)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 7),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _openCustomBioField(existing: cf),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryBrand.withValues(
+                                    alpha: isDark ? 0.14 : 0.07,
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppTheme.primaryBrand
+                                        .withValues(alpha: 0.30),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.label_important_outline_rounded,
+                                      size: 16,
+                                      color: AppTheme.primaryDeep,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    SizedBox(
+                                      width: 112,
+                                      child: Text(
+                                        cf.label,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.primaryDeep,
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        cf.value,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.edit_outlined,
+                                      size: 14,
+                                      color: Colors.grey.shade500,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _openEditBio,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.primaryDeep,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.edit_note_rounded,
+                              size: 17,
+                              color: Colors.white,
+                            ),
+                            label: const Text(
+                              'Chỉnh sửa lý lịch',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _openCustomBioField(),
+                            icon: const Icon(
+                              Icons.add_circle_outline_rounded,
+                              size: 17,
+                            ),
+                            label: const Text(
+                              'Thêm mục riêng',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // ---------------------------------------------------------------
               // 2. XÁC THỰC EMAIL & BẢO MẬT MẬT KHẨU
               // ---------------------------------------------------------------
               DepthCard(
@@ -1301,6 +2211,189 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // ---------------------------------------------------------------
+              // 2B. KHÓA BẢO MẬT KHI MỞ APP / VÀO TÀI KHOẢN (BẬT / TẮT)
+              // ---------------------------------------------------------------
+              DepthCard(
+                accentGlow: _appLockEnabled
+                    ? AppTheme.accentEmerald
+                    : AppTheme.primaryBrand,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: (_appLockEnabled
+                                    ? AppTheme.accentEmerald
+                                    : AppTheme.primaryDeep)
+                                .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            _appLockEnabled
+                                ? Icons.enhanced_encryption_rounded
+                                : Icons.lock_open_rounded,
+                            color: _appLockEnabled
+                                ? AppTheme.accentEmerald
+                                : AppTheme.primaryDeep,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Khóa mã PIN 4 số & Vân tay',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                _appLockEnabled
+                                    ? (_biometricEnabled && _biometricAvailable
+                                        ? 'Đang bật · Mã PIN 4 số & mở khóa vân tay'
+                                        : 'Đang bật · Yêu cầu mã PIN 4 số khi mở app')
+                                    : 'Đang tắt · Bật để bảo vệ nhật ký và dữ liệu riêng tư',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _appLockEnabled
+                                      ? AppTheme.accentEmerald
+                                      : Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Khóa mã PIN 4 số khi mở app / vào acc',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      value: _appLockEnabled,
+                      activeThumbColor: AppTheme.accentEmerald,
+                      onChanged: (next) async {
+                        HapticFeedback.selectionClick();
+                        if (next) {
+                          await _openSetAppLockSheet();
+                        } else {
+                          await _openDisableAppLockDialog();
+                        }
+                      },
+                    ),
+                    if (_appLockEnabled) ...[
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(
+                          Icons.fingerprint_rounded,
+                          color: _biometricAvailable
+                              ? AppTheme.primaryDeep
+                              : Colors.grey.shade400,
+                        ),
+                        title: const Text(
+                          'Mở khóa bằng vân tay / sinh trắc học',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: !_biometricAvailable
+                            ? Text(
+                                'Thiết bị hiện tại chưa đăng ký hoặc chưa hỗ trợ vân tay',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade500,
+                                ),
+                              )
+                            : null,
+                        value: _biometricAvailable && _biometricEnabled,
+                        activeThumbColor: AppTheme.accentEmerald,
+                        onChanged: !_biometricAvailable
+                            ? null
+                            : (v) async {
+                                HapticFeedback.selectionClick();
+                                if (v) {
+                                  final ok = await DeviceBridgeService.instance
+                                      .authenticateBiometrics(
+                                    title: 'Bật mở khóa vân tay',
+                                    subtitle:
+                                        'Chạm cảm biến vân tay để xác nhận bật cho LifeLog',
+                                    negativeButton: 'Hủy',
+                                  );
+                                  if (!ok) return;
+                                }
+                                await AppLockService.instance
+                                    .setBiometricEnabled(widget.user.uid, v);
+                                if (mounted) {
+                                  setState(() => _biometricEnabled = v);
+                                  _toast(
+                                    v
+                                        ? 'Đã bật mở khóa bằng vân tay!'
+                                        : 'Đã tắt mở khóa vân tay (vẫn giữ mã PIN 4 số)',
+                                    color: v
+                                        ? AppTheme.accentEmerald
+                                        : AppTheme.accentWarm,
+                                  );
+                                }
+                              },
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Tự động khóa lại khi rời app sang nền (> 5 giây)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        value: _appLockOnResume,
+                        activeThumbColor: AppTheme.primaryBrand,
+                        onChanged: (v) async {
+                          await AppLockService.instance
+                              .setLockOnResume(widget.user.uid, v);
+                          if (mounted) {
+                            setState(() => _appLockOnResume = v);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 4),
+                      OutlinedButton.icon(
+                        onPressed: _openChangeAppLockSheet,
+                        icon: const Icon(Icons.pin_outlined, size: 17),
+                        label: const Text(
+                          'Đổi mã PIN 4 số',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1573,6 +2666,94 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         );
                       },
                     ),
+                    const Divider(height: 18),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        _notificationsEnabled
+                            ? Icons.notifications_active_rounded
+                            : Icons.notifications_off_outlined,
+                        color: _notificationsEnabled
+                            ? AppTheme.accentEmerald
+                            : AppTheme.accentWarm,
+                      ),
+                      title: const Text(
+                        'Thông báo & Nhắc lịch LifeLog',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _notificationsEnabled
+                            ? 'Đang bật (việc 20h, Streak 23h, Ma Trận, thư & bạn bè)'
+                            : 'Chưa cấp quyền — chạm để bật nhận thông báo',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: _notificationsEnabled
+                              ? AppTheme.accentEmerald
+                              : Colors.grey.shade500,
+                        ),
+                      ),
+                      trailing: _notificationsEnabled
+                          ? OutlinedButton(
+                              onPressed: () async {
+                                await NotificationService.instance
+                                    .openSystemNotificationSettings();
+                                await _loadNotificationStatus();
+                              },
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Text(
+                                'Quản lý',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            )
+                          : FilledButton(
+                              onPressed: () async {
+                                final granted = await NotificationService
+                                    .instance
+                                    .requestPermissionDirect();
+                                if (mounted) {
+                                  setState(
+                                    () => _notificationsEnabled = granted,
+                                  );
+                                }
+                                _toast(
+                                  granted
+                                      ? 'Đã bật thông báo LifeLog!'
+                                      : 'Bạn có thể bật lại thông báo trong Cài đặt thiết bị.',
+                                  color: granted
+                                      ? AppTheme.accentEmerald
+                                      : AppTheme.accentWarm,
+                                );
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.primaryDeep,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 7,
+                                ),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Text(
+                                'Bật ngay',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                    ),
                   ],
                 ),
               ),
@@ -1607,16 +2788,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'Ảnh Local & Sao lưu Dữ liệu',
+                                'Ảnh/Video Local & Sao lưu Dữ liệu',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
                               Text(
-                                _localPhotoStats == null
-                                    ? 'Ảnh Khoảnh khắc lưu 100% HD gốc trên máy'
-                                    : '${_localPhotoStats!.fileCount} ảnh gốc HD · ${_localPhotoStats!.formattedSize} trên máy',
+                                _allMediaStats != null
+                                    ? 'Tổng ${_allMediaStats!.fileCount} tệp media (${_allMediaStats!.formattedSize})${_localPhotoStats != null ? ' · Khoảnh khắc: ${_localPhotoStats!.fileCount}' : ''}'
+                                    : 'Ảnh & Video lưu cục bộ 100% HD trên thiết bị',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
@@ -1628,7 +2809,110 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
+                    if (_mediaRootLocation.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accentTeal
+                              .withValues(alpha: isDark ? 0.14 : 0.07),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: AppTheme.accentTeal.withValues(alpha: 0.28),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.folder_outlined,
+                              size: 16,
+                              color: AppTheme.accentTeal,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Nơi lưu Ảnh & Video trên thiết bị:',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.accentTeal,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  SelectableText(
+                                    _mediaRootLocation,
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? Colors.grey.shade200
+                                          : const Color(0xFF1E293B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Sao chép đường dẫn',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: () {
+                                Clipboard.setData(
+                                  ClipboardData(text: _mediaRootLocation),
+                                );
+                                _toast(
+                                  'Đã sao chép đường dẫn lưu trữ',
+                                  color: AppTheme.accentTeal,
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.copy_rounded,
+                                size: 15,
+                                color: AppTheme.accentTeal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await showLocalMediaVaultSheet(
+                          context,
+                          repo: widget.repo,
+                        );
+                        await _loadLocalPhotoStats();
+                      },
+                      icon: const Icon(
+                        Icons.perm_media_rounded,
+                        size: 17,
+                        color: AppTheme.accentTeal,
+                      ),
+                      label: const Text(
+                        'Xem kho Ảnh & Video đã tải lên',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.accentTeal,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        side: BorderSide(
+                          color: AppTheme.accentTeal.withValues(alpha: 0.45),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(

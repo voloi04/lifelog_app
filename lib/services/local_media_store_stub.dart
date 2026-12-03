@@ -37,3 +37,24 @@ Future<String?> writeTempFileImpl(String fileName, Uint8List bytes) async =>
     null;
 
 Future<String?> getFilePathImpl(String namespace, String key) async => null;
+
+Future<List<LocalMediaFileInfo>> listFilesImpl(String namespace) async {
+  final prefix = '$namespace/';
+  final list = <LocalMediaFileInfo>[];
+  for (final e in _mem.entries) {
+    if (e.key.startsWith(prefix)) {
+      final key = e.key.substring(prefix.length);
+      list.add(
+        LocalMediaFileInfo(
+          namespace: namespace,
+          key: key,
+          sizeBytes: e.value.length,
+        ),
+      );
+    }
+  }
+  return list;
+}
+
+Future<String> getRootStorageLocationImpl() async =>
+    'Bộ nhớ tạm trong ứng dụng (In-memory)';

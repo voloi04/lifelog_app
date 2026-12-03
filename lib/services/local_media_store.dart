@@ -14,13 +14,101 @@ class LocalMediaStats {
   final int fileCount;
   final int totalBytes;
 
-  String get formattedSize {
-    if (totalBytes < 1024) return '$totalBytes B';
-    if (totalBytes < 1024 * 1024) {
-      return '${(totalBytes / 1024).toStringAsFixed(1)} KB';
-    }
-    return '${(totalBytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  String get formattedSize => formatMediaByteSize(totalBytes);
+}
+
+/// Thông tin chi tiết một tệp Ảnh/Video đang lưu cục bộ trên thiết bị.
+class LocalMediaFileInfo {
+  const LocalMediaFileInfo({
+    required this.namespace,
+    required this.key,
+    required this.sizeBytes,
+    this.modifiedAt,
+    this.filePath,
+  });
+
+  final String namespace;
+  final String key;
+  final int sizeBytes;
+  final DateTime? modifiedAt;
+  final String? filePath;
+
+  String get formattedSize => formatMediaByteSize(sizeBytes);
+}
+
+String formatMediaByteSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) {
+    return '${(bytes / 1024).toStringAsFixed(1)} KB';
   }
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+}
+
+/// Nhận diện nhanh dữ liệu byte là Video hay Ảnh (dựa theo magic header chuẩn).
+bool isLikelyVideoBytes(Uint8List bytes) {
+  if (bytes.length < 12) return false;
+  // JPEG
+  if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return false;
+  // PNG
+  if (bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47) {
+    return false;
+  }
+  // GIF
+  if (bytes[0] == 0x47 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x38) {
+    return false;
+  }
+  // WEBP (RIFF....WEBP)
+  if (bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return false;
+  }
+  // MP4 / MOV / 3GP / M4V (....ftyp)
+  if (bytes[4] == 0x66 &&
+      bytes[5] == 0x74 &&
+      bytes[6] == 0x79 &&
+      bytes[7] == 0x70) {
+    // HEIC/HEIF/AVIF cũng dùng box ftyp — loại trừ các brand ảnh tĩnh
+    if (bytes.length >= 12) {
+      final brand = String.fromCharCodes(bytes.sublist(8, 12));
+      if (brand == 'heic' ||
+          brand == 'heix' ||
+          brand == 'mif1' ||
+          brand == 'avif') {
+        return false;
+      }
+    }
+    return true;
+  }
+  // WebM / MKV (EBML)
+  if (bytes[0] == 0x1A &&
+      bytes[1] == 0x45 &&
+      bytes[2] == 0xDF &&
+      bytes[3] == 0xA3) {
+    return true;
+  }
+  // AVI (RIFF....AVI )
+  if (bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x41 &&
+      bytes[9] == 0x56 &&
+      bytes[10] == 0x49) {
+    return true;
+  }
+  return false;
 }
 
 /// Bộ lưu trữ tệp ảnh cục bộ đa nền tảng (Android/Desktop dùng file gốc trên bộ nhớ máy;
@@ -44,6 +132,11 @@ class LocalMediaStore {
 
   Future<LocalMediaStats> getStats(String namespace) =>
       impl.getStatsImpl(namespace);
+
+  Future<List<LocalMediaFileInfo>> listFiles(String namespace) =>
+      impl.listFilesImpl(namespace);
+
+  Future<String> getRootStorageLocation() => impl.getRootStorageLocationImpl();
 
   Future<String?> writeTempFile(String fileName, Uint8List bytes) =>
       impl.writeTempFileImpl(fileName, bytes);

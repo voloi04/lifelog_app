@@ -17,6 +17,7 @@ import '../models/life_goal_model.dart';
 import '../models/metric_model.dart';
 import '../models/moment_model.dart';
 import '../models/permanent_note_model.dart';
+import '../models/personal_bio_model.dart';
 import '../models/quote_model.dart';
 import '../models/social_model.dart';
 import 'auth_service.dart';
@@ -137,6 +138,26 @@ class LifeLogRepository {
       final raw = (snap.data()?['username'] as String? ?? '').trim();
       return raw.isEmpty ? null : raw;
     });
+  }
+
+  /// Đọc Hồ sơ Lý lịch cá nhân + danh sách các mục tùy chỉnh từ `users/{uid}`.
+  Future<PersonalBioModel> loadPersonalBio() async {
+    final snap = await _userDoc.get();
+    return PersonalBioModel.fromUserData(snap.data());
+  }
+
+  /// Lưu Hồ sơ Lý lịch cá nhân + các mục tùy chỉnh lên `users/{uid}`.
+  Future<void> savePersonalBio(PersonalBioModel bio) async {
+    final cleanBirth = bio.birthDate.trim();
+    await _userDoc.set(
+      {
+        'personalBio': bio.toBioMap(),
+        'customBioFields': bio.toCustomFieldsList(),
+        if (cleanBirth.isNotEmpty) 'birthDate': cleanBirth,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
   }
 
   /// Theo dõi ảnh đại diện tùy chỉnh của người dùng (ưu tiên đồng bộ base64 trên hồ sơ).
@@ -554,6 +575,7 @@ class LifeLogRepository {
     String? note,
     required EisenhowerQuadrant quadrant,
     DateTime? dueDate,
+    int? remindBeforeMinutes,
   }) async {
     final cleanNote = (note ?? '').trim();
     await _goalsCol.add({
@@ -562,6 +584,7 @@ class LifeLogRepository {
       'quadrant': quadrant.firestoreValue,
       'isCompleted': false,
       'dueDate': dueDate != null ? Timestamp.fromDate(dueDate) : null,
+      'remindBeforeMinutes': dueDate != null ? (remindBeforeMinutes ?? 0) : null,
       'completedAt': null,
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -573,6 +596,7 @@ class LifeLogRepository {
     String? note,
     required EisenhowerQuadrant quadrant,
     DateTime? dueDate,
+    int? remindBeforeMinutes,
   }) async {
     final cleanNote = (note ?? '').trim();
     await _goalsCol.doc(goalId).update({
@@ -580,6 +604,7 @@ class LifeLogRepository {
       'note': cleanNote.isEmpty ? null : cleanNote,
       'quadrant': quadrant.firestoreValue,
       'dueDate': dueDate != null ? Timestamp.fromDate(dueDate) : null,
+      'remindBeforeMinutes': dueDate != null ? (remindBeforeMinutes ?? 0) : null,
     });
   }
 
@@ -1158,22 +1183,17 @@ class LifeLogRepository {
     });
   }
 
-  /// Xóa Phần mục tiêu cuộc đời và giữ an toàn mọi mục tiêu bên trong (chuyển `sectionId: null`).
+  /// Xóa Phần mục tiêu cuộc đời VÀ xóa toàn bộ mục tiêu thuộc riêng phần đó
+  /// (mục tiêu thuộc phần nào thì chỉ thuộc về phần đó, không tự đổ sang Cả đời).
   Future<void> deleteLifeGoalSection(String sectionId) async {
     final goalsSnap = await _lifeGoalsCol
         .where('sectionId', isEqualTo: sectionId)
         .get();
-    final goalDocs = goalsSnap.docs;
-    for (int start = 0; start < goalDocs.length; start += 400) {
-      final end =
-          (start + 400 > goalDocs.length) ? goalDocs.length : start + 400;
-      final batch = _db.batch();
-      for (int i = start; i < end; i++) {
-        batch.update(goalDocs[i].reference, {'sectionId': null});
-      }
-      await batch.commit();
-    }
-    await _lifeGoalSectionsCol.doc(sectionId).delete();
+    final refsToDelete = <DocumentReference<Map<String, dynamic>>>[
+      for (final d in goalsSnap.docs) d.reference,
+      _lifeGoalSectionsCol.doc(sectionId),
+    ];
+    await _deleteRefsInBatches(refsToDelete);
   }
 
   Stream<List<LifeGoalModel>> watchAllLifeGoals() {
@@ -1533,40 +1553,66 @@ class LifeLogRepository {
     }
   }
 
-  /// Lưu Khoảnh khắc mới: ảnh gốc HD 100% lưu thẳng vào local máy, metadata đồng bộ nhẹ lên Firestore.
+  /// Lưu Khoảnh khắc mới: hỗ trợ tự do ảnh, video hoặc kết hợp ảnh + video gốc HD 100% lưu cục bộ máy.
   Future<void> createMoment({
-    required List<Uint8List> photoBytesList,
+    List<Uint8List> photoBytesList = const <Uint8List>[],
+    List<({Uint8List bytes, String type, String? fileName})> mediaDrafts =
+        const [],
     required String caption,
     required String momentDate,
     required String momentTime,
   }) async {
-    if (photoBytesList.isEmpty) return;
+    final effectiveDrafts = mediaDrafts.isNotEmpty
+        ? mediaDrafts
+        : photoBytesList
+            .map(
+              (b) => (
+                bytes: b,
+                type: 'image',
+                fileName: null as String?,
+              ),
+            )
+            .toList();
+    if (effectiveDrafts.isEmpty) return;
 
     final now = FieldValue.serverTimestamp();
     final momentRef = _momentsCol.doc();
     final photoIds = <String>[];
+    final mediaItems = <NoteMediaAttachment>[];
 
-    for (int i = 0; i < photoBytesList.length; i++) {
-      final bytes = photoBytesList[i];
-      if (bytes.isEmpty) continue;
+    for (int i = 0; i < effectiveDrafts.length; i++) {
+      final draft = effectiveDrafts[i];
+      if (draft.bytes.isEmpty) continue;
 
-      final photoId = '${momentRef.id}_$i';
-      photoIds.add(photoId);
+      final mediaId = '${momentRef.id}_$i';
+      photoIds.add(mediaId);
+      mediaItems.add(
+        NoteMediaAttachment(
+          id: mediaId,
+          type: draft.type == 'video' ? 'video' : 'image',
+          fileName: draft.fileName,
+        ),
+      );
 
-      // Lưu 100% ảnh gốc HD vào LocalMediaStore + RAM cache (không nén, không tốn Cloud Spark!)
-      MomentPhotoCache.instance.put(photoId, bytes);
+      // Lưu 100% ảnh/video gốc HD vào LocalMediaStore (không nén, không tốn Cloud Spark!)
+      // Chỉ đưa vào RAM cache nếu <= 6MB để video nặng không chiếm RAM.
+      if (draft.type != 'video' && draft.bytes.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put(mediaId, draft.bytes);
+      }
       await LocalMediaStore.instance
-          .writeBytes(_momentsNamespace, photoId, bytes);
+          .writeBytes(_momentsNamespace, mediaId, draft.bytes);
     }
 
-    if (photoIds.isEmpty) return;
+    if (mediaItems.isEmpty) return;
 
     await momentRef.set({
       'caption': caption.trim(),
       'momentDate': momentDate,
       'momentTime': momentTime,
       'photoIds': photoIds,
-      'photoCount': photoIds.length,
+      'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'photoCount': mediaItems.where((m) => m.isImage).length,
+      'videoCount': mediaItems.where((m) => m.isVideo).length,
       'isHdOriginal': true,
       'storageMode': 'local',
       'createdAt': now,
@@ -1592,8 +1638,9 @@ class LifeLogRepository {
     final refsToDelete = <DocumentReference<Map<String, dynamic>>>[
       _momentsCol.doc(moment.id),
     ];
+    final allIds = <String>{...moment.photoIds, ...moment.allMediaIds}.toList();
 
-    for (final pid in moment.photoIds) {
+    for (final pid in allIds) {
       // Xóa bản local trên máy
       try {
         await LocalMediaStore.instance.deleteBytes(_momentsNamespace, pid);
@@ -1616,7 +1663,7 @@ class LifeLogRepository {
     }
 
     await _deleteRefsInBatches(refsToDelete);
-    MomentPhotoCache.instance.evict(moment.photoIds);
+    MomentPhotoCache.instance.evict(allIds);
   }
 
   // ===========================================================================
@@ -1986,7 +2033,10 @@ class LifeLogRepository {
         .where('participants', arrayContains: uid)
         .snapshots()
         .map((snap) {
-      final list = snap.docs.map(FriendMessageModel.fromDoc).toList();
+      final list = snap.docs
+          .map(FriendMessageModel.fromDoc)
+          .where((m) => !m.isDeletedFor(uid))
+          .toList();
       list.sort((a, b) {
         final ta = a.createdAt ?? DateTime(2000);
         final tb = b.createdAt ?? DateTime(2000);
@@ -2179,6 +2229,7 @@ class LifeLogRepository {
       if (mediaItems.isNotEmpty)
         'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
       'archivedByUids': <String>[],
+      'deletedByUids': <String>[],
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -2188,7 +2239,7 @@ class LifeLogRepository {
     await _friendMessagesCol.doc(messageId).update({'isRead': true});
   }
 
-  /// Lưu trữ / Khôi phục thư & lời nhắc bạn bè theo từng tài khoản riêng biệt (`archivedByUids`).
+  /// Lưu trữ / Khôi phục thư & gợi ý bạn bè theo từng tài khoản riêng biệt (`archivedByUids`).
   Future<void> setFriendMessageArchived(
     String messageId,
     bool archived,
@@ -2201,8 +2252,38 @@ class LifeLogRepository {
     });
   }
 
+  /// Xóa thư / gợi ý CHỈ ở phía tài khoản hiện tại (`deletedByUids`).
+  /// Phía người còn lại vẫn giữ nguyên bản sao; chỉ xóa hẳn trên Firestore khi CẢ 2 bên đều đã xóa!
   Future<void> deleteFriendMessage(String messageId) async {
-    await _friendMessagesCol.doc(messageId).delete();
+    final ref = _friendMessagesCol.doc(messageId);
+    final snap = await ref.get();
+    if (!snap.exists) return;
+    final data = snap.data() ?? const <String, dynamic>{};
+    final participants = (data['participants'] is List)
+        ? (data['participants'] as List)
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+        : <String>{};
+    final deletedSet = (data['deletedByUids'] is List)
+        ? (data['deletedByUids'] as List)
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+        : <String>{};
+    deletedSet.add(uid);
+
+    if (participants.isEmpty ||
+        participants.every((p) => deletedSet.contains(p))) {
+      await ref.delete();
+      return;
+    }
+
+    final isRecipient = (data['toUid'] as String? ?? '').trim() == uid;
+    await ref.update({
+      'deletedByUids': FieldValue.arrayUnion([uid]),
+      if (isRecipient) 'isRead': true,
+    });
   }
 
   // ===========================================================================
@@ -2356,6 +2437,18 @@ class LifeLogRepository {
       'invitedUids': FieldValue.arrayUnion([friendUid]),
       'invitedNames.$friendUid':
           friendName.trim().isNotEmpty ? friendName.trim() : 'Bạn bè',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Hủy lời mời tham gia Nhóm Thử thách Kỷ luật đang ở trạng thái chờ.
+  Future<void> cancelDisciplineGroupInvite({
+    required String groupId,
+    required String friendUid,
+  }) async {
+    await _disciplineGroupsCol.doc(groupId).update({
+      'invitedUids': FieldValue.arrayRemove([friendUid]),
+      'invitedNames.$friendUid': FieldValue.delete(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -2617,4 +2710,108 @@ class LifeLogRepository {
   Future<void> deleteAdminSupportMessage(String messageId) async {
     await _adminSupportMessagesCol.doc(messageId).delete();
   }
+
+  // ===========================================================================
+  // KHO MEDIA CỤC BỘ (ĐƯỜNG DẪN LƯU TRỮ & DUYỆT ẢNH / VIDEO TRONG CÀI ĐẶT)
+  // ===========================================================================
+
+  /// Đường dẫn thư mục gốc nơi lưu ảnh & video cục bộ trên thiết bị hiện tại.
+  Future<String> getLocalMediaRootLocation() =>
+      LocalMediaStore.instance.getRootStorageLocation();
+
+  /// Tổng hợp dung lượng & số lượng tệp trên tất cả các kho media cục bộ của tài khoản.
+  Future<LocalMediaStats> getAllLocalMediaStats() async {
+    final buckets = await listAllStoredMediaBuckets();
+    int totalCount = 0;
+    int totalBytes = 0;
+    for (final b in buckets) {
+      totalCount += b.files.length;
+      for (final f in b.files) {
+        totalBytes += f.sizeBytes;
+      }
+    }
+    return LocalMediaStats(fileCount: totalCount, totalBytes: totalBytes);
+  }
+
+  /// Liệt kê toàn bộ ảnh & video đang lưu cục bộ theo từng phân khu tính năng.
+  Future<List<StoredMediaBucket>> listAllStoredMediaBuckets() async {
+    final specs = <({
+      String id,
+      String title,
+      String namespace,
+      String locationNote,
+    })>[
+      (
+        id: 'moments',
+        title: 'Khoảnh khắc',
+        namespace: _momentsNamespace,
+        locationNote: 'Lưu 100% HD gốc trên bộ nhớ máy (thư mục moments)',
+      ),
+      (
+        id: 'notes',
+        title: 'Ghi chú Vĩnh viễn',
+        namespace: _noteMediaNamespace,
+        locationNote: 'Lưu cục bộ trên bộ nhớ máy (thư mục note_media)',
+      ),
+      (
+        id: 'future_letters',
+        title: 'Thư gửi Tương lai',
+        namespace: _futureLetterMediaNamespace,
+        locationNote: 'Lưu cục bộ trên bộ nhớ máy (thư mục future_letter_media)',
+      ),
+      (
+        id: 'shared',
+        title: 'Chia sẻ Bạn bè / Nhóm / Admin',
+        namespace: _sharedMediaNamespace,
+        locationNote:
+            'Đồng bộ Cloud Firestore (shared_media) & lưu cache cục bộ trên máy',
+      ),
+      (
+        id: 'avatar',
+        title: 'Ảnh đại diện',
+        namespace: _avatarNamespace,
+        locationNote: 'Lưu cục bộ & đồng bộ trên hồ sơ tài khoản',
+      ),
+    ];
+
+    final results = <StoredMediaBucket>[];
+    for (final spec in specs) {
+      final files = await LocalMediaStore.instance.listFiles(spec.namespace);
+      results.add(
+        StoredMediaBucket(
+          id: spec.id,
+          title: spec.title,
+          namespace: spec.namespace,
+          locationNote: spec.locationNote,
+          files: files,
+        ),
+      );
+    }
+    return results;
+  }
+
+  Future<Uint8List?> readLocalMediaFile(String namespace, String key) =>
+      LocalMediaStore.instance.readBytes(namespace, key);
+}
+
+/// Nhóm các tệp ảnh/video cục bộ theo từng phân khu chức năng của LifeLog.
+class StoredMediaBucket {
+  const StoredMediaBucket({
+    required this.id,
+    required this.title,
+    required this.namespace,
+    required this.locationNote,
+    required this.files,
+  });
+
+  final String id;
+  final String title;
+  final String namespace;
+  final String locationNote;
+  final List<LocalMediaFileInfo> files;
+
+  int get totalBytes =>
+      files.fold<int>(0, (acc, item) => acc + item.sizeBytes);
+
+  String get formattedSize => formatMediaByteSize(totalBytes);
 }
