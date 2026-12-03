@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
+import '../models/achievement_model.dart';
 import '../models/gamification_model.dart';
+import 'achievements_sheet.dart';
 import 'premium_ui.dart';
 
 /// Đặc tả thẩm mỹ cao cấp cho 8 bậc Danh hiệu RPG của LifeLog.
@@ -252,9 +254,18 @@ bool _isRunningInWidgetTest() {
 
 /// Thanh kinh nghiệm (XP), 100 Cấp độ với 8 khung danh hiệu cao cấp & Chuỗi Streak kiểu Duolingo.
 class XpStreakCard extends StatefulWidget {
-  const XpStreakCard({super.key, required this.summary});
+  const XpStreakCard({
+    super.key,
+    required this.summary,
+    this.achievements = const <AchievementStatus>[],
+    this.equippedAchievementId,
+    this.onEquipAchievement,
+  });
 
   final GamificationSummary summary;
+  final List<AchievementStatus> achievements;
+  final String? equippedAchievementId;
+  final Future<void> Function(String? achievementId)? onEquipAchievement;
 
   @override
   State<XpStreakCard> createState() => _XpStreakCardState();
@@ -285,7 +296,9 @@ class _XpStreakCardState extends State<XpStreakCard>
   void didUpdateWidget(covariant XpStreakCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.summary.level != widget.summary.level ||
-        oldWidget.summary.currentStreak != widget.summary.currentStreak) {
+        oldWidget.summary.currentStreak != widget.summary.currentStreak ||
+        oldWidget.equippedAchievementId != widget.equippedAchievementId ||
+        oldWidget.achievements.length != widget.achievements.length) {
       _syncAnimations();
     }
   }
@@ -293,7 +306,8 @@ class _XpStreakCardState extends State<XpStreakCard>
   void _syncAnimations() {
     if (_isRunningInWidgetTest()) return;
     final tier = RankTierVisual.forLevel(widget.summary.level);
-    if (tier.hasAnimatedAura) {
+    final hasEquipped = _equippedAchievement != null;
+    if (tier.hasAnimatedAura || hasEquipped) {
       if (!_auraCtrl.isAnimating) _auraCtrl.repeat();
     } else {
       _auraCtrl.stop();
@@ -334,6 +348,30 @@ class _XpStreakCardState extends State<XpStreakCard>
         currentLevel: widget.summary.level,
         currentTier: currentTier,
       ),
+    );
+  }
+
+  AchievementStatus? get _equippedAchievement {
+    final targetId = (widget.equippedAchievementId ?? '').trim();
+    if (targetId.isEmpty) return null;
+    for (final s in widget.achievements) {
+      if (s.definition.id == targetId && s.isUnlocked) return s;
+    }
+    return null;
+  }
+
+  Future<void> _openAchievementsVault(BuildContext context) async {
+    if (widget.achievements.isEmpty) return;
+    await showAchievementsVaultSheet(
+      context,
+      statuses: widget.achievements,
+      equippedAchievementId: widget.equippedAchievementId,
+      onEquipAchievement: (id) async {
+        final handler = widget.onEquipAchievement;
+        if (handler != null) {
+          await handler(id);
+        }
+      },
     );
   }
 
@@ -661,6 +699,19 @@ class _XpStreakCardState extends State<XpStreakCard>
                 ],
               ),
 
+              if (widget.achievements.isNotEmpty) ...[
+                const SizedBox(height: 11),
+                _buildAchievementStrip(
+                  context: context,
+                  tier: tier,
+                  isDark: isDark,
+                  darkCard: darkCard,
+                  primaryTextColor: primaryTextColor,
+                  subTextColor: subTextColor,
+                  auraPhase: auraPhase,
+                ),
+              ],
+
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 child: Divider(
@@ -868,6 +919,379 @@ class _XpStreakCardState extends State<XpStreakCard>
       },
     );
   }
+  Widget _buildAchievementStrip({
+    required BuildContext context,
+    required RankTierVisual tier,
+    required bool isDark,
+    required bool darkCard,
+    required Color primaryTextColor,
+    required Color subTextColor,
+    required double auraPhase,
+  }) {
+    final equipped = _equippedAchievement;
+    final totalCount = widget.achievements.length;
+    final unlockedCount = widget.achievements.where((s) => s.isUnlocked).length;
+    const vaultPurple = Color(0xFF7C3AED);
+    const vaultLilac = Color(0xFFD8B4FE);
+
+    return Row(
+      children: [
+        Expanded(
+          child: BouncyTap(
+            scaleDown: 0.97,
+            onTap: () => _openAchievementsVault(context),
+            child: equipped != null
+                ? _EquippedAchievementFxBanner(
+                    status: equipped,
+                    phase: auraPhase,
+                    isDark: isDark,
+                    darkCard: darkCard,
+                    usesDarkLuxurySurface: tier.usesDarkLuxurySurface,
+                    primaryTextColor: primaryTextColor,
+                  )
+                : Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tier.usesDarkLuxurySurface
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : Colors.white.withValues(alpha: 0.72)),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: tier.usesDarkLuxurySurface
+                            ? Colors.white.withValues(alpha: 0.16)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.09)
+                                : const Color(0xFFDCECF7)),
+                        width: 1.0,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.workspace_premium_rounded,
+                          size: 16,
+                          color: darkCard ? vaultLilac : vaultPurple,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            unlockedCount > 0
+                                ? 'Chọn 1 huy hiệu gắn lên thẻ Level'
+                                : 'Mở kho $totalCount huy hiệu & bí ẩn',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: subTextColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // Biểu tượng Ổ khóa riêng mở popup Kho Huy Hiệu & Huy hiệu ẩn
+        Tooltip(
+          message: 'Kho Huy hiệu & Thành tựu ẩn ($unlockedCount/$totalCount)',
+          child: BouncyTap(
+            key: const Key('achievements_vault_lock_btn'),
+            scaleDown: 0.93,
+            onTap: () => _openAchievementsVault(context),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 8),
+              decoration: BoxDecoration(
+                color: tier.usesDarkLuxurySurface
+                    ? vaultPurple.withValues(alpha: 0.34)
+                    : vaultPurple.withValues(alpha: isDark ? 0.24 : 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: tier.usesDarkLuxurySurface
+                      ? vaultLilac.withValues(alpha: 0.55)
+                      : vaultPurple.withValues(alpha: isDark ? 0.52 : 0.34),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.lock_rounded,
+                    size: 15,
+                    color: darkCard ? vaultLilac : vaultPurple,
+                  ),
+                  const SizedBox(width: 4.5),
+                  Text(
+                    '$unlockedCount/$totalCount',
+                    style: AppTheme.monoStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: darkCard ? vaultLilac : vaultPurple,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Khung trưng bày Huy hiệu đang gắn trên thẻ Level với hiệu ứng sống động theo độ hiếm:
+/// - Tia sáng kính quét chéo lướt mượt theo pha `_auraCtrl`
+/// - Vầng hào quang & nhịp thở nhẹ quanh huy hiệu tròn
+/// - Tinh tú 4 cánh lấp lánh riêng cho Huy hiệu Sử thi & Huyền thoại
+class _EquippedAchievementFxBanner extends StatelessWidget {
+  const _EquippedAchievementFxBanner({
+    required this.status,
+    required this.phase,
+    required this.isDark,
+    required this.darkCard,
+    required this.usesDarkLuxurySurface,
+    required this.primaryTextColor,
+  });
+
+  final AchievementStatus status;
+  final double phase;
+  final bool isDark;
+  final bool darkCard;
+  final bool usesDarkLuxurySurface;
+  final Color primaryTextColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final def = status.definition;
+    final rarity = def.rarity;
+    final pulse = 0.5 + 0.5 * math.sin(phase * 2 * math.pi);
+    final isLegendary = rarity == AchievementRarity.legendary;
+    final isEpicOrHigher = rarity.index >= AchievementRarity.epic.index;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Stack(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
+            decoration: BoxDecoration(
+              color: usesDarkLuxurySurface
+                  ? Colors.white.withValues(alpha: 0.13)
+                  : rarity.color.withValues(
+                      alpha: isDark
+                          ? (0.18 + 0.06 * pulse)
+                          : (0.09 + 0.05 * pulse),
+                    ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isLegendary
+                    ? Color.lerp(
+                        rarity.color,
+                        rarity.glowColor,
+                        0.35 + 0.45 * pulse,
+                      )!
+                    : (usesDarkLuxurySurface
+                        ? rarity.glowColor.withValues(alpha: 0.65 + 0.25 * pulse)
+                        : rarity.color.withValues(alpha: 0.46 + 0.24 * pulse)),
+                width: isLegendary ? 1.7 : 1.3,
+              ),
+              boxShadow: [
+                // unslop-anything-ignore glow-shadow (hào quang động của huy hiệu đang trưng bày trên thẻ Level)
+                BoxShadow(
+                  color: (isLegendary ? rarity.glowColor : rarity.color)
+                      .withValues(alpha: 0.16 + 0.14 * pulse),
+                  blurRadius: isLegendary ? 12 : 7,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Transform.scale(
+                  scale: 0.96 + 0.08 * pulse,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      // unslop-anything-ignore slop-gradient (màu huy hiệu theo 4 độ hiếm RPG)
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: rarity.badgeColors.length > 2
+                            ? [
+                                rarity.badgeColors.first,
+                                rarity.badgeColors.last,
+                              ]
+                            : rarity.badgeColors,
+                      ),
+                      border: Border.all(
+                        color: rarity.glowColor.withValues(
+                          alpha: 0.65 + 0.30 * pulse,
+                        ),
+                        width: isLegendary ? 1.5 : 1.1,
+                      ),
+                      boxShadow: [
+                        // unslop-anything-ignore glow-shadow (vầng sáng quanh tâm huy hiệu đang gắn)
+                        BoxShadow(
+                          color: rarity.glowColor
+                              .withValues(alpha: 0.30 + 0.30 * pulse),
+                          blurRadius: isLegendary ? 9 : 5,
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      def.icon,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              def.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: primaryTextColor,
+                              ),
+                            ),
+                          ),
+                          if (def.isSecret) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 11.5,
+                              color: darkCard
+                                  ? rarity.glowColor
+                                  : rarity.color,
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        '${def.isSecret ? 'Huy hiệu Ẩn' : 'Huy hiệu'} · ${rarity.label}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: darkCard ? rarity.glowColor : rarity.color,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Lớp ánh sáng quét chéo & tinh tú lấp lánh
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _EquippedBadgeFxPainter(
+                  phase: phase,
+                  shimmerColor: isLegendary ? rarity.glowColor : Colors.white,
+                  sparkleColor: rarity.glowColor,
+                  sparkleCount: isLegendary ? 4 : (isEpicOrHigher ? 2 : 1),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EquippedBadgeFxPainter extends CustomPainter {
+  const _EquippedBadgeFxPainter({
+    required this.phase,
+    required this.shimmerColor,
+    required this.sparkleColor,
+    required this.sparkleCount,
+  });
+
+  final double phase;
+  final Color shimmerColor;
+  final Color sparkleColor;
+  final int sparkleCount;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+
+    // 1. Vệt sáng chéo lướt mượt từ trái sang phải
+    final sweepX = -size.width * 0.4 + (size.width * 1.8 * phase);
+    final bandWidth = size.width * 0.24;
+    final rect = Rect.fromLTWH(sweepX - bandWidth, 0, bandWidth * 2, size.height);
+    final shimmerPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          shimmerColor.withValues(alpha: 0.0),
+          shimmerColor.withValues(alpha: 0.26),
+          shimmerColor.withValues(alpha: 0.0),
+        ],
+      ).createShader(rect);
+    final path = Path()
+      ..moveTo(sweepX - bandWidth * 0.35, 0)
+      ..lineTo(sweepX + bandWidth * 0.45, 0)
+      ..lineTo(sweepX + bandWidth * 0.05, size.height)
+      ..lineTo(sweepX - bandWidth * 0.75, size.height)
+      ..close();
+    canvas.drawPath(path, shimmerPaint);
+
+    // 2. Tinh tú 4 cánh lấp lánh nhẹ ở mép phải & trên huy hiệu
+    const anchors = <Offset>[
+      Offset(0.92, 0.26),
+      Offset(0.84, 0.76),
+      Offset(0.14, 0.18),
+      Offset(0.68, 0.22),
+    ];
+    for (int i = 0; i < sparkleCount && i < anchors.length; i++) {
+      final twinkle =
+          0.35 + 0.65 * (0.5 + 0.5 * math.sin((phase + i * 0.27) * 2 * math.pi));
+      final cx = size.width * anchors[i].dx;
+      final cy = size.height * anchors[i].dy;
+      final r = (i == 0 ? 4.2 : 3.2) * (0.75 + 0.35 * twinkle);
+      final paint = Paint()
+        ..color = sparkleColor.withValues(alpha: 0.85 * twinkle)
+        ..style = PaintingStyle.fill;
+      final star = Path()
+        ..moveTo(cx, cy - r)
+        ..quadraticBezierTo(cx, cy, cx + r, cy)
+        ..quadraticBezierTo(cx, cy, cx, cy + r)
+        ..quadraticBezierTo(cx, cy, cx - r, cy)
+        ..quadraticBezierTo(cx, cy, cx, cy - r)
+        ..close();
+      canvas.drawPath(star, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EquippedBadgeFxPainter oldDelegate) =>
+      oldDelegate.phase != phase ||
+      oldDelegate.sparkleCount != sparkleCount ||
+      oldDelegate.sparkleColor != sparkleColor;
 }
 
 /// Khung thẻ danh hiệu đa lớp (nền chất liệu theo bậc + vầng sáng lõi + ánh kính quét chéo + viền kim loại 2 lớp + họa tiết góc).

@@ -21,6 +21,7 @@ import '../models/personal_bio_model.dart';
 import '../models/quote_model.dart';
 import '../models/social_model.dart';
 import 'auth_service.dart';
+import 'device_bridge_service.dart';
 import 'local_media_store.dart';
 import 'moment_photo_cache.dart';
 
@@ -41,6 +42,9 @@ class LifeLogRepository {
 
   CollectionReference<Map<String, dynamic>> get _todosCol =>
       _userDoc.collection('daily_todos');
+
+  CollectionReference<Map<String, dynamic>> get _recurringTodosCol =>
+      _userDoc.collection('recurring_todos');
 
   CollectionReference<Map<String, dynamic>> get _activitiesCol =>
       _userDoc.collection('activities');
@@ -143,6 +147,27 @@ class LifeLogRepository {
     });
   }
 
+  /// Theo dõi Huy hiệu Thành tựu người dùng đang chọn gắn lên khung Level.
+  Stream<String?> watchEquippedAchievementId() {
+    return _userDoc.snapshots().map((snap) {
+      final raw =
+          (snap.data()?['equippedAchievementId'] as String? ?? '').trim();
+      return raw.isEmpty ? null : raw;
+    });
+  }
+
+  /// Chọn hoặc gỡ Huy hiệu Thành tựu hiển thị trên khung Level ở Trang Tổng quan.
+  Future<void> setEquippedAchievementId(String? achievementId) async {
+    final clean = (achievementId ?? '').trim();
+    await _userDoc.set(
+      {
+        'equippedAchievementId': clean.isEmpty ? null : clean,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
   /// Đọc Hồ sơ Lý lịch cá nhân + danh sách các mục tùy chỉnh từ `users/{uid}`.
   Future<PersonalBioModel> loadPersonalBio() async {
     final snap = await _userDoc.get();
@@ -163,48 +188,108 @@ class LifeLogRepository {
     );
   }
 
-  /// Theo dõi ảnh đại diện tùy chỉnh của người dùng (ưu tiên đồng bộ base64 trên hồ sơ).
+  /// Theo dõi ảnh đại diện tùy chỉnh của người dùng:
+  /// - Giữ nguyên 100% bản ảnh gốc HD trên máy nếu cùng phiên bản (`avatarRevision`), không bao giờ bị hạ nét ngược từ Cloud.
+  /// - Tự động tải bản HD từ Cloud khi đăng nhập sang thiết bị khác hoặc vừa đổi ảnh từ máy khác.
   Stream<Uint8List?> watchAvatarBytes() {
     return _userDoc.snapshots().asyncMap((snap) async {
-      final b64 = (snap.data()?['avatarBase64'] as String? ?? '').trim();
-      if (b64.isNotEmpty) {
-        try {
-          final bytes = base64Decode(b64);
+      final data = snap.data();
+      final b64 = (data?['avatarBase64'] as String? ?? '').trim();
+      final cloudRev = (data?['avatarRevision'] as String? ?? '').trim();
+      final localBytes =
+          await LocalMediaStore.instance.readBytes(_avatarNamespace, 'avatar');
+
+      if (b64.isEmpty) {
+        return localBytes;
+      }
+
+      if (localBytes != null && localBytes.isNotEmpty && cloudRev.isNotEmpty) {
+        final localRevBytes = await LocalMediaStore.instance
+            .readBytes(_avatarNamespace, 'avatar_rev');
+        if (localRevBytes != null && utf8.decode(localRevBytes) == cloudRev) {
+          return localBytes;
+        }
+      }
+
+      try {
+        final bytes = base64Decode(b64);
+        if (bytes.isNotEmpty) {
           await LocalMediaStore.instance
               .writeBytes(_avatarNamespace, 'avatar', bytes);
+          if (cloudRev.isNotEmpty) {
+            await LocalMediaStore.instance.writeBytes(
+              _avatarNamespace,
+              'avatar_rev',
+              Uint8List.fromList(utf8.encode(cloudRev)),
+            );
+          }
           return bytes;
-        } catch (_) {}
-      }
-      return LocalMediaStore.instance.readBytes(_avatarNamespace, 'avatar');
+        }
+      } catch (_) {}
+      return localBytes;
     });
   }
 
-  /// Cập nhật ảnh đại diện cá nhân (lưu local + đồng bộ Firestore nếu <= 450 KB).
+  /// Cập nhật ảnh đại diện cá nhân:
+  /// - Lưu 100% ảnh gốc HD không nén trên máy cá nhân.
+  /// - Đồng bộ bản HD sắc nét (<= 460 KB, 960px JPEG 92%) lên cả `users/{uid}` và `public_profiles/{uid}` cho bạn bè.
   Future<void> updateAvatarBytes(Uint8List? bytes) async {
     if (bytes == null || bytes.isEmpty) {
       await LocalMediaStore.instance.deleteBytes(_avatarNamespace, 'avatar');
+      await LocalMediaStore.instance.deleteBytes(_avatarNamespace, 'avatar_rev');
+      final now = FieldValue.serverTimestamp();
       await _userDoc.set(
         {
           'avatarBase64': FieldValue.delete(),
-          'updatedAt': FieldValue.serverTimestamp(),
+          'avatarRevision': FieldValue.delete(),
+          'updatedAt': now,
         },
         SetOptions(merge: true),
       );
+      try {
+        await _publicProfilesCol.doc(uid).set(
+          {
+            'avatarBase64': null,
+            'updatedAt': now,
+          },
+          SetOptions(merge: true),
+        );
+      } catch (_) {}
       return;
     }
 
+    final rev = 'av_${DateTime.now().millisecondsSinceEpoch}_${bytes.length}';
     await LocalMediaStore.instance
         .writeBytes(_avatarNamespace, 'avatar', bytes);
+    await LocalMediaStore.instance.writeBytes(
+      _avatarNamespace,
+      'avatar_rev',
+      Uint8List.fromList(utf8.encode(rev)),
+    );
 
-    final b64 = base64Encode(bytes);
-    if (b64.length <= 650000) {
+    final cloudBytes =
+        await DeviceBridgeService.instance.compressAvatarForCloud(bytes);
+    final b64 = base64Encode(cloudBytes);
+    final now = FieldValue.serverTimestamp();
+    if (b64.length <= 660000) {
       await _userDoc.set(
         {
           'avatarBase64': b64,
-          'updatedAt': FieldValue.serverTimestamp(),
+          'avatarRevision': rev,
+          'updatedAt': now,
         },
         SetOptions(merge: true),
       );
+      try {
+        await _publicProfilesCol.doc(uid).set(
+          {
+            'uid': uid,
+            'avatarBase64': b64,
+            'updatedAt': now,
+          },
+          SetOptions(merge: true),
+        );
+      } catch (_) {}
     }
   }
 
@@ -225,6 +310,7 @@ class LifeLogRepository {
     final alreadySeeded = (snap.data()?['seeded'] as bool?) ?? false;
     final legacyCleaned = (snap.data()?['legacySeedCleaned'] as bool?) ?? false;
 
+    final bestPhoto = AuthService.resolveBestPhotoUrl(user);
     if (!snap.exists || !alreadySeeded) {
       final isSuper = isSuperAdminEmail(user.email);
       await _userDoc.set({
@@ -233,7 +319,7 @@ class LifeLogRepository {
             user.email?.split('@').first ??
             'LifeLog User',
         'email': user.email,
-        'photoUrl': user.photoURL,
+        'photoUrl': ?bestPhoto,
         'isAdmin': isSuper,
         'role': isSuper ? UserRole.superAdmin.firestoreValue : UserRole.user.firestoreValue,
         'seeded': true,
@@ -328,7 +414,7 @@ class LifeLogRepository {
             snap.data()?['displayName'] ??
             'LifeLog User',
         'email': user.email,
-        'photoUrl': user.photoURL,
+        'photoUrl': ?bestPhoto,
         'updatedAt': now,
       }, SetOptions(merge: true));
 
@@ -463,8 +549,17 @@ class LifeLogRepository {
     });
   }
 
-  Future<void> deleteTodo(String todoId) async {
+  Future<void> deleteTodo(String todoId, {DailyTodoModel? todo}) async {
     await _todosCol.doc(todoId).delete();
+    final ruleId = (todo?.recurrenceRuleId ?? '').trim();
+    final dateIso = (todo?.targetDate ?? '').trim();
+    if (ruleId.isNotEmpty && dateIso.isNotEmpty) {
+      try {
+        await _recurringTodosCol.doc(ruleId).update({
+          'skippedDates': FieldValue.arrayUnion([dateIso]),
+        });
+      } catch (_) {}
+    }
   }
 
   /// Chuyển nhanh các việc chưa xong từ hôm qua sang ngày hôm nay (cập nhật targetDate theo lô).
@@ -480,6 +575,113 @@ class LifeLogRepository {
     }
     await batch.commit();
     return pending.length;
+  }
+
+  // ===========================================================================
+  // PHẦN 2B: THÓI QUEN LẶP TỰ ĐỘNG (RECURRING TODOS)
+  // ===========================================================================
+
+  Stream<List<RecurringTodoRuleModel>> watchRecurringTodoRules() {
+    return _recurringTodosCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(RecurringTodoRuleModel.fromDoc).toList());
+  }
+
+  Future<String> createRecurringTodoRule({
+    required String title,
+    required TodoRecurrenceKind kind,
+    required String startDate,
+    int? weekday,
+    int? dayOfMonth,
+  }) async {
+    final cleanTitle = title.trim();
+    final docRef = _recurringTodosCol.doc();
+    final rule = RecurringTodoRuleModel(
+      id: docRef.id,
+      title: cleanTitle,
+      kind: kind,
+      startDate: startDate,
+      weekday: weekday,
+      dayOfMonth: dayOfMonth,
+      isActive: true,
+    );
+    final batch = _db.batch();
+    batch.set(docRef, {
+      'title': cleanTitle,
+      'kind': kind.value,
+      'startDate': startDate,
+      'weekday': ?weekday,
+      'dayOfMonth': ?dayOfMonth,
+      'isActive': true,
+      'skippedDates': <String>[],
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    // Nếu ngày bắt đầu khớp chu kỳ -> tạo ngay bản việc cho ngày đó
+    if (rule.matchesDate(startDate)) {
+      final todoId = rule.generatedTodoIdForDate(startDate);
+      batch.set(_todosCol.doc(todoId), {
+        'title': cleanTitle,
+        'isCompleted': false,
+        'targetDate': startDate,
+        'completedAt': null,
+        'recurrenceRuleId': rule.id,
+        'recurrenceLabel': rule.scheduleLabel,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return docRef.id;
+  }
+
+  Future<void> toggleRecurringTodoRuleActive(String ruleId, bool active) async {
+    await _recurringTodosCol.doc(ruleId).update({'isActive': active});
+  }
+
+  Future<void> deleteRecurringTodoRule(String ruleId) async {
+    await _recurringTodosCol.doc(ruleId).delete();
+  }
+
+  /// Tự động sinh các việc lặp khớp ngày `targetDate` (dùng ID cố định `rec_{ruleId}_{date}` chống trùng 100%).
+  Future<int> syncRecurringTodosForDate({
+    required String targetDate,
+    required List<RecurringTodoRuleModel> rules,
+    required List<DailyTodoModel> existingTodos,
+  }) async {
+    if (rules.isEmpty || targetDate.length < 10) return 0;
+    final existingIds = existingTodos.map((t) => t.id).toSet();
+    final existingDayRuleIds = existingTodos
+        .where((t) => t.targetDate == targetDate && t.recurrenceRuleId != null)
+        .map((t) => t.recurrenceRuleId!)
+        .toSet();
+
+    final toCreate = <RecurringTodoRuleModel>[];
+    for (final rule in rules) {
+      if (!rule.matchesDate(targetDate)) continue;
+      final generatedId = rule.generatedTodoIdForDate(targetDate);
+      if (existingIds.contains(generatedId) ||
+          existingDayRuleIds.contains(rule.id)) {
+        continue;
+      }
+      toCreate.add(rule);
+    }
+    if (toCreate.isEmpty) return 0;
+
+    final batch = _db.batch();
+    for (final rule in toCreate) {
+      final generatedId = rule.generatedTodoIdForDate(targetDate);
+      batch.set(_todosCol.doc(generatedId), {
+        'title': rule.title,
+        'isCompleted': false,
+        'targetDate': targetDate,
+        'completedAt': null,
+        'recurrenceRuleId': rule.id,
+        'recurrenceLabel': rule.scheduleLabel,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return toCreate.length;
   }
 
   // ===========================================================================
@@ -1716,6 +1918,7 @@ class LifeLogRepository {
     'quotes',
     'dismissed_system_quotes',
     'daily_todos',
+    'recurring_todos',
     'activities',
     'activity_logs',
     'goals',
@@ -2104,7 +2307,8 @@ class LifeLogRepository {
   // PHẦN 11: BẠN BÈ, THƯ BẠN BÈ, NHẮC NHỞ HOẠT ĐỘNG & ADMIN THÔNG BÁO HỆ THỐNG
   // ===========================================================================
 
-  /// Đồng bộ hồ sơ công khai tối giản (không lộ email/ngày sinh) để bạn bè tìm thấy theo @username.
+  /// Đồng bộ hồ sơ công khai tối giản (không lộ email/ngày sinh) để bạn bè tìm thấy theo @username
+  /// và luôn thấy đúng ảnh đại diện (ưu tiên ảnh tải lên bản HD sắc nét, sau đó tới ảnh Google MXH).
   Future<void> syncPublicProfile({
     required String displayName,
     String? username,
@@ -2115,10 +2319,13 @@ class LifeLogRepository {
     required int currentStreak,
   }) async {
     final cleanUser = (username ?? '').trim().toLowerCase();
+    final upgradedPhoto = AuthService.upgradeGooglePhotoUrl(photoUrl);
     String? b64;
     if (avatarBytes != null && avatarBytes.isNotEmpty) {
-      final encoded = base64Encode(avatarBytes);
-      if (encoded.length <= 500000) b64 = encoded;
+      final cloudBytes = await DeviceBridgeService.instance
+          .compressAvatarForCloud(avatarBytes);
+      final encoded = base64Encode(cloudBytes);
+      if (encoded.length <= 660000) b64 = encoded;
     }
     try {
       await _publicProfilesCol.doc(uid).set(
@@ -2128,8 +2335,7 @@ class LifeLogRepository {
               displayName.trim().isNotEmpty ? displayName.trim() : 'LifeLog User',
           if (cleanUser.isNotEmpty) 'username': cleanUser,
           'avatarBase64': b64,
-          if (photoUrl != null && photoUrl.trim().isNotEmpty)
-            'photoUrl': photoUrl.trim(),
+          'photoUrl': ?upgradedPhoto,
           'level': level,
           'rankTitle': rankTitle,
           'currentStreak': currentStreak,

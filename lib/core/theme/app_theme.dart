@@ -54,12 +54,21 @@ class AppTheme {
   static const Color lightBorder = Color(0xFFD7ECF9);
   static const Color darkBorder = Color(0xFF1F3040);
 
-  // Font toàn app: Nunito Sans hiện đại, hỗ trợ 100% tiếng Việt chuẩn sắc nét
+  // Font toàn app: mặc định Nunito Sans, hỗ trợ chuyển đổi linh hoạt giữa 7 bộ font tiếng Việt (có JetBrains Mono)
   static const String sansFontFamily = 'NunitoSans';
+  static String activeFontFamily = sansFontFamily;
   static const List<String> sansFontFallback = <String>[
     'BeVietnamPro',
+    'NunitoSans',
   ];
   static const String monoFontFamily = 'JetBrainsMono';
+
+  static List<String> fontFallbackFor(String family) {
+    return <String>[
+      if (family != 'BeVietnamPro') 'BeVietnamPro',
+      if (family != 'NunitoSans') 'NunitoSans',
+    ];
+  }
 
   /// Gradient thương hiệu Baby Blue nhẹ nhàng, tươi sáng
   static const LinearGradient brandGradient = LinearGradient(
@@ -149,7 +158,7 @@ class AppTheme {
     end: Alignment.bottomRight,
   );
 
-  /// Font số Nunito Sans đồng bộ toàn app + tabular figures cho XP, Level, Streak, Ngày tháng
+  /// Font số đồng bộ theo bộ font người dùng chọn + tabular figures cho XP, Level, Streak, Ngày tháng
   static TextStyle monoStyle({
     double fontSize = 13,
     FontWeight fontWeight = FontWeight.w700,
@@ -157,9 +166,10 @@ class AppTheme {
     double? letterSpacing,
     double? height,
   }) {
+    final active = activeFontFamily;
     return TextStyle(
-      fontFamily: sansFontFamily,
-      fontFamilyFallback: sansFontFallback,
+      fontFamily: active,
+      fontFamilyFallback: fontFallbackFor(active),
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -200,12 +210,14 @@ class AppTheme {
     ];
   }
 
-  static ThemeData lightTheme() {
+  static ThemeData lightTheme({String? fontFamily}) {
+    final effectiveFont = fontFamily ?? activeFontFamily;
+    final fallback = fontFallbackFor(effectiveFont);
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      fontFamily: sansFontFamily,
-      fontFamilyFallback: sansFontFallback,
+      fontFamily: effectiveFont,
+      fontFamilyFallback: fallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryBrand,
         brightness: Brightness.light,
@@ -219,8 +231,8 @@ class AppTheme {
     );
 
     final textTheme = base.textTheme.apply(
-      fontFamily: sansFontFamily,
-      fontFamilyFallback: sansFontFallback,
+      fontFamily: effectiveFont,
+      fontFamilyFallback: fallback,
       bodyColor: const Color(0xFF0F172A),
       displayColor: const Color(0xFF0F172A),
     );
@@ -300,12 +312,14 @@ class AppTheme {
     );
   }
 
-  static ThemeData darkTheme() {
+  static ThemeData darkTheme({String? fontFamily}) {
+    final effectiveFont = fontFamily ?? activeFontFamily;
+    final fallback = fontFallbackFor(effectiveFont);
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      fontFamily: sansFontFamily,
-      fontFamilyFallback: sansFontFallback,
+      fontFamily: effectiveFont,
+      fontFamilyFallback: fallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: babyBlueMid,
         brightness: Brightness.dark,
@@ -319,8 +333,8 @@ class AppTheme {
     );
 
     final textTheme = base.textTheme.apply(
-      fontFamily: sansFontFamily,
-      fontFamilyFallback: sansFontFallback,
+      fontFamily: effectiveFont,
+      fontFamilyFallback: fallback,
       bodyColor: const Color(0xFFF1F5F9),
       displayColor: const Color(0xFFF8FAFC),
     );

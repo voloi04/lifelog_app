@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/achievement_model.dart';
 import '../../models/activity_model.dart';
 import '../../models/daily_todo_model.dart';
 import '../../models/day_counter_model.dart';
@@ -16,9 +17,9 @@ import '../../widgets/quote_banner_card.dart';
 import '../../widgets/today_todos_card.dart';
 import '../../widgets/xp_streak_card.dart';
 
-/// Tab 1 (Tổng quan): Thanh XP & Streak RPG, Câu truyền cảm hứng,
-/// Việc cần làm hôm nay, Hoạt động (+1) và Đếm ngược & Đếm ngày trôi qua.
-class DashboardTab extends StatelessWidget {
+/// Tab 1 (Tổng quan): Thanh XP & Streak RPG, Nghi thức 30s, Ngày này năm xưa,
+/// Câu truyền cảm hứng, Việc cần làm hôm nay, Hoạt động (+1) và Đếm ngược & Đếm ngày trôi qua.
+class DashboardTab extends StatefulWidget {
   const DashboardTab({
     super.key,
     required this.selectedDate,
@@ -27,6 +28,9 @@ class DashboardTab extends StatelessWidget {
     this.dismissedSystemQuoteIds = const <String>{},
     required this.todosForDay,
     this.yesterdayPendingTodos = const <DailyTodoModel>[],
+    this.recurringRules = const <RecurringTodoRuleModel>[],
+    this.achievements = const <AchievementStatus>[],
+    this.equippedAchievementId,
     this.journalEntries = const <JournalEntryModel>[],
     this.moments = const <MomentModel>[],
     required this.activities,
@@ -44,6 +48,10 @@ class DashboardTab extends StatelessWidget {
     required this.onToggleTodo,
     required this.onDeleteTodo,
     this.onCarryOverYesterdayTodos,
+    this.onCreateRecurringRule,
+    this.onToggleRecurringRuleActive,
+    this.onDeleteRecurringRule,
+    this.onEquipAchievement,
     this.onSaveQuickJournal,
     this.onOpenTab,
     required this.onCreateActivity,
@@ -63,6 +71,9 @@ class DashboardTab extends StatelessWidget {
   final Set<String> dismissedSystemQuoteIds;
   final List<DailyTodoModel> todosForDay;
   final List<DailyTodoModel> yesterdayPendingTodos;
+  final List<RecurringTodoRuleModel> recurringRules;
+  final List<AchievementStatus> achievements;
+  final String? equippedAchievementId;
   final List<JournalEntryModel> journalEntries;
   final List<MomentModel> moments;
   final List<ActivityModel> activities;
@@ -82,6 +93,16 @@ class DashboardTab extends StatelessWidget {
   final Future<void> Function(String todoId) onDeleteTodo;
   final Future<void> Function(List<DailyTodoModel> todos)?
       onCarryOverYesterdayTodos;
+  final Future<void> Function({
+    required String title,
+    required TodoRecurrenceKind kind,
+    int? weekday,
+    int? dayOfMonth,
+  })? onCreateRecurringRule;
+  final Future<void> Function(String ruleId, bool active)?
+      onToggleRecurringRuleActive;
+  final Future<void> Function(String ruleId)? onDeleteRecurringRule;
+  final Future<void> Function(String? achievementId)? onEquipAchievement;
   final Future<void> Function(String content, JournalMood? mood)?
       onSaveQuickJournal;
   final void Function(int tabIndex, {String? isoDate})? onOpenTab;
@@ -127,88 +148,127 @@ class DashboardTab extends StatelessWidget {
   final Future<void> Function(String counterId) onDeleteCounter;
 
   @override
-  Widget build(BuildContext context) {
-    final todosDoneToday = todosForDay.where((t) => t.isCompleted).length;
-    final journalCountForDay =
-        journalEntries.where((j) => j.entryDate == selectedDate).length;
+  State<DashboardTab> createState() => _DashboardTabState();
+}
 
-    return ListView(
+class _DashboardTabState extends State<DashboardTab> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final todosDoneToday = widget.todosForDay.where((t) => t.isCompleted).length;
+    final journalCountForDay = widget.journalEntries
+        .where((j) => j.entryDate == widget.selectedDate)
+        .length;
+
+    // Dùng CustomScrollView + ScrollController riêng + SliverToBoxAdapter
+    // để giữ nguyên toàn bộ 5–7 thẻ đầu trang luôn mounted (không bị gỡ/dựng lại
+    // hay xung đột PrimaryScrollController gây giật lên đầu trang khi lướt ngược từ cuối!).
+    return CustomScrollView(
+      controller: _scrollController,
+      primary: false,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        StaggeredFadeSlide(
-          index: 0,
-          child: XpStreakCard(summary: gamification),
-        ),
-        const SizedBox(height: 14),
-        if (onSaveQuickJournal != null)
-          DailyRitualCard(
-            selectedDate: selectedDate,
-            todosTotalToday: todosForDay.length,
-            todosDoneToday: todosDoneToday,
-            journalCountToday: journalCountForDay,
-            onAddPriorityTodo: onAddTodo,
-            onSaveQuickJournal: onSaveQuickJournal!,
-          ),
-        if (journalEntries.isNotEmpty || moments.isNotEmpty)
-          OnThisDayCard(
-            selectedDate: selectedDate,
-            journalEntries: journalEntries,
-            moments: moments,
-            onOpenTab: onOpenTab,
-          ),
-        StaggeredFadeSlide(
-          index: 1,
-          child: QuoteBannerCard(
-            selectedDate: selectedDate,
-            personalQuotes: personalQuotes,
-            dismissedSystemQuoteIds: dismissedSystemQuoteIds,
-            quotesStream: quotesStream,
-            onAddQuote: onAddQuote,
-            onDeleteQuote: onDeleteQuote,
-            onDismissSystemQuote: onDismissSystemQuote,
-            onRestoreSystemQuotes: onRestoreSystemQuotes,
-          ),
-        ),
-        const SizedBox(height: 14),
-        StaggeredFadeSlide(
-          index: 2,
-          child: TodayTodosCard(
-            selectedDate: selectedDate,
-            todos: todosForDay,
-            yesterdayPendingTodos: yesterdayPendingTodos,
-            onAddTodo: onAddTodo,
-            onToggleTodo: onToggleTodo,
-            onDeleteTodo: onDeleteTodo,
-            onCarryOverYesterdayTodos: onCarryOverYesterdayTodos,
-          ),
-        ),
-        const SizedBox(height: 14),
-        StaggeredFadeSlide(
-          index: 3,
-          child: ActivitiesCard(
-            selectedDate: selectedDate,
-            activities: activities,
-            allLogs: allActivityLogs,
-            activitiesStream: activitiesStream,
-            logsStream: activityLogsStream,
-            onCreateActivity: onCreateActivity,
-            onUpdateActivity: onUpdateActivity,
-            onArchiveActivity: onArchiveActivity,
-            onDeleteActivity: onDeleteActivity,
-            onLogActivity: onLogActivity,
-            onDeleteLog: onDeleteActivityLog,
-          ),
-        ),
-        const SizedBox(height: 14),
-        StaggeredFadeSlide(
-          index: 4,
-          child: DayCountersCard(
-            counters: counters,
-            countersStream: countersStream,
-            onCreateCounter: onCreateCounter,
-            onArchiveCounter: onArchiveCounter,
-            onDeleteCounter: onDeleteCounter,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                StaggeredFadeSlide(
+                  index: 0,
+                  child: XpStreakCard(
+                    summary: widget.gamification,
+                    achievements: widget.achievements,
+                    equippedAchievementId: widget.equippedAchievementId,
+                    onEquipAchievement: widget.onEquipAchievement,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (widget.onSaveQuickJournal != null)
+                  DailyRitualCard(
+                    selectedDate: widget.selectedDate,
+                    todosTotalToday: widget.todosForDay.length,
+                    todosDoneToday: todosDoneToday,
+                    journalCountToday: journalCountForDay,
+                    onAddPriorityTodo: widget.onAddTodo,
+                    onSaveQuickJournal: widget.onSaveQuickJournal!,
+                  ),
+                if (widget.journalEntries.isNotEmpty ||
+                    widget.moments.isNotEmpty)
+                  OnThisDayCard(
+                    selectedDate: widget.selectedDate,
+                    journalEntries: widget.journalEntries,
+                    moments: widget.moments,
+                    onOpenTab: widget.onOpenTab,
+                  ),
+                StaggeredFadeSlide(
+                  index: 1,
+                  child: QuoteBannerCard(
+                    selectedDate: widget.selectedDate,
+                    personalQuotes: widget.personalQuotes,
+                    dismissedSystemQuoteIds: widget.dismissedSystemQuoteIds,
+                    quotesStream: widget.quotesStream,
+                    onAddQuote: widget.onAddQuote,
+                    onDeleteQuote: widget.onDeleteQuote,
+                    onDismissSystemQuote: widget.onDismissSystemQuote,
+                    onRestoreSystemQuotes: widget.onRestoreSystemQuotes,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                StaggeredFadeSlide(
+                  index: 2,
+                  child: TodayTodosCard(
+                    selectedDate: widget.selectedDate,
+                    todos: widget.todosForDay,
+                    yesterdayPendingTodos: widget.yesterdayPendingTodos,
+                    recurringRules: widget.recurringRules,
+                    onAddTodo: widget.onAddTodo,
+                    onToggleTodo: widget.onToggleTodo,
+                    onDeleteTodo: widget.onDeleteTodo,
+                    onCarryOverYesterdayTodos: widget.onCarryOverYesterdayTodos,
+                    onCreateRecurringRule: widget.onCreateRecurringRule,
+                    onToggleRecurringRuleActive:
+                        widget.onToggleRecurringRuleActive,
+                    onDeleteRecurringRule: widget.onDeleteRecurringRule,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                StaggeredFadeSlide(
+                  index: 3,
+                  child: ActivitiesCard(
+                    selectedDate: widget.selectedDate,
+                    activities: widget.activities,
+                    allLogs: widget.allActivityLogs,
+                    activitiesStream: widget.activitiesStream,
+                    logsStream: widget.activityLogsStream,
+                    onCreateActivity: widget.onCreateActivity,
+                    onUpdateActivity: widget.onUpdateActivity,
+                    onArchiveActivity: widget.onArchiveActivity,
+                    onDeleteActivity: widget.onDeleteActivity,
+                    onLogActivity: widget.onLogActivity,
+                    onDeleteLog: widget.onDeleteActivityLog,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                StaggeredFadeSlide(
+                  index: 4,
+                  child: DayCountersCard(
+                    counters: widget.counters,
+                    countersStream: widget.countersStream,
+                    onCreateCounter: widget.onCreateCounter,
+                    onArchiveCounter: widget.onArchiveCounter,
+                    onDeleteCounter: widget.onDeleteCounter,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],

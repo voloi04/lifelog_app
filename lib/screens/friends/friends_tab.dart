@@ -9,6 +9,7 @@ import '../../core/utils/date_utils.dart';
 import '../../models/activity_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
+import '../../services/auth_service.dart';
 import '../../services/notification_service.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/cute_date_time_picker.dart';
@@ -240,8 +241,8 @@ class _FriendsTabState extends State<FriendsTab> {
         return MemoryImage(bytes);
       }
     }
-    final url = (profile.photoUrl ?? '').trim();
-    if (url.isNotEmpty) {
+    final url = AuthService.upgradeGooglePhotoUrl(profile.photoUrl);
+    if (url != null && url.isNotEmpty) {
       return NetworkImage(url);
     }
     return null;
@@ -259,6 +260,18 @@ class _FriendsTabState extends State<FriendsTab> {
         ? displayName.trim()[0].toUpperCase()
         : '?';
     final level = profile?.level ?? 1;
+    final diameter = radius * 2;
+
+    Widget buildFallbackInitial() => Center(
+          child: Text(
+            initial,
+            style: TextStyle(
+              fontSize: radius * 0.68,
+              fontWeight: FontWeight.w800,
+              color: tier.accentColor,
+            ),
+          ),
+        );
 
     return Stack(
       clipBehavior: Clip.none,
@@ -283,21 +296,27 @@ class _FriendsTabState extends State<FriendsTab> {
                   ]
                 : null,
           ),
-          child: CircleAvatar(
-            radius: radius,
-            backgroundColor:
-                isDark ? AppTheme.darkCardSurface : Colors.white,
-            backgroundImage: avatarProvider,
-            child: avatarProvider == null
-                ? Text(
-                    initial,
-                    style: TextStyle(
-                      fontSize: radius * 0.68,
-                      fontWeight: FontWeight.w800,
-                      color: tier.accentColor,
-                    ),
-                  )
-                : null,
+          child: SizedBox(
+            width: diameter,
+            height: diameter,
+            child: ClipOval(
+              child: Container(
+                color: isDark ? AppTheme.darkCardSurface : Colors.white,
+                child: avatarProvider != null
+                    ? Image(
+                        image: avatarProvider,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.high,
+                        gaplessPlayback: true,
+                        loadingBuilder: (_, child, progress) {
+                          if (progress == null) return child;
+                          return buildFallbackInitial();
+                        },
+                        errorBuilder: (_, _, _) => buildFallbackInitial(),
+                      )
+                    : buildFallbackInitial(),
+              ),
+            ),
           ),
         ),
         Positioned(

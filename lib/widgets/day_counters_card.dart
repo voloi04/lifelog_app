@@ -794,7 +794,11 @@ class DayCountersCard extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 360),
               child: ListView.separated(
+                primary: false,
                 shrinkWrap: true,
+                physics: activeCounters.length <= 4
+                    ? const NeverScrollableScrollPhysics()
+                    : const ClampingScrollPhysics(),
                 itemCount: activeCounters.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {

@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/theme/wallpaper_controller.dart';
 import '../../core/utils/date_utils.dart';
+import '../../models/achievement_model.dart';
 import '../../models/activity_model.dart';
 import '../../models/calendar_model.dart';
 import '../../models/daily_todo_model.dart';
@@ -89,6 +90,10 @@ class _HomeShellState extends State<HomeShell>
 
   List<QuoteModel> _quotes = const [];
   List<DailyTodoModel> _todos = const [];
+  List<RecurringTodoRuleModel> _recurringTodoRules = const [];
+  String? _equippedAchievementId;
+  bool _todosLoaded = false;
+  String _lastRecurringSyncSig = '';
   List<ActivityModel> _activities = const [];
   List<ActivityLogModel> _activityLogs = const [];
   List<EisenhowerGoalModel> _goals = const [];
@@ -249,7 +254,26 @@ class _HomeShellState extends State<HomeShell>
     );
     _subs.add(
       _repo.watchAllTodos().listen((items) {
-        if (mounted) setState(() => _todos = items);
+        if (mounted) {
+          setState(() {
+            _todos = items;
+            _todosLoaded = true;
+          });
+          _syncRecurringTodosIfNeeded();
+        }
+      }),
+    );
+    _subs.add(
+      _repo.watchRecurringTodoRules().listen((items) {
+        if (mounted) {
+          setState(() => _recurringTodoRules = items);
+          _syncRecurringTodosIfNeeded();
+        }
+      }),
+    );
+    _subs.add(
+      _repo.watchEquippedAchievementId().listen((id) {
+        if (mounted) setState(() => _equippedAchievementId = id);
       }),
     );
     _subs.add(
@@ -574,23 +598,25 @@ class _HomeShellState extends State<HomeShell>
   }
 
   void _syncPublicProfileIfNeeded(GamificationSummary gamification) {
-    final displayName = (AuthService.instance.currentUser?.displayName ??
+    final activeUser = AuthService.instance.currentUser ?? widget.user;
+    final displayName = (activeUser.displayName ??
             widget.user.displayName ??
             widget.user.email?.split('@').first ??
             'LifeLog User')
         .trim();
+    final bestPhotoUrl = AuthService.resolveBestPhotoUrl(activeUser);
     final avatarSig = _avatarBytes == null || _avatarBytes!.isEmpty
         ? '0'
         : '${_avatarBytes!.length}_${_avatarBytes!.first}_${_avatarBytes!.last}';
     final sig =
-        '$displayName|${_username ?? ''}|${gamification.level}|${gamification.currentStreak}|$avatarSig';
+        '$displayName|${_username ?? ''}|${gamification.level}|${gamification.currentStreak}|$avatarSig|${bestPhotoUrl ?? ''}';
     if (sig == _lastPublicProfileSig) return;
     _lastPublicProfileSig = sig;
     _repo.syncPublicProfile(
       displayName: displayName,
       username: _username,
       avatarBytes: _avatarBytes,
-      photoUrl: widget.user.photoURL,
+      photoUrl: bestPhotoUrl,
       level: gamification.level,
       rankTitle: gamification.rankTitle,
       currentStreak: gamification.currentStreak,
@@ -600,6 +626,39 @@ class _HomeShellState extends State<HomeShell>
       displayName: displayName,
       username: _username,
     );
+  }
+
+  void _syncRecurringTodosIfNeeded() {
+    if (!_todosLoaded || _recurringTodoRules.isEmpty) return;
+    final todayIso = AppDateUtils.todayIso();
+    final rulesSig = _recurringTodoRules
+        .map((r) => '${r.id}:${r.isActive ? 1 : 0}:${r.skippedDates.length}')
+        .join(',');
+    final sig = '$todayIso|$_selectedDate|$rulesSig';
+    if (sig == _lastRecurringSyncSig) return;
+    _lastRecurringSyncSig = sig;
+
+    final rulesSnapshot = List<RecurringTodoRuleModel>.from(_recurringTodoRules);
+    final todosSnapshot = List<DailyTodoModel>.from(_todos);
+    final dates = <String>{todayIso, _selectedDate};
+    for (final d in dates) {
+      _repo.syncRecurringTodosForDate(
+        targetDate: d,
+        rules: rulesSnapshot,
+        existingTodos: todosSnapshot,
+      );
+    }
+  }
+
+  Future<void> _deleteTodoWithRecurrence(String todoId) async {
+    DailyTodoModel? matched;
+    for (final t in _todos) {
+      if (t.id == todoId) {
+        matched = t;
+        break;
+      }
+    }
+    await _repo.deleteTodo(todoId, todo: matched);
   }
 
   void _checkCelebrationIfNeeded(
@@ -1150,6 +1209,23 @@ class _HomeShellState extends State<HomeShell>
                 'LifeLog User')
             .trim();
     _checkCelebrationIfNeeded(gamification, currentDisplayName);
+    _syncRecurringTodosIfNeeded();
+    final achievements = AchievementCatalog.evaluateAll(
+      gamification: gamification,
+      todos: _todos,
+      recurringRules: _recurringTodoRules,
+      activityLogs: _activityLogs,
+      goals: _goals,
+      journalEntries: _journalEntries,
+      futureLetters: _futureLetters,
+      permanentNotes: _permanentNotes,
+      moments: _moments,
+      lifeGoals: _lifeGoals,
+      metricLogs: _metricLogs,
+      friendships: _friendships,
+      disciplineGroups: _disciplineGroups,
+      currentUid: widget.user.uid,
+    );
     final modules = _visibleModules;
     final safeTabIndex = _tabIndex.clamp(0, modules.length - 1);
 
@@ -1163,6 +1239,9 @@ class _HomeShellState extends State<HomeShell>
         dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
         todosForDay: todosForSelectedDay,
         yesterdayPendingTodos: yesterdayPendingTodos,
+        recurringRules: _recurringTodoRules,
+        achievements: achievements,
+        equippedAchievementId: _equippedAchievementId,
         journalEntries: _journalEntries,
         moments: _moments,
         activities: _activities,
@@ -1219,7 +1298,52 @@ class _HomeShellState extends State<HomeShell>
             );
           }
         },
-        onDeleteTodo: _repo.deleteTodo,
+        onDeleteTodo: _deleteTodoWithRecurrence,
+        onCreateRecurringRule: ({
+          required title,
+          required kind,
+          weekday,
+          dayOfMonth,
+        }) async {
+          await _repo.createRecurringTodoRule(
+            title: title,
+            kind: kind,
+            startDate: _selectedDate,
+            weekday: weekday,
+            dayOfMonth: dayOfMonth,
+          );
+          SoundFeedbackService.instance.playChime();
+          _showNotice(
+            'Đã tạo thói quen lặp "$title" (${kind.shortLabel})!',
+            color: AppTheme.aquaSplashDeep,
+          );
+        },
+        onToggleRecurringRuleActive: (ruleId, active) async {
+          await _repo.toggleRecurringTodoRuleActive(ruleId, active);
+          _showNotice(
+            active
+                ? 'Đã bật lại thói quen lặp tự động'
+                : 'Đã tạm dừng thói quen lặp tự động',
+            color: active ? AppTheme.aquaSplashDeep : AppTheme.accentWarm,
+          );
+        },
+        onDeleteRecurringRule: (ruleId) async {
+          await _repo.deleteRecurringTodoRule(ruleId);
+          _showNotice(
+            'Đã xóa thói quen lặp tự động',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onEquipAchievement: (achievementId) async {
+          await _repo.setEquippedAchievementId(achievementId);
+          final def = AchievementCatalog.findById(achievementId);
+          _showNotice(
+            def != null
+                ? 'Đã gắn huy hiệu "${def.title}" lên thẻ Level!'
+                : 'Đã gỡ huy hiệu khỏi thẻ Level',
+            color: def != null ? def.rarity.color : AppTheme.accentWarm,
+          );
+        },
         onCarryOverYesterdayTodos: (items) async {
           final added = await _repo.carryOverTodosToDate(
             todos: items,
@@ -1880,7 +2004,7 @@ class _HomeShellState extends State<HomeShell>
             );
           }
         },
-        onDeleteTodo: _repo.deleteTodo,
+        onDeleteTodo: _deleteTodoWithRecurrence,
         onToggleGoal: (goal) async {
           final becomingDone = !goal.isCompleted;
           await _repo.toggleGoalCompleted(goal);
@@ -2320,27 +2444,64 @@ class _HomeShellState extends State<HomeShell>
                     end: Alignment.bottomRight,
                   ),
                 ),
-                child: CircleAvatar(
-                  radius: 14.5,
-                  backgroundColor:
-                      isDark ? AppTheme.darkSubtleSurface : Colors.white,
-                  backgroundImage: _avatarBytes != null &&
-                          _avatarBytes!.isNotEmpty
-                      ? MemoryImage(_avatarBytes!) as ImageProvider<Object>
-                      : (widget.user.photoURL != null
-                          ? NetworkImage(widget.user.photoURL!)
-                          : null),
-                  child: (_avatarBytes == null || _avatarBytes!.isEmpty) &&
-                          widget.user.photoURL == null
-                      ? Text(
-                          userInitial,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.primaryDeep,
-                          ),
-                        )
-                      : null,
+                child: SizedBox(
+                  width: 29,
+                  height: 29,
+                  child: ClipOval(
+                    child: Container(
+                      color: isDark ? AppTheme.darkSubtleSurface : Colors.white,
+                      child: _avatarBytes != null && _avatarBytes!.isNotEmpty
+                          ? Image.memory(
+                              _avatarBytes!,
+                              fit: BoxFit.cover,
+                              filterQuality: FilterQuality.high,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, _, _) => Center(
+                                child: Text(
+                                  userInitial,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.primaryDeep,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : (AuthService.resolveBestPhotoUrl(
+                                    AuthService.instance.currentUser ??
+                                        widget.user,
+                                  ) !=
+                                  null
+                              ? Image.network(
+                                  AuthService.resolveBestPhotoUrl(
+                                    AuthService.instance.currentUser ??
+                                        widget.user,
+                                  )!,
+                                  fit: BoxFit.cover,
+                                  filterQuality: FilterQuality.high,
+                                  errorBuilder: (_, _, _) => Center(
+                                    child: Text(
+                                      userInitial,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.primaryDeep,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : Center(
+                                  child: Text(
+                                    userInitial,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryDeep,
+                                    ),
+                                  ),
+                                )),
+                    ),
+                  ),
                 ),
               ),
             ),

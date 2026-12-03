@@ -2,16 +2,22 @@ package com.lifelog.lifelog_app
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.ExifInterface
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -19,6 +25,8 @@ import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -163,6 +171,22 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
 
+                    "compressImageForCloud" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val maxDim = call.argument<Int>("maxDim") ?: 960
+                        val maxBytes = call.argument<Int>("maxBytes") ?: 460000
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val compressed = compressAvatarHd(bytes, maxDim, maxBytes)
+                            result.success(compressed)
+                        } catch (_: Exception) {
+                            result.success(null)
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -278,6 +302,84 @@ class MainActivity : FlutterFragmentActivity() {
             )
             return "$folder/$fileName"
         }
+    }
+
+    private fun compressAvatarHd(
+        bytes: ByteArray,
+        maxDim: Int,
+        maxBytes: Int
+    ): ByteArray {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val rawLongest = max(bounds.outWidth, bounds.outHeight)
+        var sampleSize = 1
+        while (rawLongest / (sampleSize * 2) >= maxDim * 2) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        var bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+            ?: return bytes
+
+        // Giữ đúng hướng xoay ảnh theo EXIF của camera điện thoại
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                val exif = ExifInterface(ByteArrayInputStream(bytes))
+                val orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+                val degrees = when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+                if (degrees != 0f) {
+                    val m = Matrix().apply { postRotate(degrees) }
+                    val rotated = Bitmap.createBitmap(
+                        bitmap, 0, 0, bitmap.width, bitmap.height, m, true
+                    )
+                    if (rotated != bitmap) bitmap.recycle()
+                    bitmap = rotated
+                }
+            } catch (_: Exception) {}
+        }
+
+        var currentDim = maxDim
+        while (currentDim >= 512) {
+            val longest = max(bitmap.width, bitmap.height)
+            val working = if (longest > currentDim) {
+                val scale = currentDim.toFloat() / longest.toFloat()
+                val newW = max(1, (bitmap.width * scale).roundToInt())
+                val newH = max(1, (bitmap.height * scale).roundToInt())
+                Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+            } else {
+                bitmap
+            }
+
+            var bestAttempt: ByteArray? = null
+            for (q in intArrayOf(92, 88, 84, 78, 72)) {
+                val out = ByteArrayOutputStream()
+                working.compress(Bitmap.CompressFormat.JPEG, q, out)
+                val candidate = out.toByteArray()
+                bestAttempt = candidate
+                if (candidate.size <= maxBytes) {
+                    if (working != bitmap) working.recycle()
+                    bitmap.recycle()
+                    return candidate
+                }
+            }
+            if (working != bitmap) working.recycle()
+            if (currentDim == 512 && bestAttempt != null) {
+                bitmap.recycle()
+                return bestAttempt
+            }
+            currentDim = if (currentDim > 720) 720 else 512
+        }
+
+        bitmap.recycle()
+        return bytes
     }
 
     /// Tổng hợp âm thanh phản hồi nhẹ (ting / pop / chime / levelUp) trực tiếp qua AudioTrack,

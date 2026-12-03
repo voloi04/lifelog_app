@@ -37,6 +37,8 @@ class DailyRitualCard extends StatefulWidget {
 }
 
 class _DailyRitualCardState extends State<DailyRitualCard> {
+  static final Map<String, bool> _sessionDismissCache = <String, bool>{};
+
   final _ctrl = TextEditingController();
   JournalMood _mood = JournalMood.happy;
   bool _saving = false;
@@ -53,7 +55,15 @@ class _DailyRitualCardState extends State<DailyRitualCard> {
   @override
   void initState() {
     super.initState();
-    _loadDismissed();
+    final isTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    final cached = isTest ? null : _sessionDismissCache[_dismissPrefKey];
+    if (cached != null) {
+      _dismissed = cached;
+      _prefsLoaded = true;
+    } else {
+      _loadDismissed();
+    }
   }
 
   @override
@@ -66,6 +76,7 @@ class _DailyRitualCardState extends State<DailyRitualCard> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final val = prefs.getBool(_dismissPrefKey) ?? false;
+      _sessionDismissCache[_dismissPrefKey] = val;
       if (mounted) {
         setState(() {
           _dismissed = val;
@@ -79,6 +90,7 @@ class _DailyRitualCardState extends State<DailyRitualCard> {
 
   Future<void> _dismissForToday() async {
     HapticFeedback.selectionClick();
+    _sessionDismissCache[_dismissPrefKey] = true;
     setState(() => _dismissed = true);
     try {
       final prefs = await SharedPreferences.getInstance();

@@ -68,6 +68,32 @@ class DeviceBridgeService {
         : (ext: 'jpg', mimeType: 'image/jpeg', isVideo: false);
   }
 
+  /// Nén ảnh đại diện chuẩn HD (960px, giữ xoay EXIF, JPEG 92%) để đồng bộ mượt lên Firestore/Bạn bè
+  /// mà vẫn đảm bảo kích thước <= 460 KB (bản gốc 100% vẫn giữ nguyên trên bộ nhớ máy).
+  Future<Uint8List> compressAvatarForCloud(
+    Uint8List bytes, {
+    int maxDim = 960,
+    int maxBytes = 460000,
+  }) async {
+    if (bytes.isEmpty || bytes.length <= maxBytes) return bytes;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final compressed = await _channel.invokeMethod<Uint8List>(
+          'compressImageForCloud',
+          {
+            'bytes': bytes,
+            'maxDim': maxDim,
+            'maxBytes': maxBytes,
+          },
+        );
+        if (compressed != null && compressed.isNotEmpty) {
+          return compressed;
+        }
+      } catch (_) {}
+    }
+    return bytes;
+  }
+
   /// Kiểm tra thiết bị hiện tại có hỗ trợ mở khóa bằng vân tay / sinh trắc học không.
   Future<bool> canAuthenticateBiometrics() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;

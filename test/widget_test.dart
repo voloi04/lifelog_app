@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lifelog_app/core/constants/system_quotes.dart';
 import 'package:lifelog_app/core/constants/visual_icons.dart';
 import 'package:lifelog_app/core/theme/app_theme.dart';
+import 'package:lifelog_app/core/theme/theme_controller.dart';
 import 'package:lifelog_app/core/utils/date_utils.dart';
 import 'package:lifelog_app/core/utils/lunar_calendar.dart';
+import 'package:lifelog_app/models/achievement_model.dart';
 import 'package:lifelog_app/models/activity_model.dart';
 import 'package:lifelog_app/models/calendar_model.dart';
 import 'package:lifelog_app/models/daily_todo_model.dart';
@@ -22,11 +24,13 @@ import 'package:lifelog_app/models/personal_bio_model.dart';
 import 'package:lifelog_app/models/social_model.dart';
 import 'package:lifelog_app/screens/admin/admin_tab.dart';
 import 'package:lifelog_app/screens/calendar/calendar_tab.dart';
+import 'package:lifelog_app/screens/dashboard/dashboard_tab.dart';
 import 'package:lifelog_app/screens/friends/friends_tab.dart';
 import 'package:lifelog_app/screens/journal/future_mailbox_sheet.dart';
 import 'package:lifelog_app/screens/journal/journal_tab.dart';
 import 'package:lifelog_app/screens/moments/moments_tab.dart';
 import 'package:lifelog_app/screens/settings/app_guide_sheet.dart';
+import 'package:lifelog_app/screens/settings/personal_bio_sheet.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
 import 'package:lifelog_app/services/app_lock_service.dart';
 import 'package:lifelog_app/services/auth_service.dart';
@@ -3419,6 +3423,716 @@ void main() {
         find.text('1. Cấp độ RPG, Chuỗi Streak & Khiên băng'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'DashboardTab stays stable when scrolling gently up from bottom & PersonalBio sheet offers 63 provinces + quick pickers',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final todayIso = AppDateUtils.todayIso();
+      final summary = GamificationSummary.compute(
+        totalXp: 350,
+        activeDateSet: {todayIso},
+      );
+      final todos = List<DailyTodoModel>.generate(
+        6,
+        (i) => DailyTodoModel(
+          id: 'td_$i',
+          title: 'Việc số ${i + 1}',
+          targetDate: todayIso,
+          isCompleted: false,
+        ),
+      );
+      final activities = List<ActivityModel>.generate(
+        5,
+        (i) => ActivityModel(
+          id: 'act_$i',
+          name: 'Hoạt động ${i + 1}',
+          colorHex: '#10B981',
+          showWeek: true,
+          showMonth: true,
+          showYear: true,
+          showTotal: true,
+          isArchived: false,
+        ),
+      );
+      final counters = List<DayCounterModel>.generate(
+        4,
+        (i) => DayCounterModel(
+          id: 'cnt_$i',
+          title: 'Mốc đếm ngày ${i + 1}',
+          referenceDate: '2026-01-0${i + 1}',
+          mode: CounterMode.since,
+          colorHex: '#0EA5E9',
+          isArchived: false,
+        ),
+      );
+
+      // 1. DashboardTab: lướt xuống tận cuối rồi lướt nhẹ lên trên KHÔNG BAO GIỜ giật về đầu trang!
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: DashboardTab(
+              selectedDate: todayIso,
+              gamification: summary,
+              personalQuotes: const [],
+              todosForDay: todos,
+              activities: activities,
+              allActivityLogs: const [],
+              counters: counters,
+              activitiesStream: Stream.value(activities),
+              activityLogsStream: const Stream.empty(),
+              countersStream: Stream.value(counters),
+              onAddQuote: (_, _) async {},
+              onDeleteQuote: (_) async {},
+              onAddTodo: (_) async {},
+              onToggleTodo: (_) async {},
+              onDeleteTodo: (_) async {},
+              onSaveQuickJournal: (_, _) async {},
+              onCreateActivity: ({
+                required name,
+                required colorHex,
+                iconKey,
+                required showWeek,
+                required showMonth,
+                required showYear,
+                required showTotal,
+              }) async {},
+              onUpdateActivity: ({
+                required activityId,
+                required name,
+                required colorHex,
+                iconKey,
+                required showWeek,
+                required showMonth,
+                required showYear,
+                required showTotal,
+              }) async {},
+              onArchiveActivity: (_, _) async {},
+              onDeleteActivity: (_) async {},
+              onLogActivity: ({
+                required activityId,
+                required activityName,
+                required loggedDate,
+                loggedTime,
+                note,
+              }) async {},
+              onDeleteActivityLog: (_) async {},
+              onCreateCounter: ({
+                required title,
+                required referenceDate,
+                required mode,
+                required colorHex,
+                iconKey,
+              }) async {},
+              onArchiveCounter: (_, _) async {},
+              onDeleteCounter: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollFinder = find.byType(CustomScrollView).first;
+      final scrollableState = tester.state<ScrollableState>(
+        find.descendant(
+          of: scrollFinder,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      final pos = scrollableState.position;
+      expect(pos.maxScrollExtent, greaterThan(400));
+
+      // Lướt xuống tận cuối trang
+      pos.jumpTo(pos.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final bottomOffset = pos.pixels;
+
+      // Lướt nhẹ lên 60px -> offset chỉ giảm nhẹ, TUYỆT ĐỐI không giật về 0!
+      await tester.drag(scrollFinder, const Offset(0, 60));
+      await tester.pumpAndSettle();
+      expect(pos.pixels, greaterThan(bottomOffset * 0.5));
+
+      // 2. PersonalBio: danh sách 63 tỉnh thành + tìm không dấu + "Giống quê quán" + chọn sở thích
+      expect(PersonalBioModel.vietnamProvinces.length, 63);
+      PersonalBioModel? savedBio;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showEditPersonalBioSheet(
+                    ctx,
+                    initial: const PersonalBioModel(),
+                    onSave: (u) async => savedBio = u,
+                  ),
+                  child: const Text('Sửa lý lịch'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Sửa lý lịch'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Chọn tỉnh').first,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('Chọn tỉnh').first);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(BottomSheet).last,
+          matching: find.byType(TextField),
+        ).first,
+        'binh dinh',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bình Định'), findsOneWidget);
+      await tester.tap(find.text('Bình Định'));
+      await tester.pumpAndSettle();
+
+      // Hiện chip "Giống quê quán (Bình Định)" và tự điền Nơi ở hiện tại
+      expect(find.text('Giống quê quán (Bình Định)'), findsOneWidget);
+      await tester.tap(find.text('Giống quê quán (Bình Định)'));
+      await tester.pumpAndSettle();
+
+      // Chọn chip sở thích "Đọc sách"
+      await tester.scrollUntilVisible(
+        find.text('Đọc sách'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Đọc sách'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Lưu hồ sơ lý lịch'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lưu hồ sơ lý lịch'));
+      await tester.pumpAndSettle();
+
+      expect(savedBio, isNotNull);
+      expect(savedBio!.hometown, 'Bình Định');
+      expect(savedBio!.currentAddress, 'Bình Định');
+      expect(savedBio!.hobbies, contains('Đọc sách'));
+    },
+  );
+
+  test(
+    'RecurringTodoRuleModel schedules daily, weekdays, weekends, weekly, monthly (Feb clamp), startDate & skippedDates',
+    () {
+      // 2026-12-07 là Thứ 2; 2026-12-12 là Thứ 7; 2026-12-13 là Chủ nhật
+      const daily = RecurringTodoRuleModel(
+        id: 'r-daily',
+        title: 'Uống 2 lít nước',
+        kind: TodoRecurrenceKind.daily,
+        startDate: '2026-12-07',
+        skippedDates: ['2026-12-09'],
+      );
+      expect(daily.matchesDate('2026-12-06'), isFalse); // trước startDate
+      expect(daily.matchesDate('2026-12-07'), isTrue);
+      expect(daily.matchesDate('2026-12-09'), isFalse); // nằm trong skippedDates
+      expect(daily.generatedTodoIdForDate('2026-12-07'), 'rec_r-daily_2026-12-07');
+
+      const weekdays = RecurringTodoRuleModel(
+        id: 'r-wd',
+        title: 'Học tiếng Anh 20 phút',
+        kind: TodoRecurrenceKind.weekdays,
+        startDate: '2026-12-01',
+      );
+      expect(weekdays.matchesDate('2026-12-07'), isTrue); // Thứ 2
+      expect(weekdays.matchesDate('2026-12-11'), isTrue); // Thứ 6
+      expect(weekdays.matchesDate('2026-12-12'), isFalse); // Thứ 7
+      expect(weekdays.matchesDate('2026-12-13'), isFalse); // Chủ nhật
+
+      const weekends = RecurringTodoRuleModel(
+        id: 'r-we',
+        title: 'Tổng vệ sinh phòng',
+        kind: TodoRecurrenceKind.weekends,
+        startDate: '2026-12-01',
+      );
+      expect(weekends.matchesDate('2026-12-11'), isFalse);
+      expect(weekends.matchesDate('2026-12-12'), isTrue);
+      expect(weekends.matchesDate('2026-12-13'), isTrue);
+
+      const sunday = RecurringTodoRuleModel(
+        id: 'r-sun',
+        title: 'Dọn phòng Chủ nhật',
+        kind: TodoRecurrenceKind.weekly,
+        startDate: '2026-12-01',
+        weekday: DateTime.sunday,
+      );
+      expect(sunday.scheduleLabel, 'Mỗi Chủ nhật');
+      expect(sunday.matchesDate('2026-12-12'), isFalse);
+      expect(sunday.matchesDate('2026-12-13'), isTrue);
+
+      const monthlyRent = RecurringTodoRuleModel(
+        id: 'r-rent',
+        title: 'Đóng tiền nhà',
+        kind: TodoRecurrenceKind.monthly,
+        startDate: '2026-01-01',
+        dayOfMonth: 5,
+      );
+      expect(monthlyRent.scheduleLabel, 'Ngày 5 hằng tháng');
+      expect(monthlyRent.matchesDate('2026-12-05'), isTrue);
+      expect(monthlyRent.matchesDate('2026-12-06'), isFalse);
+
+      // Ngày 31 hằng tháng tự co về 28/02 ở năm không nhuận
+      const monthEnd = RecurringTodoRuleModel(
+        id: 'r-31',
+        title: 'Chốt sổ tài chính cuối tháng',
+        kind: TodoRecurrenceKind.monthly,
+        startDate: '2026-01-01',
+        dayOfMonth: 31,
+      );
+      expect(monthEnd.matchesDate('2026-02-28'), isTrue);
+      expect(monthEnd.matchesDate('2026-02-27'), isFalse);
+
+      // Đã tạm dừng -> không khớp ngày nào
+      const paused = RecurringTodoRuleModel(
+        id: 'r-off',
+        title: 'Tạm dừng',
+        kind: TodoRecurrenceKind.daily,
+        startDate: '2026-01-01',
+        isActive: false,
+      );
+      expect(paused.matchesDate('2026-12-07'), isFalse);
+    },
+  );
+
+  test(
+    'AchievementCatalog evaluates 44 badges (10 high-difficulty secrets incl. 10 Ice Shields used) accurately',
+    () {
+      expect(AchievementCatalog.all.length, 44);
+      expect(
+        AchievementCatalog.all.where((d) => d.isSecret).length,
+        10,
+      );
+
+      final gamification = GamificationSummary(
+        level: 100,
+        maxLevel: 100,
+        rankTitle: 'Đấng Sáng Tạo Kỷ Nguyên',
+        totalXp: 500000,
+        xpIntoLevel: 1000,
+        xpNeededForNext: 1000,
+        xpOverMax: 9950,
+        progressPercent: 1.0,
+        currentStreak: 35,
+        bestStreak: 105,
+        last7Days: const [],
+        streakFreezesAvailable: 2,
+        streakFreezesUsed: 10,
+      );
+
+      // 30 dòng nhật ký: đủ 10 cảm xúc x 3 lần; 15 dòng sau 23h (trong đó 10 dòng lúc 00:15);
+      // 20 dòng dài >= 200 ký tự; phủ đủ 28 ngày khác nhau trong tháng 2026-12!
+      final deepText = 'Hôm nay là một ngày kỷ luật tuyệt vời, ' * 8;
+      final journals = List<JournalEntryModel>.generate(30, (i) {
+        final day = (i % 28) + 1;
+        final time = i < 10
+            ? '00:15'
+            : (i < 15 ? '23:30' : '06:15');
+        return JournalEntryModel(
+          id: 'j-$i',
+          content: i < 20 ? deepText : 'Nhật ký #$i',
+          entryDate: '2026-12-${day.toString().padLeft(2, '0')}',
+          writtenTime: time,
+          mood: JournalMood.values[i % JournalMood.values.length],
+        );
+      });
+
+      // 21 ngày dậy sớm (06:10) + đủ 14 ngày đầu có cả Todo + Activity + Journal + Moment
+      final earlyTodos = List<DailyTodoModel>.generate(
+        21,
+        (i) => DailyTodoModel(
+          id: 't-$i',
+          title: 'Việc sáng #$i',
+          isCompleted: true,
+          targetDate: '2026-12-${(i + 1).toString().padLeft(2, '0')}',
+          completedAt: DateTime(2026, 12, i + 1, 6, 10),
+        ),
+      );
+      final activityLogs = List<ActivityLogModel>.generate(
+        14,
+        (i) => ActivityLogModel(
+          id: 'al-$i',
+          activityId: 'a-1',
+          loggedDate: '2026-12-${(i + 1).toString().padLeft(2, '0')}',
+          loggedTime: '06:20',
+          count: 1,
+        ),
+      );
+      final moments = List<MomentModel>.generate(
+        14,
+        (i) => MomentModel(
+          id: 'm-$i',
+          photoIds: ['m-img-$i'],
+          caption: 'Khoảnh khắc #$i',
+          momentDate: '2026-12-${(i + 1).toString().padLeft(2, '0')}',
+          momentTime: '17:45',
+        ),
+      );
+
+      // 5 thư tương lai đã đến hạn & đã đọc
+      final openedLetters = List<FutureLetterModel>.generate(
+        5,
+        (i) => FutureLetterModel(
+          id: 'fl-$i',
+          title: 'Thư #$i',
+          content: 'Nội dung',
+          deliverDate: '2025-01-0${i + 1}',
+          writtenDate: '2024-01-01',
+          writtenTime: '08:00',
+          isRead: true,
+        ),
+      );
+
+      // 10 bạn bè + 3 nhóm kỷ luật (nhóm đầu có chuỗi 30 ngày)
+      final friendships = List<FriendshipModel>.generate(
+        10,
+        (i) => FriendshipModel(
+          id: 'f-$i',
+          users: ['u1', 'b$i'],
+          requesterUid: 'u1',
+          requesterName: 'An',
+          recipientUid: 'b$i',
+          recipientName: 'Bạn $i',
+          status: 'accepted',
+        ),
+      );
+      final thirtyDays = List<String>.generate(
+        30,
+        (i) => '2026-11-${(i + 1).toString().padLeft(2, '0')}',
+      );
+      final groups = List<DisciplineGroupModel>.generate(
+        3,
+        (i) => DisciplineGroupModel(
+          id: 'g-$i',
+          title: 'Nhóm #$i',
+          activityName: 'Chạy bộ',
+          colorHex: '#10B981',
+          creatorUid: 'u1',
+          creatorName: 'An',
+          memberUids: const ['u1'],
+          memberNames: const {'u1': 'An'},
+          memberCheckIns: i == 0 ? {'u1': thirtyDays} : const {},
+        ),
+      );
+
+      final statuses = AchievementCatalog.evaluateAll(
+        gamification: gamification,
+        todos: earlyTodos,
+        recurringRules: const [
+          RecurringTodoRuleModel(
+            id: 'r1',
+            title: 'A',
+            kind: TodoRecurrenceKind.daily,
+            startDate: '2026-12-01',
+          ),
+          RecurringTodoRuleModel(
+            id: 'r2',
+            title: 'B',
+            kind: TodoRecurrenceKind.weekdays,
+            startDate: '2026-12-01',
+          ),
+          RecurringTodoRuleModel(
+            id: 'r3',
+            title: 'C',
+            kind: TodoRecurrenceKind.monthly,
+            startDate: '2026-12-01',
+            dayOfMonth: 5,
+          ),
+        ],
+        activityLogs: activityLogs,
+        goals: const [],
+        journalEntries: journals,
+        futureLetters: openedLetters,
+        permanentNotes: const [],
+        moments: moments,
+        lifeGoals: const [],
+        metricLogs: const [],
+        friendships: friendships,
+        disciplineGroups: groups,
+        currentUid: 'u1',
+      );
+
+      AchievementStatus byId(String id) =>
+          statuses.firstWhere((s) => s.definition.id == id);
+
+      expect(byId('lv100_creator').isUnlocked, isTrue);
+      expect(byId('lv70_titan').isUnlocked, isTrue);
+      expect(byId('streak_100').isUnlocked, isTrue);
+      expect(byId('ice_guardian').isUnlocked, isTrue);
+      expect(byId('recurring_architect').isUnlocked, isTrue);
+      expect(byId('group_30_bond').isUnlocked, isTrue);
+      expect(byId('secret_night_owl').isUnlocked, isTrue);
+      expect(byId('secret_early_bird').isUnlocked, isTrue);
+      expect(byId('secret_shield_save').isUnlocked, isTrue);
+      expect(byId('secret_shield_save').targetCount, 10);
+      expect(byId('secret_all_rounder').isUnlocked, isTrue);
+      expect(byId('secret_rainbow_heart').isUnlocked, isTrue);
+      expect(byId('secret_midnight_knight').isUnlocked, isTrue);
+      expect(byId('secret_deep_writer').isUnlocked, isTrue);
+      expect(byId('secret_iron_month').isUnlocked, isTrue);
+      expect(byId('secret_time_capsule').isUnlocked, isTrue);
+      expect(byId('secret_squad_captain').isUnlocked, isTrue);
+
+      // Nếu mới dùng 9 khiên băng -> chưa mở được Bất Tử Nhờ Khiên Băng (cần 10!)
+      final onlyNineShields = GamificationSummary(
+        level: 20,
+        maxLevel: 100,
+        rankTitle: 'Hiệp sĩ Kỷ luật',
+        totalXp: 20000,
+        xpIntoLevel: 100,
+        xpNeededForNext: 1000,
+        xpOverMax: 0,
+        progressPercent: 0.1,
+        currentStreak: 5,
+        bestStreak: 15,
+        last7Days: const [],
+        streakFreezesAvailable: 1,
+        streakFreezesUsed: 9,
+      );
+      final nineStatuses = AchievementCatalog.evaluateAll(
+        gamification: onlyNineShields,
+        todos: const [],
+        activityLogs: const [],
+        goals: const [],
+        journalEntries: const [],
+        futureLetters: const [],
+        permanentNotes: const [],
+        moments: const [],
+        lifeGoals: const [],
+        metricLogs: const [],
+        friendships: const [],
+        disciplineGroups: const [],
+      );
+      final nineShieldBadge = nineStatuses
+          .firstWhere((s) => s.definition.id == 'secret_shield_save');
+      expect(nineShieldBadge.isUnlocked, isFalse);
+      expect(nineShieldBadge.currentProgress, 9);
+    },
+  );
+
+  test(
+    'AuthService upgrades Google photo URLs to HD & ThemeController switches + persists 7 fonts incl. JetBrainsMono',
+    () async {
+      // 1. Nâng độ phân giải URL Google MXH cho bạn bè
+      expect(
+        AuthService.upgradeGooglePhotoUrl(
+          'https://lh3.googleusercontent.com/a/ACg8ocSample=s96-c',
+        ),
+        'https://lh3.googleusercontent.com/a/ACg8ocSample=s512-c',
+      );
+      expect(
+        AuthService.upgradeGooglePhotoUrl(
+          'https://lh3.googleusercontent.com/a/ACg8ocSample?sz=50',
+        ),
+        'https://lh3.googleusercontent.com/a/ACg8ocSample?sz=512',
+      );
+      expect(
+        AuthService.upgradeGooglePhotoUrl('https://example.com/avatar.jpg'),
+        'https://example.com/avatar.jpg',
+      );
+      expect(AuthService.upgradeGooglePhotoUrl('   '), isNull);
+
+      // 2. Bộ chọn 7 Font chữ offline (có JetBrains Mono) + lưu SharedPreferences
+      SharedPreferences.setMockInitialValues({});
+      expect(ThemeController.availableFonts.length, 7);
+      expect(
+        ThemeController.availableFonts.any((f) => f.family == 'JetBrainsMono'),
+        isTrue,
+      );
+      final tc = ThemeController();
+      await tc.load();
+      expect(tc.fontFamily, 'NunitoSans');
+
+      await tc.selectFont('JetBrainsMono');
+      expect(tc.fontFamily, 'JetBrainsMono');
+      expect(AppTheme.activeFontFamily, 'JetBrainsMono');
+      expect(AppTheme.monoStyle().fontFamily, 'JetBrainsMono');
+
+      // Reload từ bộ nhớ máy phải giữ nguyên JetBrainsMono
+      final tcReloaded = ThemeController();
+      await tcReloaded.load();
+      expect(tcReloaded.fontFamily, 'JetBrainsMono');
+
+      // Trả lại mặc định cho các test sau
+      await tcReloaded.selectFont('NunitoSans');
+      expect(AppTheme.activeFontFamily, 'NunitoSans');
+    },
+  );
+
+  testWidgets(
+    'TodayTodosCard creates monthly recurring todo & opens manager; XpStreakCard opens Lock Vault, reveals secret guide & equips badge',
+    (tester) async {
+      String? createdTitle;
+      TodoRecurrenceKind? createdKind;
+      int? createdDayOfMonth;
+
+      // 1. TodayTodosCard: chọn "Hằng tháng", nhập "Đóng tiền nhà" -> gọi onCreateRecurringRule
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: TodayTodosCard(
+                selectedDate: '2026-12-05',
+                todos: const [
+                  DailyTodoModel(
+                    id: 'rec_r1_2026-12-05',
+                    title: 'Dọn phòng Chủ nhật',
+                    isCompleted: false,
+                    targetDate: '2026-12-05',
+                    recurrenceRuleId: 'r1',
+                    recurrenceLabel: 'Mỗi Chủ nhật',
+                  ),
+                ],
+                recurringRules: const [
+                  RecurringTodoRuleModel(
+                    id: 'r1',
+                    title: 'Dọn phòng Chủ nhật',
+                    kind: TodoRecurrenceKind.weekly,
+                    startDate: '2026-12-01',
+                    weekday: DateTime.sunday,
+                  ),
+                ],
+                onAddTodo: (_) async {},
+                onToggleTodo: (_) async {},
+                onDeleteTodo: (_) async {},
+                onCreateRecurringRule: ({
+                  required title,
+                  required kind,
+                  weekday,
+                  dayOfMonth,
+                }) async {
+                  createdTitle = title;
+                  createdKind = kind;
+                  createdDayOfMonth = dayOfMonth;
+                },
+                onToggleRecurringRuleActive: (_, _) async {},
+                onDeleteRecurringRule: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Badge lịch lặp hiện cạnh việc tự sinh
+      expect(find.text('Mỗi Chủ nhật'), findsOneWidget);
+
+      // Bấm chip "Hằng tháng"
+      await tester.ensureVisible(find.text('Hằng tháng'));
+      await tester.tap(find.text('Hằng tháng'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tự sinh vào ngày 5 hằng tháng'), findsOneWidget);
+
+      // Nhập việc lặp và bấm gửi
+      await tester.enterText(find.byType(TextField).first, 'Đóng tiền nhà');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(createdTitle, 'Đóng tiền nhà');
+      expect(createdKind, TodoRecurrenceKind.monthly);
+      expect(createdDayOfMonth, 5);
+
+      // Mở Popup quản lý Thói quen lặp tự động
+      await tester.tap(find.byTooltip('Quản lý việc lặp tự động'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Thói quen lặp tự động'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // 2. XpStreakCard: nút ổ khóa mở Kho Huy Hiệu -> xem bí kíp huy hiệu ẩn -> gắn huy hiệu lên thẻ Level
+      final summary = GamificationSummary.compute(
+        totalXp: 600,
+        activeDateSet: const {'2026-12-05'},
+        nowOverride: DateTime(2026, 12, 5),
+      );
+      final statuses = AchievementCatalog.evaluateAll(
+        gamification: summary,
+        todos: const [],
+        activityLogs: const [],
+        goals: const [],
+        journalEntries: const [],
+        futureLetters: const [],
+        permanentNotes: const [],
+        moments: const [],
+        lifeGoals: const [],
+        metricLogs: const [],
+        friendships: const [],
+        disciplineGroups: const [],
+      );
+      String? equippedId;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setHostState) {
+            return MaterialApp(
+              theme: AppTheme.lightTheme(),
+              home: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: XpStreakCard(
+                    summary: summary,
+                    achievements: statuses,
+                    equippedAchievementId: equippedId,
+                    onEquipAchievement: (id) async {
+                      setHostState(() => equippedId = id);
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Nhấn biểu tượng ổ khóa trên thẻ Level
+      expect(find.byKey(const Key('achievements_vault_lock_btn')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('achievements_vault_lock_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Kho Huy Hiệu & Thành Tựu'), findsOneWidget);
+
+      // Lọc nhóm "Huy hiệu Ẩn" -> bấm ô khóa "Huy hiệu Ẩn ???" -> mở popup xem bí kíp mở khóa
+      await tester.tap(find.textContaining('Huy hiệu Ẩn ('));
+      await tester.pumpAndSettle();
+      expect(find.text('Huy hiệu Ẩn ???'), findsWidgets);
+      await tester.tap(find.text('Huy hiệu Ẩn ???').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Bí kíp mở khóa'), findsOneWidget);
+      await tester.tap(find.text('Đã hiểu · Tiếp tục khám phá'));
+      await tester.pumpAndSettle();
+
+      // Chuyển sang nhóm "Đã mở" -> chọn "Khởi hành Rực rỡ" -> bấm "Gắn lên thẻ Level"
+      await tester.tap(find.textContaining('Đã mở ('));
+      await tester.pumpAndSettle();
+      expect(find.text('Khởi hành Rực rỡ'), findsOneWidget);
+      await tester.tap(find.text('Khởi hành Rực rỡ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gắn lên thẻ Level'));
+      await tester.pumpAndSettle();
+
+      expect(equippedId, 'first_spark');
+
+      // Đóng sheet -> Huy hiệu "Khởi hành Rực rỡ" hiển thị ngay trên thẻ Level!
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Khởi hành Rực rỡ'), findsOneWidget);
     },
   );
 }

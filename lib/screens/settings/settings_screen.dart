@@ -216,7 +216,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_avatarBytes != null && _avatarBytes!.isNotEmpty) {
       return MemoryImage(_avatarBytes!);
     }
-    final photoUrl = widget.user.photoURL;
+    final photoUrl = AuthService.resolveBestPhotoUrl(
+      AuthService.instance.currentUser ?? widget.user,
+    );
     if (photoUrl != null && photoUrl.isNotEmpty) {
       return NetworkImage(photoUrl);
     }
@@ -254,6 +256,234 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {}
   }
 
+  Future<void> _openFontPickerSheet() async {
+    HapticFeedback.selectionClick();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return ListenableBuilder(
+          listenable: widget.themeController,
+          builder: (sheetCtx, _) {
+            final dark = Theme.of(sheetCtx).brightness == Brightness.dark;
+            final activeFamily = widget.themeController.fontFamily;
+            return FractionallySizedBox(
+              heightFactor: 0.78,
+              child: Material(
+                color: Theme.of(sheetCtx).colorScheme.surface,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppTheme.aquaSplash.withValues(
+                                  alpha: dark ? 0.24 : 0.26,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.font_download_rounded,
+                                size: 20,
+                                color: AppTheme.aquaSplashDeep,
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Chọn Font chữ ứng dụng',
+                                    style: TextStyle(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${ThemeController.availableFonts.length} bộ font tiếng Việt offline · áp dụng toàn app',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Colors.grey.shade500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.of(sheetCtx).pop(),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                          itemCount: ThemeController.availableFonts.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, index) {
+                            final opt = ThemeController.availableFonts[index];
+                            final selected = opt.family == activeFamily;
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(18),
+                              onTap: () async {
+                                HapticFeedback.selectionClick();
+                                await widget.themeController.selectFont(opt.id);
+                                if (mounted) {
+                                  _toast(
+                                    'Đã chuyển sang font ${opt.name}!',
+                                    color: AppTheme.aquaSplashDeep,
+                                  );
+                                }
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppTheme.aquaSplash.withValues(
+                                          alpha: dark ? 0.18 : 0.16,
+                                        )
+                                      : (dark
+                                          ? AppTheme.darkSubtleSurface
+                                          : AppTheme.lightSubtleSurface),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: selected
+                                        ? AppTheme.aquaSplashDeep
+                                        : (dark
+                                            ? AppTheme.darkBorder
+                                            : AppTheme.lightBorder),
+                                    width: selected ? 1.8 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  opt.name,
+                                                  style: TextStyle(
+                                                    fontFamily: opt.family,
+                                                    fontFamilyFallback:
+                                                        AppTheme.fontFallbackFor(
+                                                      opt.family,
+                                                    ),
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 7),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 7.5,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: selected
+                                                      ? AppTheme.aquaSplashDeep
+                                                      : Colors.grey.withValues(
+                                                          alpha: 0.16,
+                                                        ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(99),
+                                                ),
+                                                child: Text(
+                                                  opt.tagline,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: selected
+                                                        ? Colors.white
+                                                        : (dark
+                                                            ? Colors
+                                                                .grey.shade300
+                                                            : Colors
+                                                                .grey.shade700),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            opt.sampleText,
+                                            style: TextStyle(
+                                              fontFamily: opt.family,
+                                              fontFamilyFallback:
+                                                  AppTheme.fontFallbackFor(
+                                                opt.family,
+                                              ),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: dark
+                                                  ? Colors.grey.shade300
+                                                  : const Color(0xFF334155),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Icon(
+                                      selected
+                                          ? Icons.check_circle_rounded
+                                          : Icons.radio_button_unchecked_rounded,
+                                      color: selected
+                                          ? AppTheme.aquaSplashDeep
+                                          : Colors.grey.shade400,
+                                      size: 22,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _toast(String msg, {Color color = AppTheme.primaryDeep}) {
     if (!mounted) return;
     XpCelebrationOverlay.show(context, message: msg, accent: color);
@@ -266,19 +496,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _pickAvatar(ImageSource source) async {
     setState(() => _busyAvatar = true);
     try {
-      final file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 512,
-        maxHeight: 512,
-        imageQuality: 85,
-      );
+      // Giữ nguyên 100% ảnh gốc HD từ thư viện/camera (không hạ độ phân giải 512px)
+      final file = await ImagePicker().pickImage(source: source);
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (bytes.isEmpty) return;
       await widget.repo.updateAvatarBytes(bytes);
       if (mounted) {
         setState(() => _avatarBytes = bytes);
-        _toast('Đã cập nhật ảnh đại diện mới!', color: AppTheme.accentEmerald);
+        _toast(
+          'Đã cập nhật ảnh đại diện HD mới!',
+          color: AppTheme.accentEmerald,
+        );
       }
     } catch (_) {
       _toast(
@@ -1802,22 +2031,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   shape: BoxShape.circle,
                                   gradient: AppTheme.brandButtonGradient,
                                 ),
-                                child: CircleAvatar(
-                                  radius: 34,
-                                  backgroundColor: isDark
-                                      ? AppTheme.darkSubtleSurface
-                                      : Colors.white,
-                                  backgroundImage: avatarProvider,
-                                  child: avatarProvider == null
-                                      ? Text(
-                                          _displayName[0].toUpperCase(),
-                                          style: const TextStyle(
-                                            fontSize: 24,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppTheme.primaryDeep,
-                                          ),
-                                        )
-                                      : null,
+                                child: SizedBox(
+                                  width: 68,
+                                  height: 68,
+                                  child: ClipOval(
+                                    child: Container(
+                                      color: isDark
+                                          ? AppTheme.darkSubtleSurface
+                                          : Colors.white,
+                                      child: avatarProvider != null
+                                          ? Image(
+                                              image: avatarProvider,
+                                              fit: BoxFit.cover,
+                                              filterQuality: FilterQuality.high,
+                                              gaplessPlayback: true,
+                                              errorBuilder: (_, _, _) => Center(
+                                                child: Text(
+                                                  _displayName[0].toUpperCase(),
+                                                  style: const TextStyle(
+                                                    fontSize: 24,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: AppTheme.primaryDeep,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : Center(
+                                              child: Text(
+                                                _displayName[0].toUpperCase(),
+                                                style: const TextStyle(
+                                                  fontSize: 24,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppTheme.primaryDeep,
+                                                ),
+                                              ),
+                                            ),
+                                    ),
+                                  ),
                                 ),
                               ),
                               Positioned(
@@ -2921,29 +3171,157 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       listenable: widget.themeController,
                       builder: (ctx, _) {
                         final darkNow = widget.themeController.isDark;
-                        return SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          secondary: Icon(
-                            darkNow
-                                ? Icons.dark_mode_rounded
-                                : Icons.light_mode_rounded,
-                            color: darkNow
-                                ? AppTheme.accentAmber
-                                : AppTheme.primaryDeep,
-                          ),
-                          title: const Text(
-                            'Giao diện tối (Dark Mode)',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
+                        final curFont = widget.themeController.currentFontOption;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              secondary: Icon(
+                                darkNow
+                                    ? Icons.dark_mode_rounded
+                                    : Icons.light_mode_rounded,
+                                color: darkNow
+                                    ? AppTheme.accentAmber
+                                    : AppTheme.primaryDeep,
+                              ),
+                              title: const Text(
+                                'Giao diện tối (Dark Mode)',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              value: darkNow,
+                              activeThumbColor: AppTheme.primaryBrand,
+                              onChanged: (_) async {
+                                HapticFeedback.selectionClick();
+                                await widget.themeController.toggle();
+                              },
                             ),
-                          ),
-                          value: darkNow,
-                          activeThumbColor: AppTheme.primaryBrand,
-                          onChanged: (_) async {
-                            HapticFeedback.selectionClick();
-                            await widget.themeController.toggle();
-                          },
+                            const Divider(height: 16),
+                            // Bộ chọn 7 Font chữ đẹp (có JetBrains Mono)
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.font_download_rounded,
+                                  size: 20,
+                                  color: AppTheme.aquaSplashDeep,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Font chữ ứng dụng',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Đang dùng: ${curFont.name} (${curFont.tagline})',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.grey.shade500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _openFontPickerSheet,
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Xem mẫu',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.aquaSplashDeep,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              height: 36,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount:
+                                    ThemeController.availableFonts.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 7),
+                                itemBuilder: (_, idx) {
+                                  final opt =
+                                      ThemeController.availableFonts[idx];
+                                  final selected =
+                                      opt.family == curFont.family;
+                                  return InkWell(
+                                    borderRadius: BorderRadius.circular(99),
+                                    onTap: () async {
+                                      HapticFeedback.selectionClick();
+                                      await widget.themeController
+                                          .selectFont(opt.id);
+                                      if (mounted) {
+                                        _toast(
+                                          'Đã đổi font sang ${opt.name}!',
+                                          color: AppTheme.aquaSplashDeep,
+                                        );
+                                      }
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 170),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? AppTheme.aquaSplashDeep
+                                            : (darkNow
+                                                ? AppTheme.darkSubtleSurface
+                                                : AppTheme.lightSubtleSurface),
+                                        borderRadius: BorderRadius.circular(99),
+                                        border: Border.all(
+                                          color: selected
+                                              ? AppTheme.aquaSplashDeep
+                                              : (darkNow
+                                                  ? AppTheme.darkBorder
+                                                  : AppTheme.lightBorder),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        opt.name,
+                                        style: TextStyle(
+                                          fontFamily: opt.family,
+                                          fontFamilyFallback:
+                                              AppTheme.fontFallbackFor(
+                                            opt.family,
+                                          ),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: selected
+                                              ? Colors.white
+                                              : (darkNow
+                                                  ? Colors.grey.shade200
+                                                  : const Color(0xFF334155)),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
                         );
                       },
                     ),
@@ -3553,7 +3931,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       borderRadius: BorderRadius.circular(99),
                                     ),
                                     child: Text(
-                                      'v1.1.0',
+                                      'v1.2.0',
                                       style: AppTheme.monoStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,

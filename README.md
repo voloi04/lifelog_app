@@ -1,20 +1,19 @@
-# LifeLog v1.1.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc & Kết nối Bạn bè
+# LifeLog v1.2.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc & Kết nối Bạn bè
 
-> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, mang ngôn ngữ thiết kế **Nunito Sans** kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink**, giúp bạn xây dựng kỷ luật mỗi ngày, ghi chép nhật ký 10 cảm xúc, quản lý công việc theo Ma trận Eisenhower, lưu giữ khoảnh khắc ảnh/video HD cục bộ, xuất thẻ tổng kết **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
+> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, tích hợp **7 bộ Font chữ tiếng Việt offline** (*Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Quicksand, Lora, Lexend, Be Vietnam Pro*) kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink**, giúp bạn xây dựng kỷ luật mỗi ngày, tự động hóa thói quen lặp, sưu tầm **44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn**, ghi chép nhật ký 10 cảm xúc, xuất **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
 
 ---
 
-## Điểm nổi bật trên phiên bản v1.1.0
+## Điểm nổi bật trên phiên bản v1.2.0
 
-- **Hệ thống RPG 100 Cấp độ · 8 Bậc Danh hiệu cao cấp**: Khung viền kim loại, ánh sáng hào quang và màu sắc riêng theo từng bậc (*Tân binh Khởi hành* → *Huyền thoại Kỷ luật* **Tím Hoàng Gia** ở LV.90 → *Đấng Sáng Tạo Kỷ Nguyên* ở LV.100).
-- **Chuỗi Streak kiểu Duolingo + Khiên băng bảo vệ**: Đạt mỗi **7 ngày liên tiếp** tự tặng **+1 Khiên băng** (tối đa 2 khiên), tự động cứu chuỗi khi lỡ quên 1 ngày lẻ.
-- **Màn hình Ăn mừng Pháo giấy theo cấp bậc**: Tự bật khi Lên Cấp, Thăng Bậc mới hoặc chạm mốc Streak (`3, 7, 14, 30, 60, 100, 365 ngày`) — cấp bậc càng cao hiệu ứng tia sáng, vòng huy chương & pháo giấy càng rực rỡ, hỗ trợ **Lưu ảnh khoe HD** & **Chia sẻ**.
-- **Nhật ký 10 Cảm xúc & Lịch nhiệt Cảm xúc (30 ngày)**: Gắn 1 trong 10 cảm xúc (`😄 🥰 🤩 😎 😌 🙂 😴 😢 😣 😤`) khi viết Nhật ký; mỗi ô ngày trên Lịch nhiệt tự động hiển thị **cảm xúc xuất hiện nhiều nhất trong ngày đó**.
-- **LifeLog Wrapped (Sáng & Tối có hiệu ứng)**: Tổng kết hành trình theo **Tháng** hoặc **Cả Năm** với 2 phong cách **Pearl Light** & **Cosmic Dark**, hiệu ứng aurora chuyển động và xuất ảnh 3x HD.
-- **Nghi thức 30 giây Đầu ngày / Cuối ngày, Ngày này năm xưa & Chuyển việc hôm qua**: Giảm tối đa thao tác thủ công để biến việc ghi chép mỗi ngày thành thói quen tự nhiên.
-- **Âm thanh phản hồi nhẹ & Giờ nhắc cá nhân hóa**: Tùy chỉnh giờ nhắc Việc cần làm / Giữ chuỗi Streak, âm thanh ting/bụp dịu tai (chỉ tự im khi máy ở chế độ Im lặng hoàn toàn).
-- **Tìm kiếm nhanh toàn app (không dấu)** & **Hướng dẫn sử dụng từng chức năng** tích hợp ngay trong Cài đặt.
-- **Sao lưu JSON toàn diện lưu thẳng `Downloads/LifeLog`**: Đóng gói toàn bộ dữ liệu + ảnh HD (Khoảnh khắc, Ghi chú Vĩnh viễn & Thư Tương lai) trong 1 file duy nhất, kết hợp khóa **PIN 4 số + Vân tay**.
+- **Thói quen lặp tự động (Recurring Todos)**: Tạo việc cần làm lặp theo **Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần (T2–CN) / Hằng tháng (ngày 1–31)** để app tự sinh việc đúng ngày, kèm popup bật/tạm dừng/xóa quy tắc.
+- **Kho 44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn siêu hiếm + Hiệu ứng trên thẻ Level**: Biểu tượng Ổ khóa riêng mở kho sưu tầm (*LV.100 Đấng Sáng Tạo*, *Tình bạn Bền Vững 30 ngày*, *Bất Tử Nhờ Khiên Băng — 10 lần cứu chuỗi*, *Cú Đêm Chăm Chỉ*, *Người Dậy Sớm*, *Chiến Thần Toàn Năng*...); chạm huy hiệu ẩn để giải mã cách mở và **gắn 1 huy hiệu đã sở hữu lên thẻ Level kèm hiệu ứng tia sáng quét chéo, hào quang & sao lấp lánh**.
+- **Bộ chọn 7 Font chữ tiếng Việt đẹp (có JetBrains Mono)**: Tùy chọn trực tiếp trong Cài đặt kèm bảng xem mẫu (*Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Quicksand, Lora, Lexend, Be Vietnam Pro*), hoạt động 100% offline.
+- **Nâng cấp Avatar HD & Đồng bộ ảnh Google MXH cho bạn bè**: Giữ nguyên 100% ảnh gốc HD trên máy cá nhân, tự động đồng bộ bản HD `960px` sắc nét cho bạn bè và nâng độ phân giải ảnh đại diện Google MXH (`=s512-c`).
+- **Hồ sơ Lý lịch 63 tỉnh thành & cuộn Tổng quan mượt mà**: Chọn nhanh quê quán / nơi ở từ danh sách 63 tỉnh thành (tìm không dấu), chip nghề nghiệp/sở thích/y tế, và tối ưu cuộn mượt tuyệt đối trên Dashboard.
+- **Hệ thống RPG 100 Cấp độ · 8 Bậc Danh hiệu & Chuỗi Streak + Khiên băng**: Khung bậc cao cấp (Tím Hoàng Gia LV.90, Tím Vũ Trụ & Vàng 24K LV.100), Khiên băng bảo vệ tự thưởng mỗi 7 ngày liên tiếp, và màn hình ăn mừng pháo giấy rực rỡ theo cấp bậc.
+- **Nhật ký 10 Cảm xúc, Lịch nhiệt 30 ngày & LifeLog Wrapped (Sáng / Tối)**: Hiển thị cảm xúc chủ đạo mỗi ngày, 2 phong cách Wrapped có hiệu ứng aurora & xuất ảnh 3x HD.
+- **Sao lưu JSON toàn diện lưu thẳng `Downloads/LifeLog`**: Đóng gói toàn bộ dữ liệu (kể cả quy tắc việc lặp) + ảnh HD cục bộ, kết hợp khóa **PIN 4 số + Vân tay**.
 
 ---
 

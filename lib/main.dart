@@ -72,8 +72,8 @@ class LifeLogApp extends StatelessWidget {
           title: 'LifeLog',
           debugShowCheckedModeBanner: false,
           themeMode: themeController.themeMode,
-          theme: AppTheme.lightTheme(),
-          darkTheme: AppTheme.darkTheme(),
+          theme: AppTheme.lightTheme(fontFamily: themeController.fontFamily),
+          darkTheme: AppTheme.darkTheme(fontFamily: themeController.fontFamily),
           // Chạm khoảng trống ngoài ô nhập ở bất kỳ màn hình / BottomSheet / Dialog nào
           // đều lập tức mất con trỏ & đóng bàn phím mượt mà!
           // Trên trình duyệt máy tính màn hình rộng (> 580px), tự đóng khung tỉ lệ điện thoại

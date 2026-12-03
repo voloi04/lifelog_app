@@ -1634,7 +1634,11 @@ class _ActivitiesCardState extends State<ActivitiesCard> {
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 440),
               child: ListView.separated(
+                primary: false,
                 shrinkWrap: true,
+                physics: activeActivities.length <= 5
+                    ? const NeverScrollableScrollPhysics()
+                    : const ClampingScrollPhysics(),
                 itemCount: activeActivities.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {

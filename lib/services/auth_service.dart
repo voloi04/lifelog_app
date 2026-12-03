@@ -92,6 +92,39 @@ class AuthService {
     return user.providerData.any((p) => p.providerId == 'password');
   }
 
+  /// Nâng độ phân giải URL ảnh đại diện Google (`=s96-c` / `sz=96` -> `=s512-c`)
+  /// để hiển thị sắc nét trên cả máy cá nhân lẫn danh sách Bạn bè.
+  static String? upgradeGooglePhotoUrl(String? rawUrl, {int size = 512}) {
+    final clean = (rawUrl ?? '').trim();
+    if (clean.isEmpty) return null;
+    if (clean.contains('googleusercontent.com')) {
+      final replacedEq = clean.replaceAllMapped(
+        RegExp(r'=s\d+(-c)?(\b|$)'),
+        (_) => '=s$size-c',
+      );
+      if (replacedEq != clean) return replacedEq;
+      final replacedSz = clean.replaceAllMapped(
+        RegExp(r'([?&])sz=\d+'),
+        (m) => '${m.group(1)}sz=$size',
+      );
+      if (replacedSz != clean) return replacedSz;
+      if (!clean.contains('=')) return '$clean=s$size-c';
+    }
+    return clean;
+  }
+
+  /// Lấy URL ảnh đại diện tốt nhất từ tài khoản Firebase Auth (tự quét cả `providerData` của Google MXH).
+  static String? resolveBestPhotoUrl(User? user) {
+    if (user == null) return null;
+    final direct = (user.photoURL ?? '').trim();
+    if (direct.isNotEmpty) return upgradeGooglePhotoUrl(direct);
+    for (final p in user.providerData) {
+      final pUrl = (p.photoURL ?? '').trim();
+      if (pUrl.isNotEmpty) return upgradeGooglePhotoUrl(pUrl);
+    }
+    return null;
+  }
+
   /// Khởi tạo GoogleSignIn đúng 1 lần trên Android (trên Web dùng signInWithPopup trực tiếp).
   Future<void> initGoogleSignIn() async {
     if (kIsWeb || _googleInitialized) return;
@@ -660,6 +693,34 @@ class AuthService {
     }
   }
 
+  /// Đồng bộ ảnh đại diện Google MXH (độ phân giải HD) lên hồ sơ cá nhân & hồ sơ công khai cho bạn bè.
+  Future<void> _syncSocialPhotoUrl(User? user, {String? fallbackUrl}) async {
+    if (user == null) return;
+    final bestPhoto = upgradeGooglePhotoUrl(
+      fallbackUrl ?? resolveBestPhotoUrl(user),
+    );
+    if (bestPhoto == null || bestPhoto.isEmpty) return;
+    try {
+      if ((user.photoURL ?? '').trim().isEmpty) {
+        await user.updatePhotoURL(bestPhoto);
+        await user.reload();
+      }
+    } catch (_) {}
+    final now = FieldValue.serverTimestamp();
+    try {
+      await _db.collection('users').doc(user.uid).set(
+        {'photoUrl': bestPhoto, 'updatedAt': now},
+        SetOptions(merge: true),
+      );
+    } catch (_) {}
+    try {
+      await _db.collection('public_profiles').doc(user.uid).set(
+        {'uid': user.uid, 'photoUrl': bestPhoto, 'updatedAt': now},
+        SetOptions(merge: true),
+      );
+    } catch (_) {}
+  }
+
   /// Đăng nhập bằng tài khoản Google (Android: google_sign_in v7 | Web: Firebase signInWithPopup).
   Future<UserCredential?> signInWithGoogle() async {
     try {
@@ -668,6 +729,7 @@ class AuthService {
         final cred = await _auth.signInWithPopup(provider);
         if (cred.user != null) {
           await reloadAndSyncVerification(cred.user);
+          await _syncSocialPhotoUrl(cred.user);
         }
         return cred;
       }
@@ -688,6 +750,10 @@ class AuthService {
       final res = await _auth.signInWithCredential(credential);
       if (res.user != null) {
         await reloadAndSyncVerification(res.user);
+        await _syncSocialPhotoUrl(
+          res.user,
+          fallbackUrl: account.photoUrl ?? resolveBestPhotoUrl(res.user),
+        );
       }
       return res;
     } on GoogleSignInException catch (e) {

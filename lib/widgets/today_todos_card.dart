@@ -15,20 +15,34 @@ class TodayTodosCard extends StatefulWidget {
     required this.selectedDate,
     required this.todos,
     this.yesterdayPendingTodos = const <DailyTodoModel>[],
+    this.recurringRules = const <RecurringTodoRuleModel>[],
     required this.onAddTodo,
     required this.onToggleTodo,
     required this.onDeleteTodo,
     this.onCarryOverYesterdayTodos,
+    this.onCreateRecurringRule,
+    this.onToggleRecurringRuleActive,
+    this.onDeleteRecurringRule,
   });
 
   final String selectedDate;
   final List<DailyTodoModel> todos;
   final List<DailyTodoModel> yesterdayPendingTodos;
+  final List<RecurringTodoRuleModel> recurringRules;
   final Future<void> Function(String title) onAddTodo;
   final Future<void> Function(DailyTodoModel todo) onToggleTodo;
   final Future<void> Function(String todoId) onDeleteTodo;
   final Future<void> Function(List<DailyTodoModel> todos)?
       onCarryOverYesterdayTodos;
+  final Future<void> Function({
+    required String title,
+    required TodoRecurrenceKind kind,
+    int? weekday,
+    int? dayOfMonth,
+  })? onCreateRecurringRule;
+  final Future<void> Function(String ruleId, bool active)?
+      onToggleRecurringRuleActive;
+  final Future<void> Function(String ruleId)? onDeleteRecurringRule;
 
   @override
   State<TodayTodosCard> createState() => _TodayTodosCardState();
@@ -39,6 +53,27 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
   bool _submitting = false;
   bool _carryingOver = false;
   bool _carryOverDismissed = false;
+  TodoRecurrenceKind _recurrenceKind = TodoRecurrenceKind.none;
+  late int _weeklyDay;
+  late int _monthlyDay;
+
+  @override
+  void initState() {
+    super.initState();
+    final dt = AppDateUtils.parseIsoDate(widget.selectedDate);
+    _weeklyDay = dt.weekday;
+    _monthlyDay = dt.day;
+  }
+
+  @override
+  void didUpdateWidget(covariant TodayTodosCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedDate != widget.selectedDate) {
+      final dt = AppDateUtils.parseIsoDate(widget.selectedDate);
+      _weeklyDay = dt.weekday;
+      _monthlyDay = dt.day;
+    }
+  }
 
   @override
   void dispose() {
@@ -53,11 +88,265 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
     HapticFeedback.lightImpact();
     setState(() => _submitting = true);
     try {
-      await widget.onAddTodo(text);
+      if (_recurrenceKind != TodoRecurrenceKind.none &&
+          widget.onCreateRecurringRule != null) {
+        await widget.onCreateRecurringRule!(
+          title: text,
+          kind: _recurrenceKind,
+          weekday:
+              _recurrenceKind == TodoRecurrenceKind.weekly ? _weeklyDay : null,
+          dayOfMonth: _recurrenceKind == TodoRecurrenceKind.monthly
+              ? _monthlyDay
+              : null,
+        );
+        if (mounted) {
+          setState(() => _recurrenceKind = TodoRecurrenceKind.none);
+        }
+      } else {
+        await widget.onAddTodo(text);
+      }
       _ctrl.clear();
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  void _openRecurringRulesSheet() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final rules = widget.recurringRules;
+        return Material(
+          color: Theme.of(ctx).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 10, 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppTheme.aquaSplash.withValues(
+                            alpha: isDark ? 0.24 : 0.26,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.repeat_rounded,
+                          color: AppTheme.aquaSplashDeep,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Thói quen lặp tự động (${rules.length})',
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'App tự sinh việc đúng ngày theo lịch lặp của bạn',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: rules.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.auto_mode_rounded,
+                                size: 32,
+                                color: AppTheme.aquaSplashDeep,
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Chưa có việc lặp tự động nào',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                'Chọn chu kỳ (Mỗi ngày / T2–T6 / Cuối tuần / Hằng tuần / Hằng tháng) ngay dưới ô thêm việc để app tự sinh việc mà không cần gõ tay lại!',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.45,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
+                          itemCount: rules.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (ctx, i) {
+                            final r = rules[i];
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : AppTheme.lightSubtleSurface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: r.isActive
+                                      ? AppTheme.aquaSplash
+                                          .withValues(alpha: 0.55)
+                                      : (isDark
+                                          ? AppTheme.darkBorder
+                                          : AppTheme.lightBorder),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: (r.isActive
+                                              ? AppTheme.aquaSplashDeep
+                                              : Colors.grey)
+                                          .withValues(alpha: 0.14),
+                                    ),
+                                    child: Icon(
+                                      Icons.repeat_rounded,
+                                      size: 17,
+                                      color: r.isActive
+                                          ? AppTheme.aquaSplashDeep
+                                          : Colors.grey,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          r.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.2,
+                                            fontWeight: FontWeight.w800,
+                                            color: r.isActive
+                                                ? null
+                                                : Colors.grey.shade500,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          r.isActive
+                                              ? r.scheduleLabel
+                                              : '${r.scheduleLabel} · Đang tạm dừng',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: r.isActive
+                                                ? AppTheme.aquaSplashDeep
+                                                : Colors.grey.shade500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (widget.onToggleRecurringRuleActive !=
+                                      null)
+                                    Switch(
+                                      value: r.isActive,
+                                      activeThumbColor: AppTheme.aquaSplashDeep,
+                                      onChanged: (v) async {
+                                        HapticFeedback.selectionClick();
+                                        await widget
+                                            .onToggleRecurringRuleActive!(
+                                          r.id,
+                                          v,
+                                        );
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      },
+                                    ),
+                                  if (widget.onDeleteRecurringRule != null)
+                                    IconButton(
+                                      tooltip: 'Xóa lịch lặp',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () async {
+                                        await widget
+                                            .onDeleteRecurringRule!(r.id);
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      },
+                                      icon: Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 19,
+                                        color: AppTheme.accentCoral
+                                            .withValues(alpha: 0.8),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _openTodoDetail(DailyTodoModel todo) {
@@ -85,6 +374,14 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
           valueColor:
               todo.isCompleted ? AppTheme.accentEmerald : AppTheme.accentWarm,
         ),
+        if (todo.isRecurringInstance &&
+            (todo.recurrenceLabel ?? '').isNotEmpty)
+          (
+            icon: Icons.repeat_rounded,
+            label: 'Chu kỳ lặp tự động',
+            value: todo.recurrenceLabel!,
+            valueColor: AppTheme.aquaSplashDeep,
+          ),
         if (todo.completedAt != null)
           (
             icon: Icons.schedule_rounded,
@@ -228,6 +525,57 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
                   ],
                 ),
               ),
+              if (widget.onCreateRecurringRule != null) ...[
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Quản lý việc lặp tự động',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _openRecurringRulesSheet,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.aquaSplash.withValues(
+                          alpha: isDark ? 0.22 : 0.26,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppTheme.aquaSplash.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.repeat_rounded,
+                            size: 14,
+                            color: isDark
+                                ? AppTheme.aquaSplash
+                                : AppTheme.aquaSplashDeep,
+                          ),
+                          if (widget.recurringRules.isNotEmpty) ...[
+                            const SizedBox(width: 3),
+                            Text(
+                              '${widget.recurringRules.where((r) => r.isActive).length}',
+                              style: AppTheme.monoStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: isDark
+                                    ? AppTheme.aquaSplash
+                                    : AppTheme.aquaSplashDeep,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0, end: pct),
                 duration: const Duration(milliseconds: 450),
@@ -395,10 +743,12 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
                   maxLength: 140,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
-                    hintText: 'Thêm việc cần làm...',
+                  decoration: InputDecoration(
+                    hintText: _recurrenceKind == TodoRecurrenceKind.none
+                        ? 'Thêm việc cần làm...'
+                        : 'Tên việc lặp (${_recurrenceKind.shortLabel})...',
                     counterText: '',
-                    contentPadding: EdgeInsets.symmetric(
+                    contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 13,
                     ),
@@ -413,10 +763,15 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
                   height: 48,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(15),
-                    gradient: AppTheme.coralGradient,
+                    gradient: _recurrenceKind == TodoRecurrenceKind.none
+                        ? AppTheme.coralGradient
+                        : AppTheme.aquaSplashGradient,
                     boxShadow: [
                       BoxShadow(
-                        color: AppTheme.accentCoral.withValues(alpha: 0.28),
+                        color: (_recurrenceKind == TodoRecurrenceKind.none
+                                ? AppTheme.accentCoral
+                                : AppTheme.aquaSplashDeep)
+                            .withValues(alpha: 0.28),
                         blurRadius: 10,
                         offset: const Offset(0, 4),
                       ),
@@ -433,11 +788,207 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
                             ),
                           ),
                         )
-                      : const Icon(Icons.add_rounded, color: Colors.white),
+                      : Icon(
+                          _recurrenceKind == TodoRecurrenceKind.none
+                              ? Icons.add_rounded
+                              : Icons.repeat_rounded,
+                          color: Colors.white,
+                        ),
                 ),
               ),
             ],
           ),
+          // Thanh chọn nhanh chu kỳ lặp tự động (Một lần / Mỗi ngày / T2–T6 / Cuối tuần / Hằng tuần / Hằng tháng)
+          if (widget.onCreateRecurringRule != null) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: TodoRecurrenceKind.values.map((kind) {
+                  final active = _recurrenceKind == kind;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(99),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _recurrenceKind = kind);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9.5,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(99),
+                          color: active
+                              ? (kind == TodoRecurrenceKind.none
+                                  ? AppTheme.accentCoral
+                                  : AppTheme.aquaSplashDeep)
+                              : (isDark
+                                  ? AppTheme.darkSubtleSurface
+                                  : AppTheme.lightSubtleSurface),
+                          border: Border.all(
+                            color: active
+                                ? Colors.transparent
+                                : (isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (kind != TodoRecurrenceKind.none) ...[
+                              Icon(
+                                Icons.repeat_rounded,
+                                size: 11.5,
+                                color: active
+                                    ? Colors.white
+                                    : AppTheme.aquaSplashDeep,
+                              ),
+                              const SizedBox(width: 3.5),
+                            ],
+                            Text(
+                              kind.shortLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: active
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: active
+                                    ? Colors.white
+                                    : (isDark
+                                        ? Colors.grey.shade300
+                                        : const Color(0xFF334155)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            if (_recurrenceKind == TodoRecurrenceKind.weekly) ...[
+              const SizedBox(height: 7),
+              Row(
+                children: List.generate(7, (idx) {
+                  final day = idx + 1;
+                  final active = _weeklyDay == day;
+                  const shortDays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+                  return Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(9),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _weeklyDay = day);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 5.5),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(9),
+                            color: active
+                                ? AppTheme.aquaSplashDeep
+                                : (isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : AppTheme.lightSubtleSurface),
+                            border: Border.all(
+                              color: active
+                                  ? AppTheme.aquaSplashDeep
+                                  : (isDark
+                                      ? AppTheme.darkBorder
+                                      : AppTheme.lightBorder),
+                            ),
+                          ),
+                          child: Text(
+                            shortDays[idx],
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: active
+                                  ? Colors.white
+                                  : Colors.grey.shade500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ] else if (_recurrenceKind == TodoRecurrenceKind.monthly) ...[
+              const SizedBox(height: 7),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.aquaSplash.withValues(
+                    alpha: isDark ? 0.14 : 0.18,
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppTheme.aquaSplash.withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.event_repeat_rounded,
+                      size: 16,
+                      color: AppTheme.aquaSplashDeep,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Tự sinh vào ngày $_monthlyDay hằng tháng',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? AppTheme.aquaSplash
+                              : AppTheme.aquaSplashDeep,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(
+                          () => _monthlyDay = _monthlyDay > 1 ? _monthlyDay - 1 : 31,
+                        );
+                      },
+                      icon: const Icon(Icons.remove_circle_outline_rounded, size: 19),
+                    ),
+                    Text(
+                      '$_monthlyDay',
+                      style: AppTheme.monoStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.aquaSplashDeep,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(
+                          () => _monthlyDay = _monthlyDay < 31 ? _monthlyDay + 1 : 1,
+                        );
+                      },
+                      icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
           const SizedBox(height: 12),
 
           if (sorted.isEmpty)
@@ -476,7 +1027,11 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 320),
               child: ListView.separated(
+                primary: false,
                 shrinkWrap: true,
+                physics: sorted.length <= 5
+                    ? const NeverScrollableScrollPhysics()
+                    : const ClampingScrollPhysics(),
                 itemCount: sorted.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
@@ -523,22 +1078,54 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
                                 vertical: 4,
                                 horizontal: 2,
                               ),
-                              child: Text(
-                                todo.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: todo.isCompleted
-                                      ? FontWeight.w500
-                                      : FontWeight.w600,
-                                  decoration: todo.isCompleted
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                  color: todo.isCompleted
-                                      ? Colors.grey.shade500
-                                      : null,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    todo.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: todo.isCompleted
+                                          ? FontWeight.w500
+                                          : FontWeight.w600,
+                                      decoration: todo.isCompleted
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                      color: todo.isCompleted
+                                          ? Colors.grey.shade500
+                                          : null,
+                                    ),
+                                  ),
+                                  if (todo.isRecurringInstance &&
+                                      (todo.recurrenceLabel ?? '').isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.repeat_rounded,
+                                          size: 11,
+                                          color: isDark
+                                              ? AppTheme.aquaSplash
+                                              : AppTheme.aquaSplashDeep,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          todo.recurrenceLabel!,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDark
+                                                ? AppTheme.aquaSplash
+                                                : AppTheme.aquaSplashDeep,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
