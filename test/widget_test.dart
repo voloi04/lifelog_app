@@ -4113,10 +4113,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Đã loại bỏ dòng nhãn "CẤP x/100 · BẬC x..." gây lệch bố cục & giữ tổng XP gọn đẹp bên trái
-      expect(find.textContaining('CẤP '), findsNothing);
-      expect(find.text(summary.rankTitle), findsOneWidget);
-      expect(find.text('600 XP'), findsOneWidget);
+      // Nhãn "CẤP x/100 · BẬC x..." căn trái ngay trên tiêu đề; Danh hiệu (trái) & Tổng XP (phải) thẳng tâm ngang
+      final tierPillFinder = find.textContaining('CẤP ${summary.level}/${summary.maxLevel}');
+      final rankFinder = find.text(summary.rankTitle);
+      final xpFinder = find.text('600 XP');
+      expect(tierPillFinder, findsOneWidget);
+      expect(rankFinder, findsOneWidget);
+      expect(xpFinder, findsOneWidget);
+      final tierCenter = tester.getCenter(tierPillFinder);
+      final rankCenter = tester.getCenter(rankFinder);
+      final xpCenter = tester.getCenter(xpFinder);
+      expect(tierCenter.dy, lessThan(rankCenter.dy));
+      expect(xpCenter.dx, greaterThan(rankCenter.dx));
+      expect((xpCenter.dy - rankCenter.dy).abs(), lessThanOrEqualTo(4.0));
 
       // Nhấn biểu tượng ổ khóa trên thẻ Level
       expect(find.byKey(const Key('achievements_vault_lock_btn')), findsOneWidget);

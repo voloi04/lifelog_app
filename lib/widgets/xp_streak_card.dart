@@ -405,6 +405,7 @@ class _XpStreakCardState extends State<XpStreakCard>
           child: Column(
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   // Khiên Level sang trọng theo bậc — chạm để xem thử cả 8 bậc
                   BouncyTap(
@@ -421,82 +422,128 @@ class _XpStreakCardState extends State<XpStreakCard>
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
+                        // Nhãn CẤP x/100 · BẬC x... căn trái gọn gàng phía trên tiêu đề
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _openRankShowcase(context, tier),
-                          child: Text(
-                            summary.rankTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.25,
-                              color: primaryTextColor,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7.5,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(99),
+                              color: tier.usesDarkLuxurySurface
+                                  ? Colors.white.withValues(alpha: 0.13)
+                                  : tier.accentColor.withValues(
+                                      alpha: isDark ? 0.22 : 0.11,
+                                    ),
+                              border: Border.all(
+                                color: tier.usesDarkLuxurySurface
+                                    ? tier.accentLightText
+                                        .withValues(alpha: 0.45)
+                                    : tier.accentColor.withValues(alpha: 0.26),
+                              ),
+                            ),
+                            child: Text(
+                              summary.isMaxLevel
+                                  ? 'CẤP TỐI ĐA ${summary.maxLevel} · ĐỘC TÔN'
+                                  : 'CẤP ${summary.level}/${summary.maxLevel} · ${tier.shortTag.toUpperCase()}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9,
+                                height: 1.15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.45,
+                                color: tierLabelColor,
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 5),
-                        // Tổng kinh nghiệm đã nhận (all) căn trái cân đối bên dưới danh hiệu
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: BouncyTap(
-                            scaleDown: 0.94,
-                            onTap: () => _openRankShowcase(context, tier),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9.5,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: tier.usesDarkLuxurySurface
-                                    ? Colors.white.withValues(alpha: 0.14)
-                                    : (isDark
-                                        ? tier.accentColor
-                                            .withValues(alpha: 0.22)
-                                        : Colors.white
-                                            .withValues(alpha: 0.88)),
-                                borderRadius: BorderRadius.circular(99),
-                                border: Border.all(
-                                  color: tier.usesDarkLuxurySurface
-                                      ? tier.accentLightText
-                                          .withValues(alpha: 0.50)
-                                      : tier.accentColor
-                                          .withValues(alpha: 0.36),
+                        const SizedBox(height: 4),
+                        // Danh hiệu bên trái & Tổng kinh nghiệm (XP) căn phải cùng hàng, thẳng tâm ngang
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _openRankShowcase(context, tier),
+                                child: Text(
+                                  summary.rankTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.25,
+                                    color: primaryTextColor,
+                                  ),
                                 ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.bolt_rounded,
-                                    size: 13.5,
-                                    color: tier.tierNumber == 7
-                                        ? const Color(0xFFE879F9)
-                                        : AppTheme.accentAmber,
+                            ),
+                            const SizedBox(width: 8),
+                            BouncyTap(
+                              scaleDown: 0.94,
+                              onTap: () => _openRankShowcase(context, tier),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tier.usesDarkLuxurySurface
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : (isDark
+                                          ? tier.accentColor
+                                              .withValues(alpha: 0.22)
+                                          : Colors.white
+                                              .withValues(alpha: 0.88)),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: tier.usesDarkLuxurySurface
+                                        ? tier.accentLightText
+                                            .withValues(alpha: 0.50)
+                                        : tier.accentColor
+                                            .withValues(alpha: 0.36),
                                   ),
-                                  const SizedBox(width: 2.5),
-                                  AnimatedCountText(
-                                    value: summary.totalXp,
-                                    suffix: ' XP',
-                                    style: AppTheme.monoStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: tierLabelColor,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.bolt_rounded,
+                                      size: 13.5,
+                                      color: tier.tierNumber == 7
+                                          ? const Color(0xFFE879F9)
+                                          : AppTheme.accentAmber,
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 2.5),
+                                    AnimatedCountText(
+                                      value: summary.totalXp,
+                                      suffix: ' XP',
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 11.5,
+                                        height: 1.1,
+                                        fontWeight: FontWeight.w800,
+                                        color: tierLabelColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 7),
 
                         // Thanh tiến độ EXP phát sáng đồng bộ với bậc hiện tại
                         Container(
-                          height: 13,
+                          height: 12,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(99),
                             color: tier.usesDarkLuxurySurface
@@ -879,114 +926,122 @@ class _XpStreakCardState extends State<XpStreakCard>
     const vaultPurple = Color(0xFF7C3AED);
     const vaultLilac = Color(0xFFD8B4FE);
 
-    return Row(
-      children: [
-        Expanded(
-          child: BouncyTap(
-            scaleDown: 0.97,
-            onTap: () => _openAchievementsVault(context),
-            child: equipped != null
-                ? _EquippedAchievementFxBanner(
-                    status: equipped,
-                    phase: auraPhase,
-                    isDark: isDark,
-                    darkCard: darkCard,
-                    usesDarkLuxurySurface: tier.usesDarkLuxurySurface,
-                    primaryTextColor: primaryTextColor,
-                  )
-                : Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tier.usesDarkLuxurySurface
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : (isDark
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : Colors.white.withValues(alpha: 0.72)),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: tier.usesDarkLuxurySurface
-                            ? Colors.white.withValues(alpha: 0.16)
-                            : (isDark
-                                ? Colors.white.withValues(alpha: 0.09)
-                                : const Color(0xFFDCECF7)),
-                        width: 1.0,
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: BouncyTap(
+              scaleDown: 0.97,
+              onTap: () => _openAchievementsVault(context),
+              child: equipped != null
+                  ? _EquippedAchievementFxBanner(
+                      status: equipped,
+                      phase: auraPhase,
+                      isDark: isDark,
+                      darkCard: darkCard,
+                      usesDarkLuxurySurface: tier.usesDarkLuxurySurface,
+                      primaryTextColor: primaryTextColor,
+                    )
+                  : Container(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.workspace_premium_rounded,
-                          size: 16,
-                          color: darkCard ? vaultLilac : vaultPurple,
+                      decoration: BoxDecoration(
+                        color: tier.usesDarkLuxurySurface
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.05)
+                                : Colors.white.withValues(alpha: 0.72)),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: tier.usesDarkLuxurySurface
+                              ? Colors.white.withValues(alpha: 0.16)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.09)
+                                  : const Color(0xFFDCECF7)),
+                          width: 1.0,
                         ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            unlockedCount > 0
-                                ? 'Chọn 1 huy hiệu gắn lên thẻ Level'
-                                : 'Mở kho $totalCount huy hiệu & bí ẩn',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: subTextColor,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.workspace_premium_rounded,
+                            size: 16,
+                            color: darkCard ? vaultLilac : vaultPurple,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              unlockedCount > 0
+                                  ? 'Chọn 1 huy hiệu gắn lên thẻ Level'
+                                  : 'Mở kho $totalCount huy hiệu & bí ẩn',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: subTextColor,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        // Biểu tượng Ổ khóa riêng mở popup Kho Huy Hiệu & Huy hiệu ẩn
-        Tooltip(
-          message: 'Kho Huy hiệu & Thành tựu ẩn ($unlockedCount/$totalCount)',
-          child: BouncyTap(
-            key: const Key('achievements_vault_lock_btn'),
-            scaleDown: 0.93,
-            onTap: () => _openAchievementsVault(context),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 8),
-              decoration: BoxDecoration(
-                color: tier.usesDarkLuxurySurface
-                    ? vaultPurple.withValues(alpha: 0.34)
-                    : vaultPurple.withValues(alpha: isDark ? 0.24 : 0.12),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: tier.usesDarkLuxurySurface
-                      ? vaultLilac.withValues(alpha: 0.55)
-                      : vaultPurple.withValues(alpha: isDark ? 0.52 : 0.34),
-                  width: 1.2,
+          const SizedBox(width: 8),
+          // Biểu tượng Ổ khóa riêng mở popup Kho Huy Hiệu & Huy hiệu ẩn (cao bằng khít với dải huy hiệu)
+          Tooltip(
+            message: 'Kho Huy hiệu & Thành tựu ẩn ($unlockedCount/$totalCount)',
+            child: BouncyTap(
+              key: const Key('achievements_vault_lock_btn'),
+              scaleDown: 0.93,
+              onTap: () => _openAchievementsVault(context),
+              child: Container(
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 8,
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.lock_rounded,
-                    size: 15,
-                    color: darkCard ? vaultLilac : vaultPurple,
+                decoration: BoxDecoration(
+                  color: tier.usesDarkLuxurySurface
+                      ? vaultPurple.withValues(alpha: 0.34)
+                      : vaultPurple.withValues(alpha: isDark ? 0.24 : 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: tier.usesDarkLuxurySurface
+                        ? vaultLilac.withValues(alpha: 0.55)
+                        : vaultPurple.withValues(alpha: isDark ? 0.52 : 0.34),
+                    width: 1.2,
                   ),
-                  const SizedBox(width: 4.5),
-                  Text(
-                    '$unlockedCount/$totalCount',
-                    style: AppTheme.monoStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lock_rounded,
+                      size: 15,
                       color: darkCard ? vaultLilac : vaultPurple,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4.5),
+                    Text(
+                      '$unlockedCount/$totalCount',
+                      style: AppTheme.monoStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: darkCard ? vaultLilac : vaultPurple,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
