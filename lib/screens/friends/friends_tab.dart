@@ -218,8 +218,62 @@ class _FriendsTabState extends State<FriendsTab> {
   PublicProfileModel? _foundUser;
   String? _searchStatus;
   bool _showSentMessages = false;
+  bool _expandGroups = false;
+  bool _expandFriends = false;
+  bool _expandSuggestions = false;
   final Set<String> _sendingSuggestionUids = <String>{};
   final Map<String, Uint8List> _avatarCache = <String, Uint8List>{};
+
+  static const int _kGroupsPreviewLimit = 3;
+  static const int _kFriendsPreviewLimit = 5;
+  static const int _kSuggestionsPreviewLimit = 4;
+
+  Widget _buildSectionExpandButton({
+    required bool expanded,
+    required int hiddenCount,
+    required String unitLabel,
+    required Color accent,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.14 : 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: accent.withValues(alpha: 0.28)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                size: 17,
+                color: accent,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                expanded ? 'Thu gọn bớt' : 'Xem thêm $hiddenCount $unitLabel',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   ImageProvider<Object>? _resolveProfileAvatar(PublicProfileModel? profile) {
     if (profile == null) return null;
@@ -3758,11 +3812,16 @@ class _FriendsTabState extends State<FriendsTab> {
                       ),
                     ),
                   )
-                else if (widget.disciplineGroups.isNotEmpty)
+                else if (widget.disciplineGroups.isNotEmpty) ...[
                   ListView.builder(
+                    primary: false,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: widget.disciplineGroups.length,
+                    itemCount: (!_expandGroups &&
+                            widget.disciplineGroups.length >
+                                _kGroupsPreviewLimit)
+                        ? _kGroupsPreviewLimit
+                        : widget.disciplineGroups.length,
                     itemBuilder: (ctx, idx) {
                       final g = widget.disciplineGroups[idx];
                       final accent = colorFromHex(g.colorHex);
@@ -4013,6 +4072,18 @@ class _FriendsTabState extends State<FriendsTab> {
                       );
                     },
                   ),
+                  if (widget.disciplineGroups.length > _kGroupsPreviewLimit)
+                    _buildSectionExpandButton(
+                      expanded: _expandGroups,
+                      hiddenCount: widget.disciplineGroups.length -
+                          _kGroupsPreviewLimit,
+                      unitLabel: 'nhóm',
+                      accent: AppTheme.aquaSplashDeep,
+                      isDark: isDark,
+                      onTap: () =>
+                          setState(() => _expandGroups = !_expandGroups),
+                    ),
+                ],
               ],
             ),
           ),
@@ -4083,11 +4154,15 @@ class _FriendsTabState extends State<FriendsTab> {
                       ),
                     ),
                   )
-                else
+                else ...[
                   ListView.builder(
+                    primary: false,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: acceptedFriends.length,
+                    itemCount: (!_expandFriends &&
+                            acceptedFriends.length > _kFriendsPreviewLimit)
+                        ? _kFriendsPreviewLimit
+                        : acceptedFriends.length,
                     itemBuilder: (ctx, idx) {
                       final f = acceptedFriends[idx];
                       final fUid = f.otherUid(widget.currentUid);
@@ -4393,6 +4468,18 @@ class _FriendsTabState extends State<FriendsTab> {
                       );
                     },
                   ),
+                  if (acceptedFriends.length > _kFriendsPreviewLimit)
+                    _buildSectionExpandButton(
+                      expanded: _expandFriends,
+                      hiddenCount:
+                          acceptedFriends.length - _kFriendsPreviewLimit,
+                      unitLabel: 'bạn bè',
+                      accent: AppTheme.accentEmerald,
+                      isDark: isDark,
+                      onTap: () =>
+                          setState(() => _expandFriends = !_expandFriends),
+                    ),
+                ],
               ],
             ),
           ),
@@ -4465,9 +4552,13 @@ class _FriendsTabState extends State<FriendsTab> {
                       ),
                       const SizedBox(height: 12),
                       ListView.builder(
+                        primary: false,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: suggestions.length,
+                        itemCount: (!_expandSuggestions &&
+                                suggestions.length > _kSuggestionsPreviewLimit)
+                            ? _kSuggestionsPreviewLimit
+                            : suggestions.length,
                         itemBuilder: (ctx, idx) {
                           final p = suggestions[idx];
                           final tier = RankTierVisual.forLevel(p.level);
@@ -4606,6 +4697,18 @@ class _FriendsTabState extends State<FriendsTab> {
                           );
                         },
                       ),
+                      if (suggestions.length > _kSuggestionsPreviewLimit)
+                        _buildSectionExpandButton(
+                          expanded: _expandSuggestions,
+                          hiddenCount:
+                              suggestions.length - _kSuggestionsPreviewLimit,
+                          unitLabel: 'gợi ý',
+                          accent: AppTheme.primaryDeep,
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _expandSuggestions = !_expandSuggestions,
+                          ),
+                        ),
                     ],
                   ),
                 ),

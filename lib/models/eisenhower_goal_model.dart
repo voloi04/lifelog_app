@@ -68,6 +68,7 @@ class EisenhowerGoalModel {
     required this.isCompleted,
     this.dueDate,
     this.remindBeforeMinutes,
+    this.extensionCount = 0,
     this.completedAt,
     this.createdAt,
   });
@@ -84,8 +85,52 @@ class EisenhowerGoalModel {
   /// - `> 0`: thông báo trước X phút (VD: `16` -> hạn 20:00 báo lúc 19:44)
   /// - `-1`: tắt thông báo cho mục này
   final int? remindBeforeMinutes;
+
+  /// Số lần người dùng đã gia hạn công việc này.
+  final int extensionCount;
   final DateTime? completedAt;
   final DateTime? createdAt;
+
+  /// Kiểm tra mục chưa hoàn thành nhưng đã quá hạn chót.
+  bool isOverdue([DateTime? now]) {
+    if (isCompleted || dueDate == null) return false;
+    return dueDate!.isBefore(now ?? DateTime.now());
+  }
+
+  /// Kiểm tra mục chưa hoàn thành và có hạn rơi vào đúng ngày hôm nay.
+  bool isDueToday([DateTime? now]) {
+    if (isCompleted || dueDate == null) return false;
+    final ref = now ?? DateTime.now();
+    return dueDate!.year == ref.year &&
+        dueDate!.month == ref.month &&
+        dueDate!.day == ref.day;
+  }
+
+  /// Mục chưa xong và đang đến hạn hôm nay hoặc đã quá hạn -> hiện nút Gia hạn nhanh ngay trên thẻ.
+  bool isDueTodayOrOverdue([DateTime? now]) => isOverdue(now) || isDueToday(now);
+
+  /// Tính hạn chót mới khi gia hạn thêm `addDays` ngày (1..3650), giữ nguyên giờ:phút gốc.
+  /// - Nếu việc đã quá ngày hôm nay: cộng từ **hôm nay** để hạn mới luôn nằm trong tương lai.
+  /// - Nếu hạn là hôm nay hoặc tương lai: cộng trực tiếp vào ngày hạn hiện tại.
+  static DateTime computeExtendedDueDate(
+    DateTime currentDue,
+    int addDays, {
+    DateTime? now,
+  }) {
+    final safeDays = addDays.clamp(1, 3650);
+    final ref = now ?? DateTime.now();
+    final todayStart = DateTime(ref.year, ref.month, ref.day);
+    final dueStart = DateTime(currentDue.year, currentDue.month, currentDue.day);
+    final baseDay = dueStart.isBefore(todayStart) ? todayStart : dueStart;
+    final targetDay = baseDay.add(Duration(days: safeDays));
+    return DateTime(
+      targetDay.year,
+      targetDay.month,
+      targetDay.day,
+      currentDue.hour,
+      currentDue.minute,
+    );
+  }
 
   /// Số phút nhắc trước hiệu lực (`null` khi không có hạn hoặc người dùng tắt thông báo).
   int? get effectiveRemindBeforeMinutes {
@@ -132,6 +177,7 @@ class EisenhowerGoalModel {
       isCompleted: data['isCompleted'] as bool? ?? false,
       dueDate: parseTs(dueRaw),
       remindBeforeMinutes: remindRaw is num ? remindRaw.toInt() : null,
+      extensionCount: (data['extensionCount'] as num?)?.toInt() ?? 0,
       completedAt: parseTs(completedRaw),
       createdAt: parseTs(createdRaw),
     );

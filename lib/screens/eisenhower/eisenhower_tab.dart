@@ -23,12 +23,15 @@ const List<({int minutes, String label})> _kRemindPresets = [
 /// - Q3 (Xanh dương):  Khẩn cấp nhưng Không quan trọng
 /// - Q4 (Xanh lá cây): Không quan trọng & Không khẩn cấp
 /// Hạn ngày giờ chỉ cho phép chọn từ thời điểm hiện tại trở về tương lai.
+const List<int> _kExtendDayPresets = [1, 2, 3, 7, 14, 30];
+
 class EisenhowerTab extends StatefulWidget {
   const EisenhowerTab({
     super.key,
     required this.goals,
     required this.onCreateGoal,
     required this.onUpdateGoal,
+    this.onExtendGoal,
     required this.onToggleComplete,
     required this.onDeleteGoal,
   });
@@ -49,6 +52,8 @@ class EisenhowerTab extends StatefulWidget {
     DateTime? dueDate,
     int? remindBeforeMinutes,
   }) onUpdateGoal;
+  final Future<void> Function(EisenhowerGoalModel goal, DateTime newDueDate)?
+      onExtendGoal;
   final Future<void> Function(EisenhowerGoalModel goal) onToggleComplete;
   final Future<void> Function(String goalId) onDeleteGoal;
 
@@ -57,7 +62,463 @@ class EisenhowerTab extends StatefulWidget {
 }
 
 class _EisenhowerTabState extends State<EisenhowerTab> {
+  static const int _kQuadrantPreviewLimit = 4;
+
   EisenhowerQuadrant? _filterQuadrant;
+  final Set<EisenhowerQuadrant> _expandedQuadrants = <EisenhowerQuadrant>{};
+  final Set<EisenhowerQuadrant> _collapsedQuadrants = <EisenhowerQuadrant>{};
+
+  Future<void> _applyExtendGoal(
+    EisenhowerGoalModel goal,
+    DateTime newDueDate,
+  ) async {
+    if (widget.onExtendGoal != null) {
+      await widget.onExtendGoal!(goal, newDueDate);
+      return;
+    }
+    await widget.onUpdateGoal(
+      goalId: goal.id,
+      title: goal.title,
+      note: goal.note,
+      quadrant: goal.quadrant,
+      dueDate: newDueDate,
+      remindBeforeMinutes: goal.remindBeforeMinutes,
+    );
+  }
+
+  /// Bottom Sheet gia hạn hạn chót nhanh: +1 / +2 / +3 / +7 / +14 / +30 ngày,
+  /// tự nhập số ngày tùy ý hoặc chọn thẳng ngày giờ mới.
+  void _openExtendGoalSheet(EisenhowerGoalModel goal) {
+    final currentDue = goal.dueDate;
+    if (currentDue == null || goal.isCompleted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+
+    final customDaysCtrl = TextEditingController();
+    int? selectedDays = 1;
+    DateTime? customPickedDate;
+    bool saving = false;
+
+    final nowAtOpen = DateTime.now();
+    final todayStart = DateTime(nowAtOpen.year, nowAtOpen.month, nowAtOpen.day);
+    final dueStart = DateTime(currentDue.year, currentDue.month, currentDue.day);
+    final isPastDay = dueStart.isBefore(todayStart);
+
+    DateTime? resolvePreviewDue() {
+      if (customPickedDate != null) return customPickedDate;
+      final d = selectedDays;
+      if (d == null || d <= 0) return null;
+      return EisenhowerGoalModel.computeExtendedDueDate(currentDue, d);
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final previewDue = resolvePreviewDue();
+          final overdue = goal.isOverdue();
+          final remindMins = goal.effectiveRemindBeforeMinutes;
+          final previewFire = (previewDue != null && remindMins != null)
+              ? previewDue.subtract(Duration(minutes: remindMins))
+              : null;
+
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: Material(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.86,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 10, 10),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppTheme.aquaSplash.withValues(
+                                alpha: isDark ? 0.24 : 0.26,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.more_time_rounded,
+                              color: AppTheme.aquaSplashDeep,
+                              size: 21,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Gia hạn công việc',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  goal.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade500,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Flexible(
+                      // unslop-anything-ignore unvirtualized-list (form gia hạn cố định 6 mốc ngày nhanh)
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Hạn hiện tại
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (overdue
+                                        ? AppTheme.accentCoral
+                                        : goal.quadrant.color)
+                                    .withValues(alpha: isDark ? 0.16 : 0.09),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: (overdue
+                                          ? AppTheme.accentCoral
+                                          : goal.quadrant.color)
+                                      .withValues(alpha: 0.34),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    overdue
+                                        ? Icons.warning_amber_rounded
+                                        : Icons.schedule_rounded,
+                                    size: 17,
+                                    color: overdue
+                                        ? AppTheme.accentCoral
+                                        : goal.quadrant.color,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      overdue
+                                          ? 'Hạn cũ (Quá hạn): ${AppDateUtils.formatDateTimeVn(currentDue)}'
+                                          : 'Hạn hiện tại: ${AppDateUtils.formatDateTimeVn(currentDue)}',
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: overdue
+                                            ? AppTheme.accentCoral
+                                            : goal.quadrant.color,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (isPastDay) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Công việc đã qua ngày hạn nên số ngày gia hạn sẽ tự cộng từ hôm nay (giữ nguyên giờ:phút gốc).',
+                                style: TextStyle(
+                                  fontSize: 11.2,
+                                  color: isDark
+                                      ? Colors.grey.shade400
+                                      : Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+
+                            Text(
+                              'Chọn nhanh số ngày gia hạn:',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: isDark
+                                    ? Colors.grey.shade300
+                                    : Colors.grey.shade700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final d in _kExtendDayPresets)
+                                  _RemindChip(
+                                    label: '+$d ngày',
+                                    selected: customPickedDate == null &&
+                                        customDaysCtrl.text.trim().isEmpty &&
+                                        selectedDays == d,
+                                    accent: AppTheme.aquaSplashDeep,
+                                    isDark: isDark,
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      setModalState(() {
+                                        customDaysCtrl.clear();
+                                        customPickedDate = null;
+                                        selectedDays = d;
+                                      });
+                                    },
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+
+                            // Tự nhập số ngày tùy ý
+                            TextField(
+                              controller: customDaysCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              onChanged: (raw) {
+                                final parsed = int.tryParse(raw.trim());
+                                setModalState(() {
+                                  customPickedDate = null;
+                                  selectedDays =
+                                      (parsed != null && parsed > 0)
+                                          ? parsed.clamp(1, 3650)
+                                          : null;
+                                });
+                              },
+                              decoration: const InputDecoration(
+                                labelText: 'Hoặc tự nhập số ngày muốn gia hạn',
+                                hintText: 'VD: 4, 5, 10...',
+                                suffixText: 'ngày',
+                                prefixIcon: Icon(Icons.edit_calendar_rounded),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final picked = await _pickFutureDateTime(
+                                    ctx,
+                                    initial: previewDue ?? currentDue,
+                                  );
+                                  if (picked != null && ctx.mounted) {
+                                    setModalState(() {
+                                      customDaysCtrl.clear();
+                                      selectedDays = null;
+                                      customPickedDate = picked;
+                                    });
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.calendar_month_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text(
+                                  'Chọn ngày giờ cụ thể khác',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 9,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            if (previewDue != null) ...[
+                              const SizedBox(height: 14),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.aquaSplash.withValues(
+                                    alpha: isDark ? 0.16 : 0.15,
+                                  ),
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                    color: AppTheme.aquaSplashDeep
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.event_available_rounded,
+                                          size: 17,
+                                          color: AppTheme.aquaSplashDeep,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            'Hạn mới: ${AppDateUtils.formatDateTimeVn(previewDue)}',
+                                            style: AppTheme.monoStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: isDark
+                                                  ? AppTheme.aquaSplash
+                                                  : AppTheme.aquaSplashDeep,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (previewFire != null) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Thông báo nhắc cũng tự dời sang: ${AppDateUtils.formatDateTimeVn(previewFire)}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark
+                                              ? Colors.grey.shade300
+                                              : const Color(0xFF334155),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: saving
+                                        ? null
+                                        : () => Navigator.pop(ctx),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 13,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Hủy',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 2,
+                                  child: FilledButton.icon(
+                                    onPressed: saving || previewDue == null
+                                        ? null
+                                        : () async {
+                                            setModalState(() => saving = true);
+                                            try {
+                                              await _applyExtendGoal(
+                                                goal,
+                                                previewDue,
+                                              );
+                                              if (ctx.mounted) {
+                                                Navigator.pop(ctx);
+                                              }
+                                            } finally {
+                                              if (ctx.mounted) {
+                                                setModalState(
+                                                  () => saving = false,
+                                                );
+                                              }
+                                            }
+                                          },
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppTheme.aquaSplashDeep,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 13,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.more_time_rounded,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      saving
+                                          ? 'Đang lưu...'
+                                          : 'Xác nhận gia hạn',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   Future<DateTime?> _pickFutureDateTime(
     BuildContext context, {
@@ -423,6 +884,33 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                               ],
                             ],
                           ),
+                          if (isEdit && !existing.isCompleted && dueDate != null) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final d in const [1, 2, 3, 7])
+                                  _RemindChip(
+                                    label: 'Gia hạn +$d ngày',
+                                    selected: false,
+                                    accent: AppTheme.aquaSplashDeep,
+                                    isDark: isDark,
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      setModalState(() {
+                                        dueDate = EisenhowerGoalModel
+                                            .computeExtendedDueDate(
+                                          dueDate!,
+                                          d,
+                                        );
+                                        errorMsg = null;
+                                      });
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ],
 
                           // Tùy chọn thông báo nhắc trước hạn (nhiều mốc sẵn + tự nhập số phút)
                           if (dueDate != null) ...[
@@ -786,10 +1274,23 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
         ),
         if (goal.dueDate != null)
           (
-            icon: Icons.schedule_rounded,
+            icon: goal.isOverdue()
+                ? Icons.warning_amber_rounded
+                : Icons.schedule_rounded,
             label: 'Thời hạn',
-            value: AppDateUtils.formatDateTimeVn(goal.dueDate!),
-            valueColor: q.color,
+            value: goal.isOverdue()
+                ? '${AppDateUtils.formatDateTimeVn(goal.dueDate!)} (Quá hạn)'
+                : (goal.isDueToday()
+                    ? '${AppDateUtils.formatDateTimeVn(goal.dueDate!)} (Hôm nay)'
+                    : AppDateUtils.formatDateTimeVn(goal.dueDate!)),
+            valueColor: goal.isOverdue() ? AppTheme.accentCoral : q.color,
+          ),
+        if (goal.extensionCount > 0)
+          (
+            icon: Icons.more_time_rounded,
+            label: 'Đã gia hạn',
+            value: '${goal.extensionCount} lần',
+            valueColor: AppTheme.aquaSplashDeep,
           ),
         if (goal.scheduledReminderTime != null)
           (
@@ -855,6 +1356,28 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(15),
               ),
+            ),
+          ),
+        if (!goal.isCompleted && goal.dueDate != null)
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(sheetCtx);
+              _openExtendGoalSheet(goal);
+            },
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.aquaSplashDeep,
+              side: BorderSide(
+                color: AppTheme.aquaSplashDeep.withValues(alpha: 0.45),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+            icon: const Icon(Icons.more_time_rounded, size: 17),
+            label: const Text(
+              'Gia hạn',
+              style: TextStyle(fontWeight: FontWeight.w800),
             ),
           ),
         OutlinedButton.icon(
@@ -1116,6 +1639,16 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
               if (a.isCompleted == b.isCompleted) return 0;
               return a.isCompleted ? 1 : -1;
             });
+          final isHeaderCollapsed =
+              _filterQuadrant == null && _collapsedQuadrants.contains(q);
+          final canTruncate = _filterQuadrant == null &&
+              items.length > _kQuadrantPreviewLimit;
+          final isExpanded = _expandedQuadrants.contains(q);
+          final visibleItems = (canTruncate && !isExpanded)
+              ? items.take(_kQuadrantPreviewLimit).toList()
+              : items;
+          final hiddenCount = items.length - visibleItems.length;
+          final overdueCount = items.where((g) => g.isOverdue()).length;
 
           return StaggeredFadeSlide(
             index: qIndex + 1,
@@ -1202,18 +1735,52 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                         ),
                                       ),
                                       Text(
-                                        '${q.actionLabel} · ${items.length} mục',
+                                        overdueCount > 0
+                                            ? '${q.actionLabel} · ${items.length} mục ($overdueCount quá hạn)'
+                                            : '${q.actionLabel} · ${items.length} mục',
                                         style: TextStyle(
                                           fontSize: 11.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: isDark
-                                              ? Colors.grey.shade400
-                                              : Colors.grey.shade600,
+                                          fontWeight: overdueCount > 0
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: overdueCount > 0
+                                              ? AppTheme.accentCoral
+                                              : (isDark
+                                                  ? Colors.grey.shade400
+                                                  : Colors.grey.shade600),
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
+                                if (_filterQuadrant == null && items.isNotEmpty) ...[
+                                  IconButton(
+                                    tooltip: isHeaderCollapsed
+                                        ? 'Mở rộng nhóm ${q.code}'
+                                        : 'Thu gọn nhóm ${q.code}',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() {
+                                        if (isHeaderCollapsed) {
+                                          _collapsedQuadrants.remove(q);
+                                        } else {
+                                          _collapsedQuadrants.add(q);
+                                        }
+                                      });
+                                    },
+                                    icon: Icon(
+                                      isHeaderCollapsed
+                                          ? Icons.keyboard_arrow_down_rounded
+                                          : Icons.keyboard_arrow_up_rounded,
+                                      size: 20,
+                                      color: isDark
+                                          ? Colors.grey.shade400
+                                          : Colors.grey.shade600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                ],
                                 BouncyTap(
                                   onTap: () =>
                                       _openGoalSheet(initialQuadrant: q),
@@ -1236,6 +1803,7 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                 ),
                               ],
                             ),
+                            if (!isHeaderCollapsed) ...[
                             const SizedBox(height: 12),
 
                             if (items.isEmpty)
@@ -1263,15 +1831,25 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                   ),
                                 ),
                               )
-                            else
+                            else ...[
                               ListView.separated(
+                                primary: false,
                                 shrinkWrap: true,
                                 physics: const NeverScrollableScrollPhysics(),
-                                itemCount: items.length,
+                                itemCount: visibleItems.length,
                                 separatorBuilder: (_, _) =>
                                     const SizedBox(height: 8),
                                 itemBuilder: (context, idx) {
-                                  final goal = items[idx];
+                                  final goal = visibleItems[idx];
+                                  final overdue = goal.isOverdue();
+                                  final dueToday = goal.isDueToday();
+                                  final showQuickExtend =
+                                      goal.isDueTodayOrOverdue();
+                                  final dueBadgeColor = overdue
+                                      ? AppTheme.accentCoral
+                                      : (dueToday
+                                          ? AppTheme.accentWarm
+                                          : q.color);
                                   return Material(
                                     color: isDark
                                         ? AppTheme.darkSubtleSurface
@@ -1295,9 +1873,13 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                             color: goal.isCompleted
                                                 ? AppTheme.accentEmerald
                                                     .withValues(alpha: 0.35)
-                                                : (isDark
-                                                    ? AppTheme.darkBorder
-                                                    : AppTheme.lightBorder),
+                                                : (overdue
+                                                    ? AppTheme.accentCoral
+                                                        .withValues(alpha: 0.52)
+                                                    : (isDark
+                                                        ? AppTheme.darkBorder
+                                                        : AppTheme
+                                                            .lightBorder)),
                                           ),
                                         ),
                                         child: Row(
@@ -1347,7 +1929,10 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                                     const SizedBox(height: 6),
                                                     Wrap(
                                                       spacing: 6,
-                                                      runSpacing: 4,
+                                                      runSpacing: 5,
+                                                      crossAxisAlignment:
+                                                          WrapCrossAlignment
+                                                              .center,
                                                       children: [
                                                         if ((goal.note ?? '')
                                                             .isNotEmpty)
@@ -1417,10 +2002,12 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                                             ),
                                                             decoration:
                                                                 BoxDecoration(
-                                                              color: q.color
+                                                              color: dueBadgeColor
                                                                   .withValues(
-                                                                      alpha:
-                                                                          0.12),
+                                                                alpha: overdue
+                                                                    ? 0.16
+                                                                    : 0.12,
+                                                              ),
                                                               borderRadius:
                                                                   BorderRadius
                                                                       .circular(
@@ -1432,19 +2019,23 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                                                       .min,
                                                               children: [
                                                                 Icon(
-                                                                  Icons
-                                                                      .schedule_rounded,
+                                                                  overdue
+                                                                      ? Icons
+                                                                          .warning_amber_rounded
+                                                                      : Icons
+                                                                          .schedule_rounded,
                                                                   size: 12,
                                                                   color:
-                                                                      q.color,
+                                                                      dueBadgeColor,
                                                                 ),
                                                                 const SizedBox(
                                                                     width: 4),
                                                                 Text(
-                                                                  AppDateUtils
-                                                                      .formatDateTimeVn(
-                                                                          goal
-                                                                              .dueDate!),
+                                                                  overdue
+                                                                      ? 'Quá hạn · ${AppDateUtils.formatDateTimeVn(goal.dueDate!)}'
+                                                                      : (dueToday
+                                                                          ? 'Hôm nay · ${goal.dueDate!.hour.toString().padLeft(2, '0')}:${goal.dueDate!.minute.toString().padLeft(2, '0')}'
+                                                                          : AppDateUtils.formatDateTimeVn(goal.dueDate!)),
                                                                   style: AppTheme
                                                                       .monoStyle(
                                                                     fontSize:
@@ -1453,10 +2044,125 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                                                         FontWeight
                                                                             .w700,
                                                                     color:
-                                                                        q.color,
+                                                                        dueBadgeColor,
                                                                   ),
                                                                 ),
                                                               ],
+                                                            ),
+                                                          ),
+                                                        if (goal.extensionCount >
+                                                            0)
+                                                          Container(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                              horizontal: 6.5,
+                                                              vertical: 2.5,
+                                                            ),
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: Colors.grey
+                                                                  .withValues(
+                                                                alpha: isDark
+                                                                    ? 0.22
+                                                                    : 0.13,
+                                                              ),
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          7),
+                                                            ),
+                                                            child: Text(
+                                                              'Gia hạn ${goal.extensionCount}x',
+                                                              style: TextStyle(
+                                                                fontSize: 10,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: isDark
+                                                                    ? Colors
+                                                                        .grey
+                                                                        .shade300
+                                                                    : Colors
+                                                                        .grey
+                                                                        .shade700,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        if (showQuickExtend)
+                                                          InkWell(
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        8),
+                                                            onTap: () =>
+                                                                _openExtendGoalSheet(
+                                                                    goal),
+                                                            child: Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 3,
+                                                              ),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: AppTheme
+                                                                    .aquaSplash
+                                                                    .withValues(
+                                                                  alpha: isDark
+                                                                      ? 0.24
+                                                                      : 0.28,
+                                                                ),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                                border:
+                                                                    Border.all(
+                                                                  color: AppTheme
+                                                                      .aquaSplashDeep
+                                                                      .withValues(
+                                                                          alpha:
+                                                                              0.55),
+                                                                ),
+                                                              ),
+                                                              child: Row(
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  Icon(
+                                                                    Icons
+                                                                        .more_time_rounded,
+                                                                    size: 12,
+                                                                    color: isDark
+                                                                        ? AppTheme
+                                                                            .aquaSplash
+                                                                        : AppTheme
+                                                                            .aquaSplashDeep,
+                                                                  ),
+                                                                  const SizedBox(
+                                                                      width:
+                                                                          3.5),
+                                                                  Text(
+                                                                    'Gia hạn',
+                                                                    style:
+                                                                        TextStyle(
+                                                                      fontSize:
+                                                                          10.5,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w800,
+                                                                      color: isDark
+                                                                          ? AppTheme
+                                                                              .aquaSplash
+                                                                          : AppTheme
+                                                                              .aquaSplashDeep,
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ),
                                                             ),
                                                           ),
                                                       ],
@@ -1472,6 +2178,63 @@ class _EisenhowerTabState extends State<EisenhowerTab> {
                                   );
                                 },
                               ),
+                              if (canTruncate) ...[
+                                const SizedBox(height: 8),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      if (isExpanded) {
+                                        _expandedQuadrants.remove(q);
+                                      } else {
+                                        _expandedQuadrants.add(q);
+                                      }
+                                    });
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: q.color.withValues(
+                                        alpha: isDark ? 0.14 : 0.08,
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: q.color.withValues(alpha: 0.28),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          isExpanded
+                                              ? Icons.expand_less_rounded
+                                              : Icons.expand_more_rounded,
+                                          size: 17,
+                                          color: q.color,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          isExpanded
+                                              ? 'Thu gọn bớt'
+                                              : 'Xem thêm $hiddenCount mục',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                            color: q.color,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                            ],
                           ],
                         ),
                       ),

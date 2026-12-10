@@ -25,6 +25,7 @@ import 'package:lifelog_app/models/social_model.dart';
 import 'package:lifelog_app/screens/admin/admin_tab.dart';
 import 'package:lifelog_app/screens/calendar/calendar_tab.dart';
 import 'package:lifelog_app/screens/dashboard/dashboard_tab.dart';
+import 'package:lifelog_app/screens/eisenhower/eisenhower_tab.dart';
 import 'package:lifelog_app/screens/friends/friends_tab.dart';
 import 'package:lifelog_app/screens/journal/future_mailbox_sheet.dart';
 import 'package:lifelog_app/screens/journal/journal_tab.dart';
@@ -4158,6 +4159,169 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Khởi hành Rực rỡ'), findsOneWidget);
+    },
+  );
+
+  test(
+    'EisenhowerGoalModel computes overdue/today flags & extends deadlines smartly keeping original time',
+    () {
+      final now = DateTime(2026, 12, 10, 14, 0);
+      final overdueGoal = EisenhowerGoalModel(
+        id: 'g-late',
+        title: 'Nộp báo cáo',
+        quadrant: EisenhowerQuadrant.doFirst,
+        isCompleted: false,
+        dueDate: DateTime(2026, 12, 5, 19, 30), // quá hạn 5 ngày
+      );
+      expect(overdueGoal.isOverdue(now), isTrue);
+      expect(overdueGoal.isDueToday(now), isFalse);
+      expect(overdueGoal.isDueTodayOrOverdue(now), isTrue);
+
+      // Quá hạn nhiều ngày -> cộng từ hôm nay (10/12) + 2 ngày = 12/12 lúc 19:30
+      expect(
+        EisenhowerGoalModel.computeExtendedDueDate(
+          overdueGoal.dueDate!,
+          2,
+          now: now,
+        ),
+        DateTime(2026, 12, 12, 19, 30),
+      );
+
+      // Đúng ngày hôm nay -> cộng từ 10/12 + 3 ngày = 13/12 lúc 21:00
+      final todayGoal = EisenhowerGoalModel(
+        id: 'g-today',
+        title: 'Hoàn thiện slide',
+        quadrant: EisenhowerQuadrant.doFirst,
+        isCompleted: false,
+        dueDate: DateTime(2026, 12, 10, 21, 0),
+      );
+      expect(todayGoal.isOverdue(now), isFalse);
+      expect(todayGoal.isDueToday(now), isTrue);
+      expect(
+        EisenhowerGoalModel.computeExtendedDueDate(
+          todayGoal.dueDate!,
+          3,
+          now: now,
+        ),
+        DateTime(2026, 12, 13, 21, 0),
+      );
+
+      // Hạn tương lai (15/12) -> cộng tiếp vào 15/12 + 5 ngày = 20/12 lúc 08:15
+      expect(
+        EisenhowerGoalModel.computeExtendedDueDate(
+          DateTime(2026, 12, 15, 8, 15),
+          5,
+          now: now,
+        ),
+        DateTime(2026, 12, 20, 8, 15),
+      );
+
+      // Clamp giá trị tối thiểu 1 ngày
+      expect(
+        EisenhowerGoalModel.computeExtendedDueDate(
+          DateTime(2026, 12, 10, 9, 0),
+          0,
+          now: now,
+        ),
+        DateTime(2026, 12, 11, 9, 0),
+      );
+    },
+  );
+
+  testWidgets(
+    'EisenhowerTab shows overdue quick Extend sheet (1/2/3/custom days) & collapses quadrant with >4 items',
+    (tester) async {
+      final now = DateTime.now();
+      final overdueDue = DateTime(now.year, now.month, now.day, 18, 0)
+          .subtract(const Duration(days: 3));
+      final goals = List<EisenhowerGoalModel>.generate(
+        7,
+        (i) => EisenhowerGoalModel(
+          id: 'eq-$i',
+          title: 'Mục Q1 số ${i + 1}',
+          quadrant: EisenhowerQuadrant.doFirst,
+          isCompleted: false,
+          dueDate: i == 0 ? overdueDue : null,
+        ),
+      );
+      EisenhowerGoalModel? extendedGoal;
+      DateTime? extendedDue;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: EisenhowerTab(
+              goals: goals,
+              onCreateGoal: ({
+                required title,
+                note,
+                required quadrant,
+                dueDate,
+                remindBeforeMinutes,
+              }) async {},
+              onUpdateGoal: ({
+                required goalId,
+                required title,
+                note,
+                required quadrant,
+                dueDate,
+                remindBeforeMinutes,
+              }) async {},
+              onExtendGoal: (goal, newDue) async {
+                extendedGoal = goal;
+                extendedDue = newDue;
+              },
+              onToggleComplete: (_) async {},
+              onDeleteGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tự thu gọn còn 4 mục đầu + hiện nút "Xem thêm 3 mục"
+      expect(find.text('Mục Q1 số 1'), findsOneWidget);
+      expect(find.text('Mục Q1 số 4'), findsOneWidget);
+      expect(find.text('Mục Q1 số 7'), findsNothing);
+      expect(find.text('Xem thêm 3 mục'), findsOneWidget);
+
+      // Mở rộng -> thấy đủ 7 mục & nút "Thu gọn bớt"
+      await tester.ensureVisible(find.text('Xem thêm 3 mục'));
+      await tester.tap(find.text('Xem thêm 3 mục'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mục Q1 số 7'), findsOneWidget);
+      expect(find.text('Thu gọn bớt'), findsOneWidget);
+
+      // Thu gọn lại
+      await tester.ensureVisible(find.text('Thu gọn bớt'));
+      await tester.tap(find.text('Thu gọn bớt'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mục Q1 số 7'), findsNothing);
+
+      // Bấm nút Gia hạn nhanh trên mục quá hạn #1
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Quá hạn ·'), findsOneWidget);
+      await tester.tap(find.text('Gia hạn').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gia hạn công việc'), findsOneWidget);
+      expect(find.text('+1 ngày'), findsOneWidget);
+      expect(find.text('+2 ngày'), findsOneWidget);
+      expect(find.text('+3 ngày'), findsOneWidget);
+
+      // Tự nhập 5 ngày gia hạn
+      await tester.enterText(find.byType(TextField).last, '5');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Xác nhận gia hạn'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xác nhận gia hạn'));
+      await tester.pumpAndSettle();
+
+      expect(extendedGoal?.id, 'eq-0');
+      final expected = EisenhowerGoalModel.computeExtendedDueDate(overdueDue, 5);
+      expect(extendedDue, expected);
     },
   );
 }

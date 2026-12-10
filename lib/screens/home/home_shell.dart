@@ -1498,6 +1498,14 @@ class _HomeShellState extends State<HomeShell>
               dueDate: dueDate,
               remindBeforeMinutes: remindBeforeMinutes,
             ),
+        onExtendGoal: (goal, newDueDate) async {
+          await _repo.extendGoalDueDate(goal: goal, newDueDate: newDueDate);
+          SoundFeedbackService.instance.playChime();
+          _showNotice(
+            'Đã gia hạn đến ${AppDateUtils.formatDateTimeVn(newDueDate)}!',
+            color: AppTheme.aquaSplashDeep,
+          );
+        },
         onToggleComplete: (goal) async {
           final becomingDone = !goal.isCompleted;
           await _repo.toggleGoalCompleted(goal);

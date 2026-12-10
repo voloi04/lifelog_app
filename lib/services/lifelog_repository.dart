@@ -850,6 +850,18 @@ class LifeLogRepository {
     });
   }
 
+  /// Gia hạn thời hạn mới cho 1 công việc trong Ma Trận Eisenhower và tăng bộ đếm số lần gia hạn.
+  Future<void> extendGoalDueDate({
+    required EisenhowerGoalModel goal,
+    required DateTime newDueDate,
+  }) async {
+    await _goalsCol.doc(goal.id).update({
+      'dueDate': Timestamp.fromDate(newDueDate),
+      'remindBeforeMinutes': goal.remindBeforeMinutes ?? 0,
+      'extensionCount': goal.extensionCount + 1,
+    });
+  }
+
   Future<void> toggleGoalCompleted(EisenhowerGoalModel goal) async {
     final nextDone = !goal.isCompleted;
     await _goalsCol.doc(goal.id).update({
