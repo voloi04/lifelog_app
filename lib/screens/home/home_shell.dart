@@ -119,6 +119,7 @@ class _HomeShellState extends State<HomeShell>
   Set<String> _readAnnouncementIds = const {};
   Set<String> _dismissedAnnouncementIds = const {};
   Set<String> _dismissedSystemQuoteIds = const {};
+  Map<String, String> _systemQuoteExplanations = const {};
   List<ManagedAccountModel> _managedAccounts = const [];
   List<AdminSupportMessageModel> _adminSupportMessages = const [];
   List<AdminSupportMessageModel> _mySentAdminMessages = const [];
@@ -389,6 +390,11 @@ class _HomeShellState extends State<HomeShell>
     _subs.add(
       _repo.watchDismissedSystemQuoteIds().listen((ids) {
         if (mounted) setState(() => _dismissedSystemQuoteIds = ids);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchSystemQuoteExplanations().listen((overrides) {
+        if (mounted) setState(() => _systemQuoteExplanations = overrides);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -1237,6 +1243,7 @@ class _HomeShellState extends State<HomeShell>
         gamification: gamification,
         personalQuotes: _quotes,
         dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
+        systemQuoteExplanations: _systemQuoteExplanations,
         todosForDay: todosForSelectedDay,
         yesterdayPendingTodos: yesterdayPendingTodos,
         recurringRules: _recurringTodoRules,
@@ -1255,6 +1262,51 @@ class _HomeShellState extends State<HomeShell>
           await _repo.addQuote(content: content, author: author);
           _showNotice('Đã thêm câu truyền cảm hứng');
         },
+        onAddQuoteWithExplanation: (content, author, explanation) async {
+          await _repo.addQuote(
+            content: content,
+            author: author,
+            explanation: explanation,
+          );
+          _showNotice('Đã thêm câu truyền cảm hứng');
+        },
+        onUpdateQuoteExplanation: (
+          quote,
+          explanation, {
+          bool resetToDefault = false,
+        }) async {
+          if (quote.isSystem) {
+            setState(() {
+              final next = Map<String, String>.from(_systemQuoteExplanations);
+              if (resetToDefault) {
+                next.remove(quote.id);
+              } else {
+                next[quote.id] = (explanation ?? '').trim();
+              }
+              _systemQuoteExplanations = next;
+            });
+            await _repo.setSystemQuoteExplanationOverride(
+              quoteId: quote.id,
+              explanation: explanation,
+              resetToDefault: resetToDefault,
+            );
+            _showNotice(
+              resetToDefault
+                  ? 'Đã khôi phục lời giải thích mặc định'
+                  : 'Đã lưu lời giải thích câu nói',
+              color: AppTheme.accentEmerald,
+            );
+          } else {
+            await _repo.updatePersonalQuoteExplanation(
+              quoteId: quote.id,
+              explanation: explanation,
+            );
+            _showNotice(
+              'Đã lưu lời giải thích câu nói',
+              color: AppTheme.accentEmerald,
+            );
+          }
+        },
         onDeleteQuote: _repo.deleteQuote,
         onDismissSystemQuote: (quoteId) async {
           setState(() {
@@ -1265,6 +1317,19 @@ class _HomeShellState extends State<HomeShell>
           });
           await _repo.dismissSystemQuote(quoteId);
           _showNotice('Đã xóa câu nói mặc định khỏi kho của bạn');
+        },
+        onRestoreSingleSystemQuote: (quoteId) async {
+          setState(() {
+            _dismissedSystemQuoteIds = {
+              for (final id in _dismissedSystemQuoteIds)
+                if (id != quoteId) id,
+            };
+          });
+          await _repo.restoreSingleSystemQuote(quoteId);
+          _showNotice(
+            'Đã khôi phục câu nói mặc định',
+            color: AppTheme.accentEmerald,
+          );
         },
         onRestoreSystemQuotes: () async {
           setState(() => _dismissedSystemQuoteIds = const {});

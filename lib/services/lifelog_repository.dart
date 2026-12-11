@@ -109,6 +109,9 @@ class LifeLogRepository {
   CollectionReference<Map<String, dynamic>> get _dismissedSystemQuotesCol =>
       _userDoc.collection('dismissed_system_quotes');
 
+  CollectionReference<Map<String, dynamic>> get _systemQuoteExplanationsCol =>
+      _userDoc.collection('system_quote_explanations');
+
   CollectionReference<Map<String, dynamic>> get _userRolesCol =>
       _db.collection('user_roles');
 
@@ -483,16 +486,63 @@ class LifeLogRepository {
         .map((snap) => snap.docs.map(QuoteModel.fromDoc).toList());
   }
 
-  Future<void> addQuote({required String content, String? author}) async {
+  Future<void> addQuote({
+    required String content,
+    String? author,
+    String? explanation,
+  }) async {
+    final trimmedAuthor = (author ?? '').trim();
+    final trimmedExplanation = (explanation ?? '').trim();
     await _quotesCol.add({
       'content': content.trim(),
-      'author': (author ?? '').trim().isEmpty ? null : author!.trim(),
+      'author': trimmedAuthor.isEmpty ? null : trimmedAuthor,
+      if (trimmedExplanation.isNotEmpty) 'explanation': trimmedExplanation,
       'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> updatePersonalQuoteExplanation({
+    required String quoteId,
+    required String? explanation,
+  }) async {
+    final trimmed = (explanation ?? '').trim();
+    await _quotesCol.doc(quoteId).update({
+      'explanation': trimmed.isEmpty ? FieldValue.delete() : trimmed,
+      'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
   Future<void> deleteQuote(String quoteId) async {
     await _quotesCol.doc(quoteId).delete();
+  }
+
+  Stream<Map<String, String>> watchSystemQuoteExplanations() {
+    return _systemQuoteExplanationsCol.snapshots().map((snap) {
+      final result = <String, String>{};
+      for (final doc in snap.docs) {
+        final raw = doc.data()['explanation'];
+        if (raw is String) {
+          result[doc.id] = raw.trim();
+        }
+      }
+      return result;
+    });
+  }
+
+  Future<void> setSystemQuoteExplanationOverride({
+    required String quoteId,
+    required String? explanation,
+    bool resetToDefault = false,
+  }) async {
+    if (resetToDefault) {
+      await _systemQuoteExplanationsCol.doc(quoteId).delete();
+      return;
+    }
+    final trimmed = (explanation ?? '').trim();
+    await _systemQuoteExplanationsCol.doc(quoteId).set({
+      'explanation': trimmed,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Stream<Set<String>> watchDismissedSystemQuoteIds() {
@@ -505,6 +555,10 @@ class LifeLogRepository {
     await _dismissedSystemQuotesCol.doc(quoteId).set({
       'dismissedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<void> restoreSingleSystemQuote(String quoteId) async {
+    await _dismissedSystemQuotesCol.doc(quoteId).delete();
   }
 
   Future<void> restoreAllSystemQuotes() async {
@@ -1929,6 +1983,7 @@ class LifeLogRepository {
   static const List<String> backupCollectionNames = [
     'quotes',
     'dismissed_system_quotes',
+    'system_quote_explanations',
     'daily_todos',
     'recurring_todos',
     'activities',

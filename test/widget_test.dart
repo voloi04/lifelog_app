@@ -21,6 +21,7 @@ import 'package:lifelog_app/models/metric_model.dart';
 import 'package:lifelog_app/models/moment_model.dart';
 import 'package:lifelog_app/models/permanent_note_model.dart';
 import 'package:lifelog_app/models/personal_bio_model.dart';
+import 'package:lifelog_app/models/quote_model.dart';
 import 'package:lifelog_app/models/social_model.dart';
 import 'package:lifelog_app/screens/admin/admin_tab.dart';
 import 'package:lifelog_app/screens/calendar/calendar_tab.dart';
@@ -37,6 +38,7 @@ import 'package:lifelog_app/services/app_lock_service.dart';
 import 'package:lifelog_app/services/auth_service.dart';
 import 'package:lifelog_app/services/backup_service.dart';
 import 'package:lifelog_app/services/device_bridge_service.dart';
+import 'package:lifelog_app/services/lifelog_repository.dart';
 import 'package:lifelog_app/services/local_media_store.dart';
 import 'package:lifelog_app/services/moment_photo_cache.dart';
 import 'package:lifelog_app/services/notification_service.dart';
@@ -2543,8 +2545,12 @@ void main() {
       expect(dismissedIds, isNotEmpty);
       expect(find.text('Khôi phục (1)'), findsOneWidget);
 
-      // Bấm Khôi phục
+      // Bấm Khôi phục (1) mở danh sách câu mặc định đã xóa, rồi khôi phục tất cả
       await tester.tap(find.text('Khôi phục (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu mặc định đã xóa (1)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Khôi phục tất cả (1)'));
+      await tester.tap(find.text('Khôi phục tất cả (1)'));
       await tester.pumpAndSettle();
       expect(restored, isTrue);
       expect(find.text('Khôi phục (1)'), findsNothing);
@@ -4322,6 +4328,196 @@ void main() {
       expect(extendedGoal?.id, 'eq-0');
       final expected = EisenhowerGoalModel.computeExtendedDueDate(overdueDue, 5);
       expect(extendedDue, expected);
+    },
+  );
+
+  testWidgets(
+    'QuoteBannerCard hides explanations outside eye detail viewer, allows editing explanations, and restores deleted default quotes individually',
+    (tester) async {
+      // 1. Cả 28 câu mặc định đều có lời giải thích tiếng Việt đầy đủ & được sao lưu override
+      expect(kSystemFallbackQuotes.length, 28);
+      for (final q in kSystemFallbackQuotes) {
+        expect((q.explanation ?? '').trim(), isNotEmpty, reason: q.id);
+      }
+      expect(
+        LifeLogRepository.backupCollectionNames,
+        contains('system_quote_explanations'),
+      );
+
+      final personalQuote = QuoteModel(
+        id: 'pq-1',
+        content: 'Kỷ luật nhỏ mỗi ngày tạo ra tự do lớn.',
+        author: 'Tôi',
+        explanation: 'Ghi chú cá nhân bí mật',
+      );
+      String? addedContent;
+      String? addedAuthor;
+      String? addedExplanation;
+      final editedEvents =
+          <({String id, String? explanation, bool resetToDefault})>[];
+      final restoredSingleIds = <String>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: QuoteBannerCard(
+                selectedDate: '2026-12-11',
+                personalQuotes: [personalQuote],
+                onAddQuote: (_, _) async {},
+                onAddQuoteWithExplanation: (c, a, e) async {
+                  addedContent = c;
+                  addedAuthor = a;
+                  addedExplanation = e;
+                },
+                onUpdateQuoteExplanation: (
+                  quote,
+                  explanation, {
+                  bool resetToDefault = false,
+                }) async {
+                  editedEvents.add((
+                    id: quote.id,
+                    explanation: explanation,
+                    resetToDefault: resetToDefault,
+                  ));
+                },
+                onDeleteQuote: (_) async {},
+                onDismissSystemQuote: (_) async {},
+                onRestoreSingleSystemQuote: (id) async =>
+                    restoredSingleIds.add(id),
+                onRestoreSystemQuotes: () async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 2. Banner ngoài trang tổng quan KHÔNG hiển thị lời giải thích
+      expect(find.textContaining('Ghi chú cá nhân bí mật'), findsNothing);
+      expect(
+        find.textContaining(kSystemFallbackQuotes.first.explanation!),
+        findsNothing,
+      );
+
+      // 3. Mở Kho câu nói: danh sách dòng câu nói cũng KHÔNG hiển thị giải thích
+      await tester.tap(find.textContaining('Kho câu nói'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ghi chú cá nhân bí mật'), findsNothing);
+      expect(
+        find.textContaining(kSystemFallbackQuotes.first.explanation!),
+        findsNothing,
+      );
+
+      // 4. Bấm mắt xem kế thùng rác của câu cá nhân -> hiện lời giải thích & sửa được
+      await tester.tap(find.byTooltip('Xem chi tiết & giải thích').first);
+      await tester.pumpAndSettle();
+      expect(find.text('LỜI GIẢI THÍCH / Ý NGHĨA'), findsOneWidget);
+      expect(find.text('Ghi chú cá nhân bí mật'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Chỉnh sửa giải thích'));
+      await tester.tap(find.text('Chỉnh sửa giải thích'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Giải thích cá nhân đã chỉnh sửa',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Lưu giải thích'));
+      await tester.tap(find.text('Lưu giải thích'));
+      await tester.pumpAndSettle();
+
+      expect(editedEvents.last.id, 'pq-1');
+      expect(editedEvents.last.explanation, 'Giải thích cá nhân đã chỉnh sửa');
+      expect(editedEvents.last.resetToDefault, isFalse);
+      expect(find.text('Giải thích cá nhân đã chỉnh sửa'), findsOneWidget);
+
+      // Đóng popup chi tiết -> giải thích vẫn ẩn hoàn toàn trong danh sách kho
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Giải thích cá nhân đã chỉnh sửa'),
+        findsNothing,
+      );
+
+      // 5. Bấm mắt xem câu mặc định đầu tiên -> sửa giải thích -> khôi phục về mặc định
+      final firstSys = kSystemFallbackQuotes.first;
+      await tester.tap(find.byTooltip('Xem chi tiết & giải thích').at(1));
+      await tester.pumpAndSettle();
+      expect(find.text(firstSys.explanation!), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Chỉnh sửa giải thích'));
+      await tester.tap(find.text('Chỉnh sửa giải thích'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Cảm nhận riêng về câu Einstein',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Lưu giải thích'));
+      await tester.tap(find.text('Lưu giải thích'));
+      await tester.pumpAndSettle();
+
+      expect(editedEvents.last.id, firstSys.id);
+      expect(editedEvents.last.explanation, 'Cảm nhận riêng về câu Einstein');
+      expect(find.text('Mặc định · Đã sửa giải thích'), findsOneWidget);
+      expect(find.text('Cảm nhận riêng về câu Einstein'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Chỉnh sửa giải thích'));
+      await tester.tap(find.text('Chỉnh sửa giải thích'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Về mặc định'));
+      await tester.tap(find.text('Về mặc định'));
+      await tester.pumpAndSettle();
+
+      expect(editedEvents.last.id, firstSys.id);
+      expect(editedEvents.last.resetToDefault, isTrue);
+      expect(find.text(firstSys.explanation!), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      // 6. Xóa 2 câu mặc định -> mở sheet xem riêng từng câu & khôi phục chỉ 1 câu
+      final secondSys = kSystemFallbackQuotes[1];
+      await tester.tap(find.byTooltip('Xóa câu mặc định này').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Xóa câu mặc định này').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục (2)'), findsOneWidget);
+
+      await tester.tap(find.text('Khôi phục (2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu mặc định đã xóa (2)'), findsOneWidget);
+      expect(find.textContaining(firstSys.content), findsOneWidget);
+      expect(find.textContaining(secondSys.content), findsOneWidget);
+      expect(find.text(firstSys.explanation!), findsNothing);
+
+      // Khôi phục riêng câu đầu tiên
+      await tester.tap(find.text('Khôi phục').first);
+      await tester.pumpAndSettle();
+      expect(restoredSingleIds, [firstSys.id]);
+      expect(find.text('Câu mặc định đã xóa (1)'), findsOneWidget);
+      expect(find.textContaining(secondSys.content), findsOneWidget);
+
+      // Đóng sheet câu đã xóa -> còn đúng 1 câu mặc định chưa khôi phục
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục (1)'), findsOneWidget);
+
+      // 7. Mở ô thêm lời giải thích tùy chọn khi tạo câu cá nhân mới
+      await tester.tap(find.text('Thêm lời giải thích (tùy chọn)'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Bước chậm nhưng không dừng lại.');
+      await tester.enterText(fields.at(1), 'Tự nhủ');
+      await tester.enterText(fields.at(2), 'Nhắc bản thân giữ nhịp đều đặn.');
+      await tester.tap(find.text('Lưu'));
+      await tester.pumpAndSettle();
+
+      expect(addedContent, 'Bước chậm nhưng không dừng lại.');
+      expect(addedAuthor, 'Tự nhủ');
+      expect(addedExplanation, 'Nhắc bản thân giữ nhịp đều đặn.');
     },
   );
 }

@@ -26,6 +26,7 @@ class DashboardTab extends StatefulWidget {
     required this.gamification,
     required this.personalQuotes,
     this.dismissedSystemQuoteIds = const <String>{},
+    this.systemQuoteExplanations = const <String, String>{},
     required this.todosForDay,
     this.yesterdayPendingTodos = const <DailyTodoModel>[],
     this.recurringRules = const <RecurringTodoRuleModel>[],
@@ -41,8 +42,11 @@ class DashboardTab extends StatefulWidget {
     required this.countersStream,
     this.quotesStream,
     required this.onAddQuote,
+    this.onAddQuoteWithExplanation,
+    this.onUpdateQuoteExplanation,
     required this.onDeleteQuote,
     this.onDismissSystemQuote,
+    this.onRestoreSingleSystemQuote,
     this.onRestoreSystemQuotes,
     required this.onAddTodo,
     required this.onToggleTodo,
@@ -69,6 +73,7 @@ class DashboardTab extends StatefulWidget {
   final GamificationSummary gamification;
   final List<QuoteModel> personalQuotes;
   final Set<String> dismissedSystemQuoteIds;
+  final Map<String, String> systemQuoteExplanations;
   final List<DailyTodoModel> todosForDay;
   final List<DailyTodoModel> yesterdayPendingTodos;
   final List<RecurringTodoRuleModel> recurringRules;
@@ -85,8 +90,19 @@ class DashboardTab extends StatefulWidget {
   final Stream<List<QuoteModel>>? quotesStream;
 
   final Future<void> Function(String content, String? author) onAddQuote;
+  final Future<void> Function(
+    String content,
+    String? author,
+    String? explanation,
+  )? onAddQuoteWithExplanation;
+  final Future<void> Function(
+    QuoteModel quote,
+    String? explanation, {
+    bool resetToDefault,
+  })? onUpdateQuoteExplanation;
   final Future<void> Function(String quoteId) onDeleteQuote;
   final Future<void> Function(String quoteId)? onDismissSystemQuote;
+  final Future<void> Function(String quoteId)? onRestoreSingleSystemQuote;
   final Future<void> Function()? onRestoreSystemQuotes;
   final Future<void> Function(String title) onAddTodo;
   final Future<void> Function(DailyTodoModel todo) onToggleTodo;
@@ -214,10 +230,15 @@ class _DashboardTabState extends State<DashboardTab> {
                     selectedDate: widget.selectedDate,
                     personalQuotes: widget.personalQuotes,
                     dismissedSystemQuoteIds: widget.dismissedSystemQuoteIds,
+                    systemQuoteExplanations: widget.systemQuoteExplanations,
                     quotesStream: widget.quotesStream,
                     onAddQuote: widget.onAddQuote,
+                    onAddQuoteWithExplanation: widget.onAddQuoteWithExplanation,
+                    onUpdateQuoteExplanation: widget.onUpdateQuoteExplanation,
                     onDeleteQuote: widget.onDeleteQuote,
                     onDismissSystemQuote: widget.onDismissSystemQuote,
+                    onRestoreSingleSystemQuote:
+                        widget.onRestoreSingleSystemQuote,
                     onRestoreSystemQuotes: widget.onRestoreSystemQuotes,
                   ),
                 ),
