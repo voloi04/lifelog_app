@@ -26,6 +26,7 @@ class QuoteModel {
   QuoteModel copyWith({
     String? content,
     String? author,
+    bool clearAuthor = false,
     String? explanation,
     bool clearExplanation = false,
     DateTime? deletedAt,
@@ -34,7 +35,7 @@ class QuoteModel {
     return QuoteModel(
       id: id,
       content: content ?? this.content,
-      author: author ?? this.author,
+      author: clearAuthor ? null : (author ?? this.author),
       explanation: clearExplanation ? null : (explanation ?? this.explanation),
       isSystem: isSystem,
       createdAt: createdAt,

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/theme/wallpaper_controller.dart';
+import '../../core/utils/date_utils.dart';
 import '../../models/gamification_model.dart';
 import '../../models/personal_bio_model.dart';
 import '../../services/app_lock_service.dart';
@@ -66,6 +67,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   LocalMediaStats? _localPhotoStats;
   LocalMediaStats? _allMediaStats;
+  CloudMediaUsageStats? _cloudMediaStats;
+  bool _loadingCloudMedia = true;
+  BackupReminderStatus? _backupReminder;
   String _mediaRootLocation = '';
   PersonalBioModel _personalBio = const PersonalBioModel();
   bool _loadingBio = true;
@@ -229,11 +233,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final stats = await widget.repo.getLocalMomentsMediaStats();
     final allStats = await widget.repo.getAllLocalMediaStats();
     final rootLoc = await widget.repo.getLocalMediaRootLocation();
+    final reminder = await BackupService.loadReminderStatus(widget.user.uid);
     if (mounted) {
       setState(() {
         _localPhotoStats = stats;
         _allMediaStats = allStats;
         _mediaRootLocation = rootLoc;
+        _backupReminder = reminder;
+      });
+    }
+    await _refreshCloudMediaStats();
+  }
+
+  Future<void> _refreshCloudMediaStats() async {
+    if (mounted) setState(() => _loadingCloudMedia = true);
+    final cloudStats = await widget.repo.getCloudMediaUsageStats();
+    if (mounted) {
+      setState(() {
+        _cloudMediaStats = cloudStats;
+        _loadingCloudMedia = false;
       });
     }
   }
@@ -1219,6 +1237,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         repo: widget.repo,
         includePhotos: _includePhotosInBackup,
       );
+      final updatedReminder =
+          await BackupService.loadReminderStatus(widget.user.uid);
+      if (mounted) {
+        setState(() => _backupReminder = updatedReminder);
+      }
       final locNote = (summary.savedLocation ?? '').isNotEmpty
           ? ' · Đã lưu tại ${summary.savedLocation}'
           : '';
@@ -4002,6 +4025,140 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ],
                         ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    CloudStorageUsageBar(
+                      stats: _cloudMediaStats,
+                      loading: _loadingCloudMedia,
+                      onRefresh: _refreshCloudMediaStats,
+                    ),
+                    if (_backupReminder != null) ...[
+                      const SizedBox(height: 10),
+                      Builder(
+                        builder: (ctx) {
+                          final r = _backupReminder!;
+                          if (r.isOverdue) {
+                            return Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accentAmber
+                                    .withValues(alpha: isDark ? 0.16 : 0.12),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: AppTheme.accentWarm
+                                      .withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.backup_rounded,
+                                    size: 18,
+                                    color: AppTheme.accentWarm,
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Đã ${r.daysSinceBackup} ngày chưa sao lưu JSON',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppTheme.accentWarm,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Nên xuất 1 bản vào Downloads/LifeLog để giữ trọn ảnh Khoảnh khắc & Ghi chú trên máy.',
+                                          style: TextStyle(
+                                            fontSize: 10.8,
+                                            height: 1.35,
+                                            color: isDark
+                                                ? Colors.grey.shade300
+                                                : Colors.grey.shade700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  FilledButton(
+                                    onPressed:
+                                        _busyBackup ? null : _exportBackup,
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppTheme.accentWarm,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Sao lưu',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                          final remain = BackupService.kReminderIntervalDays -
+                              r.daysSinceBackup;
+                          final label = r.lastBackupAt != null
+                              ? 'Sao lưu gần nhất: ${AppDateUtils.formatVn(AppDateUtils.toIsoDate(r.lastBackupAt!))}${r.daysSinceBackup == 0 ? ' (Hôm nay)' : ' (${r.daysSinceBackup} ngày trước)'}'
+                              : 'Chưa từng xuất sao lưu JSON · Sẽ nhắc nhẹ sau ${remain > 0 ? remain : 1} ngày.';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  r.lastBackupAt != null
+                                      ? Icons.verified_outlined
+                                      : Icons.schedule_rounded,
+                                  size: 15,
+                                  color: r.lastBackupAt != null
+                                      ? AppTheme.accentEmerald
+                                      : Colors.grey.shade500,
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.grey.shade300
+                                          : Colors.grey.shade700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                     const SizedBox(height: 10),

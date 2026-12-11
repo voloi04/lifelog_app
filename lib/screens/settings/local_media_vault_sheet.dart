@@ -10,6 +10,137 @@ import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/note_video_player_dialog.dart';
 import '../../widgets/premium_ui.dart';
 
+/// Thanh hiển thị dung lượng media ước tính trên Cloud Firestore (`MB / 1.024 MB`)
+/// dùng chung giữa Trang Cài đặt và Kho Media.
+class CloudStorageUsageBar extends StatelessWidget {
+  const CloudStorageUsageBar({
+    super.key,
+    required this.stats,
+    this.loading = false,
+    this.onRefresh,
+  });
+
+  final CloudMediaUsageStats? stats;
+  final bool loading;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final data = stats;
+    final ratio = data?.usageRatio ?? 0.0;
+    final Color barColor;
+    if (ratio >= 0.85) {
+      barColor = AppTheme.accentCoral;
+    } else if (ratio >= 0.60) {
+      barColor = AppTheme.accentWarm;
+    } else {
+      barColor = isDark ? AppTheme.aquaSplash : AppTheme.aquaSplashDeep;
+    }
+
+    final totalMbLabel = data == null
+        ? '--'
+        : (data.totalMb >= 100
+            ? data.totalMb.toStringAsFixed(0)
+            : data.totalMb.toStringAsFixed(1));
+    final percentLabel = data == null
+        ? ''
+        : ' · ${data.usagePercent.toStringAsFixed(data.usagePercent >= 10 ? 0 : 1)}%';
+
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: barColor.withValues(alpha: isDark ? 0.13 : 0.07),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: barColor.withValues(alpha: 0.30),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_outlined, size: 16, color: barColor),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Dung lượng Cloud ước tính',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: barColor,
+                  ),
+                ),
+              ),
+              Text(
+                data != null
+                    ? '$totalMbLabel / 1.024 MB'
+                    : (loading ? 'Đang tải...' : '-- / 1.024 MB'),
+                style: AppTheme.monoStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              if (onRefresh != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Cập nhật dung lượng Cloud',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 24,
+                    minHeight: 24,
+                  ),
+                  onPressed: loading ? null : onRefresh,
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    size: 15,
+                    color: barColor,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 7),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: loading && data == null ? null : ratio,
+              minHeight: 7,
+              backgroundColor: isDark
+                  ? Colors.white.withValues(alpha: 0.10)
+                  : Colors.black.withValues(alpha: 0.07),
+              valueColor: AlwaysStoppedAnimation<Color>(barColor),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            data != null
+                ? 'Thư tương lai: ${data.futureLetterFileCount} tệp (${CloudMediaUsageStats.formatMb(data.futureLetterBytes)}) · Chia sẻ: ${data.sharedFileCount} tệp (${CloudMediaUsageStats.formatMb(data.sharedBytes)})$percentLabel'
+                : 'Đang cộng tổng sizeBytes của Thư tương lai & Chia sẻ trên Firestore...',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+              color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Chỉ tính ảnh/video Cloud (Khoảnh khắc & Ghi chú lưu trên máy, không tính vào đây).',
+            style: TextStyle(
+              fontSize: 10,
+              color: Colors.grey.shade500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Bottom sheet duyệt toàn bộ Ảnh & Video đã tải lên đang lưu trên thiết bị
 /// kèm đường dẫn thư mục thực tế, phân loại theo từng tính năng và xem/phát trực tiếp.
 Future<void> showLocalMediaVaultSheet(
@@ -36,8 +167,10 @@ class _LocalMediaVaultSheet extends StatefulWidget {
 
 class _LocalMediaVaultSheetState extends State<_LocalMediaVaultSheet> {
   bool _loading = true;
+  bool _loadingCloud = true;
   String _rootLocation = '';
   List<StoredMediaBucket> _buckets = const [];
+  CloudMediaUsageStats? _cloudStats;
   String _selectedBucketId = 'all';
   final Map<String, Future<Uint8List?>> _byteFutures = {};
 
@@ -48,7 +181,10 @@ class _LocalMediaVaultSheetState extends State<_LocalMediaVaultSheet> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadingCloud = true;
+    });
     final root = await widget.repo.getLocalMediaRootLocation();
     final buckets = await widget.repo.listAllStoredMediaBuckets();
     if (!mounted) return;
@@ -56,6 +192,22 @@ class _LocalMediaVaultSheetState extends State<_LocalMediaVaultSheet> {
       _rootLocation = root;
       _buckets = buckets;
       _loading = false;
+    });
+    final cloud = await widget.repo.getCloudMediaUsageStats();
+    if (!mounted) return;
+    setState(() {
+      _cloudStats = cloud;
+      _loadingCloud = false;
+    });
+  }
+
+  Future<void> _refreshCloudOnly() async {
+    setState(() => _loadingCloud = true);
+    final cloud = await widget.repo.getCloudMediaUsageStats();
+    if (!mounted) return;
+    setState(() {
+      _cloudStats = cloud;
+      _loadingCloud = false;
     });
   }
 
@@ -265,6 +417,12 @@ class _LocalMediaVaultSheetState extends State<_LocalMediaVaultSheet> {
                             ),
                           ],
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      CloudStorageUsageBar(
+                        stats: _cloudStats,
+                        loading: _loadingCloud,
+                        onRefresh: _refreshCloudOnly,
                       ),
                       const SizedBox(height: 12),
 

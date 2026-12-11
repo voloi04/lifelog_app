@@ -606,6 +606,26 @@ class LifeLogRepository {
     });
   }
 
+  Future<void> updatePersonalQuote({
+    required String quoteId,
+    required String content,
+    String? author,
+    String? explanation,
+  }) async {
+    final trimmedContent = content.trim();
+    if (trimmedContent.isEmpty) return;
+    final trimmedAuthor = (author ?? '').trim();
+    final trimmedExplanation = (explanation ?? '').trim();
+    await _quotesCol.doc(quoteId).update({
+      'content': trimmedContent,
+      'author': trimmedAuthor.isEmpty ? null : trimmedAuthor,
+      'explanation': trimmedExplanation.isEmpty
+          ? FieldValue.delete()
+          : trimmedExplanation,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Future<void> updatePersonalQuoteExplanation({
     required String quoteId,
     required String? explanation,
@@ -2431,7 +2451,7 @@ class LifeLogRepository {
       final rawMedia = data['mediaItems'];
       if (rawMedia is List) {
         for (final item in rawMedia.whereType<Map>()) {
-          final kind = (item['kind'] ?? 'image').toString();
+          final kind = (item['type'] ?? item['kind'] ?? 'image').toString();
           final id = (item['id'] ?? '').toString();
           if (kind != 'video' && id.isNotEmpty) {
             candidateIds.add(id);
@@ -2443,6 +2463,7 @@ class LifeLogRepository {
         final bytes = await loadMomentPhotoBytes(id);
         if (bytes != null &&
             bytes.isNotEmpty &&
+            !isLikelyVideoBytes(bytes) &&
             bytes.length <= maxPhotoBytes) {
           photosMap[id] = base64Encode(bytes);
         }
@@ -2460,12 +2481,13 @@ class LifeLogRepository {
       final rawMedia = doc.data()['mediaItems'];
       if (rawMedia is! List) continue;
       for (final item in rawMedia.whereType<Map>()) {
-        final kind = (item['kind'] ?? 'image').toString();
+        final kind = (item['type'] ?? item['kind'] ?? 'image').toString();
         final id = (item['id'] ?? '').toString();
         if (kind == 'video' || id.isEmpty || map.containsKey(id)) continue;
         final bytes = await loadNoteMediaBytes(id);
         if (bytes != null &&
             bytes.isNotEmpty &&
+            !isLikelyVideoBytes(bytes) &&
             bytes.length <= maxPhotoBytes) {
           map[id] = base64Encode(bytes);
         }
@@ -2483,12 +2505,13 @@ class LifeLogRepository {
       final rawMedia = doc.data()['mediaItems'];
       if (rawMedia is! List) continue;
       for (final item in rawMedia.whereType<Map>()) {
-        final kind = (item['kind'] ?? 'image').toString();
+        final kind = (item['type'] ?? item['kind'] ?? 'image').toString();
         final id = (item['id'] ?? '').toString();
         if (kind == 'video' || id.isEmpty || map.containsKey(id)) continue;
         final bytes = await loadFutureLetterMediaBytes(id);
         if (bytes != null &&
             bytes.isNotEmpty &&
+            !isLikelyVideoBytes(bytes) &&
             bytes.length <= maxPhotoBytes) {
           map[id] = base64Encode(bytes);
         }
@@ -3741,8 +3764,75 @@ class LifeLogRepository {
     return results;
   }
 
+  /// Thống kê dung lượng media ước tính trên Cloud Firestore (`future_letter_media` + `shared_media`)
+  /// bằng truy vấn tổng hợp phía máy chủ `aggregate(count(), sum('sizeBytes'))`
+  /// — chỉ tốn ~1 lượt đọc / 1.000 mục và hầu như không tải băng thông (không tải nội dung `Blob`).
+  Future<CloudMediaUsageStats> getCloudMediaUsageStats() async {
+    int futureCount = 0;
+    int futureBytes = 0;
+    int sharedCount = 0;
+    int sharedBytes = 0;
+    try {
+      final snap = await _futureLetterMediaCol
+          .aggregate(count(), sum('sizeBytes'))
+          .get();
+      futureCount = snap.count ?? 0;
+      futureBytes = (snap.getSum('sizeBytes') ?? 0).round();
+    } catch (_) {}
+    try {
+      final snap =
+          await _sharedMediaCol.aggregate(count(), sum('sizeBytes')).get();
+      sharedCount = snap.count ?? 0;
+      sharedBytes = (snap.getSum('sizeBytes') ?? 0).round();
+    } catch (_) {}
+    return CloudMediaUsageStats(
+      futureLetterFileCount: futureCount < 0 ? 0 : futureCount,
+      futureLetterBytes: futureBytes < 0 ? 0 : futureBytes,
+      sharedFileCount: sharedCount < 0 ? 0 : sharedCount,
+      sharedBytes: sharedBytes < 0 ? 0 : sharedBytes,
+    );
+  }
+
   Future<Uint8List?> readLocalMediaFile(String namespace, String key) =>
       LocalMediaStore.instance.readBytes(namespace, key);
+}
+
+/// Ước tính tổng dung lượng ảnh/video `sizeBytes` đang lưu trên Cloud Firestore
+/// (so sánh với hạn mức miễn phí 1 GiB = 1.024 MB của gói Spark).
+class CloudMediaUsageStats {
+  const CloudMediaUsageStats({
+    required this.futureLetterFileCount,
+    required this.futureLetterBytes,
+    required this.sharedFileCount,
+    required this.sharedBytes,
+    this.quotaBytes = sparkQuotaBytes,
+  });
+
+  static const int sparkQuotaBytes = 1024 * 1024 * 1024; // 1.024 MB (1 GiB)
+
+  final int futureLetterFileCount;
+  final int futureLetterBytes;
+  final int sharedFileCount;
+  final int sharedBytes;
+  final int quotaBytes;
+
+  int get totalFileCount => futureLetterFileCount + sharedFileCount;
+  int get totalBytes => futureLetterBytes + sharedBytes;
+  double get totalMb => totalBytes / (1024 * 1024);
+  double get futureLetterMb => futureLetterBytes / (1024 * 1024);
+  double get sharedMb => sharedBytes / (1024 * 1024);
+  double get quotaMb => quotaBytes / (1024 * 1024);
+  double get usageRatio =>
+      quotaBytes <= 0 ? 0.0 : (totalBytes / quotaBytes).clamp(0.0, 1.0);
+  double get usagePercent =>
+      quotaBytes <= 0 ? 0.0 : (totalBytes / quotaBytes) * 100.0;
+
+  static String formatMb(int bytes) {
+    final mb = bytes / (1024 * 1024);
+    if (mb == 0) return '0 MB';
+    if (mb < 0.1) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${mb.toStringAsFixed(mb >= 100 ? 0 : 1)} MB';
+  }
 }
 
 /// Nhóm các tệp ảnh/video cục bộ theo từng phân khu chức năng của LifeLog.

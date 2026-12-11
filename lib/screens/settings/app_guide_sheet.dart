@@ -45,7 +45,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Trung tâm thao tác nhanh đầu ngày, trong ngày và khép ngày.',
     howToUse: [
       'Nghi thức 30 giây: Buổi sáng (khi chưa có việc nào) gợi ý bạn nhập 1 ưu tiên số 1; buổi tối từ 17:00 (khi chưa viết nhật ký) gợi ý chạm nhanh 1 biểu tượng cảm xúc & ghi 1 câu khép ngày.',
-      'Kho Câu truyền cảm hứng: Chạm biểu tượng con mắt cạnh thùng rác (hoặc chạm câu trên banner) để xem & chỉnh sửa lời giải thích riêng — ngoài danh sách luôn giữ gọn sạch. Xóa lần 1 (cả câu tự thêm lẫn câu mặc định) sẽ chuyển vào mục Khôi phục để xem lẻ, lấy lại hoặc bấm Xóa hẳn (xóa 2 lần mới biến mất).',
+      'Kho Câu truyền cảm hứng: Chạm biểu tượng con mắt cạnh thùng rác (hoặc chạm câu trên banner) để xem & chỉnh sửa lời giải thích (và sửa cả nội dung, tác giả đối với câu cá nhân) — ngoài danh sách luôn giữ gọn sạch. Xóa lần 1 (cả câu tự thêm lẫn câu mặc định) sẽ chuyển vào mục Khôi phục để xem lẻ, lấy lại hoặc bấm Xóa hẳn (xóa 2 lần mới biến mất).',
       'Thói quen lặp tự động (Recurring Todos): Khi thêm Việc cần làm, bạn có thể đặt lặp Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần / Hằng tháng để app tự sinh việc vào đúng ngày.',
       'Chuyển việc chưa xong hôm qua: Nếu hôm qua còn việc chưa tick, 1 thanh gợi ý sẽ hiện ngay trong thẻ Việc cần làm để bạn bấm 1 chạm chuyển sang hôm nay.',
       'Ngày này năm xưa: Tự khơi gợi lại Nhật ký hoặc Khoảnh khắc của đúng ngày này các năm trước (hoặc 1 tháng trước) để bạn nhìn lại hành trình trưởng thành.',
@@ -157,7 +157,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
       'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
       '7 Font chữ offline & Cỡ chữ: Tùy chỉnh kiểu chữ (có JetBrains Mono) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
       'Phân tách lưu trữ HD (Máy vs Cloud): Nội dung chỉ của riêng bạn (Khoảnh khắc, ảnh/video Ghi chú vĩnh viễn, Avatar gốc HD) lưu trực tiếp 100% trên bộ nhớ điện thoại. Riêng ảnh/video Thư gửi Tương lai và dữ liệu có liên kết nhau (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin, Avatar công khai cho bạn bè) được lưu tối ưu dạng nhị phân Blob (giữ nguyên gốc HD, tự dọn trên Cloud khi xóa).',
-      'Sao lưu JSON: Xuất toàn bộ dữ liệu + ảnh gốc HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào thư mục Downloads/LifeLog trên máy để dễ dàng cất lên Google Drive.',
+      'Sao lưu JSON & Theo dõi dung lượng Cloud: Xuất toàn bộ dữ liệu + ảnh gốc HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào Downloads/LifeLog; app hiển thị thanh dung lượng Cloud ước tính (MB / 1.024 MB) trong Cài đặt & Kho Media và nhắc nhẹ sao lưu mỗi 30 ngày (có nút tạm ẩn 7 ngày).',
     ],
     dailyExamples: [
       'Mỗi tháng xuất 1 file sao lưu JSON vào Downloads/LifeLog rồi tải lên Google Drive để yên tâm tuyệt đối khi đổi điện thoại.',

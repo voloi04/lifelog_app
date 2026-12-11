@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../models/achievement_model.dart';
 import '../../models/activity_model.dart';
 import '../../models/daily_todo_model.dart';
@@ -8,6 +9,7 @@ import '../../models/gamification_model.dart';
 import '../../models/journal_entry_model.dart';
 import '../../models/moment_model.dart';
 import '../../models/quote_model.dart';
+import '../../services/backup_service.dart';
 import '../../widgets/activities_card.dart';
 import '../../widgets/daily_ritual_card.dart';
 import '../../widgets/day_counters_card.dart';
@@ -46,6 +48,7 @@ class DashboardTab extends StatefulWidget {
     this.allQuotesStream,
     required this.onAddQuote,
     this.onAddQuoteWithExplanation,
+    this.onUpdatePersonalQuote,
     this.onUpdateQuoteExplanation,
     required this.onDeleteQuote,
     this.onRestorePersonalQuote,
@@ -65,6 +68,9 @@ class DashboardTab extends StatefulWidget {
     this.onEquipAchievement,
     this.onSaveQuickJournal,
     this.onOpenTab,
+    this.backupReminder,
+    this.onOpenBackupSettings,
+    this.onSnoozeBackupReminder,
     required this.onCreateActivity,
     required this.onUpdateActivity,
     required this.onArchiveActivity,
@@ -105,6 +111,12 @@ class DashboardTab extends StatefulWidget {
     String? author,
     String? explanation,
   )? onAddQuoteWithExplanation;
+  final Future<void> Function(
+    String quoteId,
+    String content,
+    String? author,
+    String? explanation,
+  )? onUpdatePersonalQuote;
   final Future<void> Function(
     QuoteModel quote,
     String? explanation, {
@@ -176,6 +188,10 @@ class DashboardTab extends StatefulWidget {
   }) onCreateCounter;
   final Future<void> Function(String counterId, bool archived) onArchiveCounter;
   final Future<void> Function(String counterId) onDeleteCounter;
+
+  final BackupReminderStatus? backupReminder;
+  final VoidCallback? onOpenBackupSettings;
+  final VoidCallback? onSnoozeBackupReminder;
 
   @override
   State<DashboardTab> createState() => _DashboardTabState();
@@ -252,6 +268,7 @@ class _DashboardTabState extends State<DashboardTab> {
                     allQuotesStream: widget.allQuotesStream,
                     onAddQuote: widget.onAddQuote,
                     onAddQuoteWithExplanation: widget.onAddQuoteWithExplanation,
+                    onUpdatePersonalQuote: widget.onUpdatePersonalQuote,
                     onUpdateQuoteExplanation: widget.onUpdateQuoteExplanation,
                     onDeleteQuote: widget.onDeleteQuote,
                     onRestorePersonalQuote: widget.onRestorePersonalQuote,
@@ -267,6 +284,14 @@ class _DashboardTabState extends State<DashboardTab> {
                         widget.onPermanentlyDeleteAllTrashed,
                   ),
                 ),
+                if (widget.backupReminder?.shouldShowBanner == true) ...[
+                  const SizedBox(height: 12),
+                  _BackupReminderBannerCard(
+                    status: widget.backupReminder!,
+                    onBackupNow: widget.onOpenBackupSettings,
+                    onSnooze: widget.onSnoozeBackupReminder,
+                  ),
+                ],
                 const SizedBox(height: 14),
                 StaggeredFadeSlide(
                   index: 2,
@@ -318,6 +343,148 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Thẻ nhắc nhẹ sao lưu JSON định kỳ mỗi 30 ngày trên Trang Tổng quan.
+class _BackupReminderBannerCard extends StatelessWidget {
+  const _BackupReminderBannerCard({
+    required this.status,
+    this.onBackupNow,
+    this.onSnooze,
+  });
+
+  final BackupReminderStatus status;
+  final VoidCallback? onBackupNow;
+  final VoidCallback? onSnooze;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final message = status.hasNeverBackedUp
+        ? 'Đã ${status.daysSinceBackup} ngày bạn chưa tạo bản sao lưu đầu tiên — nên xuất 1 file JSON để giữ trọn ảnh Khoảnh khắc & Ghi chú trên máy.'
+        : 'Đã ${status.daysSinceBackup} ngày kể từ lần sao lưu gần nhất — nên xuất 1 file JSON để giữ trọn ảnh trên máy.';
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(13, 12, 13, 10),
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppTheme.accentWarm.withValues(alpha: 0.14)
+            : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppTheme.accentWarm.withValues(alpha: isDark ? 0.45 : 0.40),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.accentWarm
+                      .withValues(alpha: isDark ? 0.24 : 0.16),
+                ),
+                child: const Icon(
+                  Icons.backup_rounded,
+                  size: 18,
+                  color: AppTheme.accentWarm,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Nhắc nhẹ sao lưu JSON (30 ngày)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.accentWarm,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      message,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.38,
+                        color: isDark
+                            ? Colors.grey.shade200
+                            : const Color(0xFF475569),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (onSnooze != null)
+                TextButton(
+                  onPressed: onSnooze,
+                  style: TextButton.styleFrom(
+                    foregroundColor:
+                        isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    '7 ngày nữa',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 6),
+              if (onBackupNow != null)
+                FilledButton.icon(
+                  onPressed: onBackupNow,
+                  icon: const Icon(
+                    Icons.download_done_rounded,
+                    size: 15,
+                    color: Colors.white,
+                  ),
+                  label: const Text(
+                    'Sao lưu ngay',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.accentWarm,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

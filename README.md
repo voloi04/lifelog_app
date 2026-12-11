@@ -8,7 +8,7 @@
 
 - **Thói quen lặp tự động (Recurring Todos)**: Tạo việc cần làm lặp theo **Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần (T2–CN) / Hằng tháng (ngày 1–31)** để app tự sinh việc đúng ngày, kèm popup bật/tạm dừng/xóa quy tắc.
 - **Kho 44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn siêu hiếm + Hiệu ứng trên thẻ Level**: Biểu tượng Ổ khóa riêng mở kho sưu tầm (*LV.100 Đấng Sáng Tạo*, *Tình bạn Bền Vững 30 ngày*, *Bất Tử Nhờ Khiên Băng — 10 lần cứu chuỗi*, *Cú Đêm Chăm Chỉ*, *Người Dậy Sớm*, *Chiến Thần Toàn Năng*...); chạm huy hiệu ẩn để giải mã cách mở và **gắn 1 huy hiệu đã sở hữu lên thẻ Level kèm hiệu ứng tia sáng quét chéo, hào quang & sao lấp lánh**.
-- **Nâng cấp Kho Câu truyền cảm hứng (Giải thích ẩn + Xóa 2 lần)**: Tích hợp sẵn lời giải thích tiếng Việt cho **đủ 28 câu mặc định** (ẩn hoàn toàn bên ngoài, chỉ hiện khi bấm **biểu tượng con mắt** cạnh thùng rác), cho phép tự thêm/sửa lời giải thích (và **Về mặc định** cho câu hệ thống). **Xóa 2 lần** cho cả câu cá nhân lẫn câu mặc định: lần 1 chuyển vào mục **Khôi phục** (xem từng câu, lấy lại lẻ hoặc tất cả), lần 2 bấm **Xóa hẳn** (có xác nhận) để xóa vĩnh viễn.
+- **Nâng cấp Kho Câu truyền cảm hứng (Giải thích ẩn, Sửa câu cá nhân & Xóa 2 lần)**: Tích hợp sẵn lời giải thích tiếng Việt cho **đủ 28 câu mặc định** (ẩn hoàn toàn bên ngoài, chỉ hiện khi bấm **biểu tượng con mắt** cạnh thùng rác), cho phép chỉnh sửa **nội dung, tác giả & lời giải thích** câu cá nhân (và sửa / **Về mặc định** lời giải thích câu hệ thống). **Xóa 2 lần** cho cả câu cá nhân lẫn câu mặc định với hiệu ứng trượt mượt: lần 1 chuyển vào mục **Khôi phục** (đồng bộ tức thì, xem từng câu, lấy lại lẻ hoặc tất cả), lần 2 bấm **Xóa hẳn** (có xác nhận) để xóa vĩnh viễn.
 - **Gia hạn Ma trận Eisenhower & Thu gọn danh sách dài**: Gia hạn nhanh deadline quá hạn/sắp hạn (`+1/2/3/7/14/30` ngày, nhập số ngày tùy chỉnh hoặc chọn ngày giờ mới, giữ nguyên giờ gốc khi quá hạn) và tự thu gọn ô có trên 4 mục (kèm thu gọn trên trang Bạn bè).
 - **Lưu trữ Ảnh/Video 100% gốc HD tối ưu (Local vs Firestore `Blob`) & Tự thu hồi dung lượng**:
   - **Dữ liệu cá nhân lưu 100% gốc HD trên bộ nhớ máy (0 tốn Cloud):** Khoảnh khắc (`moments`), ảnh/video Ghi chú Vĩnh viễn (`note_media`), Avatar gốc HD (`avatar`).
@@ -18,7 +18,7 @@
 - **Hồ sơ Lý lịch 63 tỉnh thành & cuộn Tổng quan mượt mà**: Chọn nhanh quê quán / nơi ở từ danh sách 63 tỉnh thành (tìm không dấu), chip nghề nghiệp/sở thích/y tế, và tối ưu cuộn mượt tuyệt đối trên Dashboard.
 - **Hệ thống RPG 100 Cấp độ · 8 Bậc Danh hiệu & Chuỗi Streak + Khiên băng**: Khung bậc cao cấp (Tím Hoàng Gia LV.90, Tím Vũ Trụ & Vàng 24K LV.100), Khiên băng bảo vệ tự thưởng mỗi 7 ngày liên tiếp, và màn hình ăn mừng pháo giấy rực rỡ theo cấp bậc.
 - **Nhật ký 10 Cảm xúc, Lịch nhiệt 30 ngày & LifeLog Wrapped (Sáng / Tối)**: Hiển thị cảm xúc chủ đạo mỗi ngày, 2 phong cách Wrapped có hiệu ứng aurora & xuất ảnh 3x HD.
-- **Sao lưu JSON toàn diện lưu thẳng `Downloads/LifeLog`**: Đóng gói toàn bộ dữ liệu (kể cả quy tắc việc lặp) + ảnh HD cục bộ, kết hợp khóa **PIN 4 số + Vân tay**.
+- **Sao lưu JSON toàn diện lưu thẳng `Downloads/LifeLog`, Nhắc sao lưu 30 ngày & Thanh dung lượng Cloud (`MB / 1.024 MB`)**: Đóng gói toàn bộ dữ liệu (kể cả quy tắc việc lặp) + ảnh HD cục bộ (tự loại bỏ video để tránh nặng file `.json`), nhắc nhẹ sao lưu mỗi 30 ngày (có tạm ẩn 7 ngày), hiển thị thanh dung lượng Cloud Firestore ước tính qua server-side `aggregate` (`future_letter_media` + `shared_media`), kết hợp khóa **PIN 4 số + Vân tay**.
 
 ---
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/utils/date_utils.dart';
 import 'device_bridge_service.dart';
@@ -59,6 +60,27 @@ class BackupImportSummary {
   final String exportedAtIso;
 }
 
+/// Trạng thái nhắc nhẹ sao lưu JSON định kỳ mỗi 30 ngày.
+class BackupReminderStatus {
+  const BackupReminderStatus({
+    required this.lastBackupAt,
+    required this.referenceDate,
+    required this.daysSinceBackup,
+    required this.isOverdue,
+    required this.shouldShowBanner,
+    this.snoozeUntil,
+  });
+
+  final DateTime? lastBackupAt;
+  final DateTime referenceDate;
+  final int daysSinceBackup;
+  final bool isOverdue;
+  final bool shouldShowBanner;
+  final DateTime? snoozeUntil;
+
+  bool get hasNeverBackedUp => lastBackupAt == null;
+}
+
 /// Nội dung gói sao lưu đã giải mã (dùng chung cho thực tế & kiểm thử unit test).
 class DecodedBackupPayload {
   const DecodedBackupPayload({
@@ -83,6 +105,87 @@ class DecodedBackupPayload {
 class BackupService {
   BackupService._();
   static const String kBackupFormat = 'lifelog_backup_v1';
+  static const int kReminderIntervalDays = 30;
+  static const int kSnoozeDays = 7;
+
+  static String lastBackupPrefKey(String uid) => 'lifelog_last_backup_at_$uid';
+  static String firstSeenPrefKey(String uid) =>
+      'lifelog_backup_first_seen_at_$uid';
+  static String snoozeUntilPrefKey(String uid) =>
+      'lifelog_backup_snooze_until_$uid';
+
+  static DateTime? _parseIso(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    return DateTime.tryParse(raw.trim());
+  }
+
+  /// Tính trạng thái nhắc sao lưu JSON (hàm thuần tiện kiểm thử & tái sử dụng).
+  static BackupReminderStatus evaluateReminderStatus({
+    required DateTime? lastBackupAt,
+    required DateTime firstSeenAt,
+    DateTime? snoozeUntil,
+    DateTime? now,
+  }) {
+    final current = now ?? DateTime.now();
+    final ref = lastBackupAt ?? firstSeenAt;
+    final rawDays = current.difference(ref).inDays;
+    final days = rawDays < 0 ? 0 : rawDays;
+    final isOverdue = days >= kReminderIntervalDays;
+    final isSnoozed = snoozeUntil != null && current.isBefore(snoozeUntil);
+    return BackupReminderStatus(
+      lastBackupAt: lastBackupAt,
+      referenceDate: ref,
+      daysSinceBackup: days,
+      isOverdue: isOverdue,
+      shouldShowBanner: isOverdue && !isSnoozed,
+      snoozeUntil: snoozeUntil,
+    );
+  }
+
+  /// Đọc mốc sao lưu gần nhất của tài khoản; lần đầu dùng app tự ghi `firstSeenAt`
+  /// để bắt đầu đếm chu kỳ 30 ngày (không hiện nhắc ngay ngày đầu tiên).
+  static Future<BackupReminderStatus> loadReminderStatus(
+    String uid, {
+    DateTime? now,
+  }) async {
+    final current = now ?? DateTime.now();
+    final prefs = await SharedPreferences.getInstance();
+    final lastBackup = _parseIso(prefs.getString(lastBackupPrefKey(uid)));
+    var firstSeen = _parseIso(prefs.getString(firstSeenPrefKey(uid)));
+    if (firstSeen == null) {
+      firstSeen = lastBackup ?? current;
+      await prefs.setString(
+        firstSeenPrefKey(uid),
+        firstSeen.toIso8601String(),
+      );
+    }
+    final snoozeUntil = _parseIso(prefs.getString(snoozeUntilPrefKey(uid)));
+    return evaluateReminderStatus(
+      lastBackupAt: lastBackup,
+      firstSeenAt: firstSeen,
+      snoozeUntil: snoozeUntil,
+      now: current,
+    );
+  }
+
+  /// Ghi nhận người dùng vừa xuất sao lưu JSON thành công & xóa trạng thái tạm ẩn.
+  static Future<void> recordBackupCompleted(String uid, {DateTime? at}) async {
+    final stamp = (at ?? DateTime.now()).toIso8601String();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(lastBackupPrefKey(uid), stamp);
+    await prefs.remove(snoozeUntilPrefKey(uid));
+  }
+
+  /// Tạm ẩn thẻ nhắc sao lưu trên Trang tổng quan trong [days] ngày (mặc định 7 ngày).
+  static Future<void> snoozeReminder(
+    String uid, {
+    int days = kSnoozeDays,
+    DateTime? now,
+  }) async {
+    final until = (now ?? DateTime.now()).add(Duration(days: days));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(snoozeUntilPrefKey(uid), until.toIso8601String());
+  }
 
   static Map<String, String> _decodeStringMap(dynamic raw) {
     final map = <String, String>{};
@@ -235,6 +338,8 @@ class BackupService {
         downloadFallbackEnabled: true,
       ),
     );
+
+    await recordBackupCompleted(repo.uid, at: now);
 
     final totalPhotos = photos.length + notePhotos.length + letterPhotos.length;
     return BackupExportSummary(

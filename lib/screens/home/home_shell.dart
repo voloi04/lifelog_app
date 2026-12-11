@@ -24,6 +24,7 @@ import '../../models/permanent_note_model.dart';
 import '../../models/quote_model.dart';
 import '../../models/social_model.dart';
 import '../../services/auth_service.dart';
+import '../../services/backup_service.dart';
 import '../../services/lifelog_repository.dart';
 import '../../services/notification_service.dart';
 import '../../services/sound_feedback_service.dart';
@@ -122,6 +123,7 @@ class _HomeShellState extends State<HomeShell>
   Set<String> _dismissedSystemQuoteIds = const {};
   Set<String> _permanentlyDeletedSystemQuoteIds = const {};
   Map<String, String> _systemQuoteExplanations = const {};
+  BackupReminderStatus? _backupReminder;
   List<ManagedAccountModel> _managedAccounts = const [];
   List<AdminSupportMessageModel> _adminSupportMessages = const [];
   List<AdminSupportMessageModel> _mySentAdminMessages = const [];
@@ -162,6 +164,7 @@ class _HomeShellState extends State<HomeShell>
     _futureLettersBroadcast = _repo.watchAllFutureLetters().asBroadcastStream();
     _bootstrapUser();
     _subscribeStreams();
+    _loadBackupReminder();
     SoundFeedbackService.instance.init();
     NotificationService.instance.loadReminderPreferences();
     _celebrationSettleTimer = Timer(const Duration(milliseconds: 1600), () {
@@ -1111,10 +1114,26 @@ class _HomeShellState extends State<HomeShell>
     );
   }
 
+  Future<void> _loadBackupReminder() async {
+    try {
+      final status = await BackupService.loadReminderStatus(widget.user.uid);
+      if (mounted) setState(() => _backupReminder = status);
+    } catch (_) {}
+  }
+
+  Future<void> _snoozeBackupReminder() async {
+    await BackupService.snoozeReminder(widget.user.uid);
+    await _loadBackupReminder();
+    if (mounted) {
+      _showNotice('Đã tạm ẩn nhắc sao lưu trong 7 ngày');
+    }
+  }
+
   void _openAccountSheet(GamificationSummary gamification) {
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
-    Navigator.of(context).push(
+    Navigator.of(context)
+        .push(
       MaterialPageRoute<void>(
         builder: (_) => SettingsScreen(
           user: AuthService.instance.currentUser ?? widget.user,
@@ -1130,7 +1149,8 @@ class _HomeShellState extends State<HomeShell>
           },
         ),
       ),
-    );
+    )
+        .then((_) => _loadBackupReminder());
   }
 
   @override
@@ -1253,6 +1273,9 @@ class _HomeShellState extends State<HomeShell>
       DashboardTab(
         selectedDate: _selectedDate,
         gamification: gamification,
+        backupReminder: _backupReminder,
+        onOpenBackupSettings: () => _openAccountSheet(gamification),
+        onSnoozeBackupReminder: _snoozeBackupReminder,
         personalQuotes: _quotes,
         deletedPersonalQuotes: _deletedQuotes,
         dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
@@ -1283,6 +1306,31 @@ class _HomeShellState extends State<HomeShell>
             explanation: explanation,
           );
           _showNotice('Đã thêm câu truyền cảm hứng');
+        },
+        onUpdatePersonalQuote: (quoteId, content, author, explanation) async {
+          setState(() {
+            QuoteModel applyEdit(QuoteModel q) => q.id == quoteId
+                ? q.copyWith(
+                    content: content,
+                    author: author,
+                    clearAuthor: (author ?? '').isEmpty,
+                    explanation: explanation,
+                    clearExplanation: (explanation ?? '').isEmpty,
+                  )
+                : q;
+            _quotes = _quotes.map(applyEdit).toList();
+            _deletedQuotes = _deletedQuotes.map(applyEdit).toList();
+          });
+          await _repo.updatePersonalQuote(
+            quoteId: quoteId,
+            content: content,
+            author: author,
+            explanation: explanation,
+          );
+          _showNotice(
+            'Đã cập nhật câu truyền cảm hứng',
+            color: AppTheme.accentEmerald,
+          );
         },
         onUpdateQuoteExplanation: (
           quote,

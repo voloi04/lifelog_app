@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -34,6 +35,7 @@ import 'package:lifelog_app/screens/journal/future_mailbox_sheet.dart';
 import 'package:lifelog_app/screens/journal/journal_tab.dart';
 import 'package:lifelog_app/screens/moments/moments_tab.dart';
 import 'package:lifelog_app/screens/settings/app_guide_sheet.dart';
+import 'package:lifelog_app/screens/settings/local_media_vault_sheet.dart';
 import 'package:lifelog_app/screens/settings/personal_bio_sheet.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
 import 'package:lifelog_app/services/app_lock_service.dart';
@@ -3481,6 +3483,7 @@ void main() {
       // 1. DashboardTab: lướt xuống tận cuối rồi lướt nhẹ lên trên KHÔNG BAO GIỜ giật về đầu trang!
       await tester.pumpWidget(
         MaterialApp(
+          key: const ValueKey('dash_backup_test'),
           theme: AppTheme.lightTheme(),
           home: Scaffold(
             body: DashboardTab(
@@ -4418,16 +4421,16 @@ void main() {
       expect(find.text('LỜI GIẢI THÍCH / Ý NGHĨA'), findsOneWidget);
       expect(find.text('Ghi chú cá nhân bí mật'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Chỉnh sửa giải thích'));
-      await tester.tap(find.text('Chỉnh sửa giải thích'));
+      await tester.ensureVisible(find.text('Chỉnh sửa câu nói'));
+      await tester.tap(find.text('Chỉnh sửa câu nói'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField).last,
         'Giải thích cá nhân đã chỉnh sửa',
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Lưu giải thích'));
-      await tester.tap(find.text('Lưu giải thích'));
+      await tester.ensureVisible(find.text('Lưu thay đổi'));
+      await tester.tap(find.text('Lưu thay đổi'));
       await tester.pumpAndSettle();
 
       expect(editedEvents.last.id, 'pq-1');
@@ -4750,6 +4753,319 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(futureCloudText, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'QuoteBannerCard immediately displays just-deleted personal quote in Restore sheet with broadcast stream & parent setState without reopening vault',
+    (tester) async {
+      final controller = StreamController<List<QuoteModel>>.broadcast();
+      addTearDown(controller.close);
+
+      var active = <QuoteModel>[
+        const QuoteModel(
+          id: 'pq-live-1',
+          content: 'Câu cá nhân xóa là phải thấy ngay trong Khôi phục.',
+          author: 'Lợi',
+        ),
+      ];
+      var deleted = <QuoteModel>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (ctx, setHostState) => SingleChildScrollView(
+                child: QuoteBannerCard(
+                  selectedDate: '2026-12-11',
+                  personalQuotes: active,
+                  deletedPersonalQuotes: deleted,
+                  allQuotesStream: controller.stream,
+                  onAddQuote: (_, _) async {},
+                  onDeleteQuote: (id) async {
+                    setHostState(() {
+                      final idx = active.indexWhere((q) => q.id == id);
+                      if (idx != -1) {
+                        final moved =
+                            active[idx].copyWith(deletedAt: DateTime.now());
+                        active = [...active]..removeAt(idx);
+                        deleted = [moved, ...deleted];
+                      }
+                    });
+                  },
+                  onRestorePersonalQuote: (id) async {
+                    setHostState(() {
+                      final idx = deleted.indexWhere((q) => q.id == id);
+                      if (idx != -1) {
+                        final back = deleted[idx].copyWith(clearDeletedAt: true);
+                        deleted = [...deleted]..removeAt(idx);
+                        active = [back, ...active];
+                      }
+                    });
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Mở Kho câu nói và xóa câu cá nhân (mô phỏng HomeShell setState mà broadcast stream chưa phát lại)
+      await tester.tap(find.textContaining('Kho câu nói'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Xóa câu nói').first);
+      await tester.pumpAndSettle();
+
+      // Không đóng Kho câu nói, mở ngay Khôi phục (1) -> phải thấy ngay lập tức!
+      expect(find.text('Khôi phục (1)'), findsOneWidget);
+      await tester.tap(find.text('Khôi phục (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục câu đã xóa (1)'), findsOneWidget);
+      expect(
+        find.textContaining('Câu cá nhân xóa là phải thấy ngay trong Khôi phục.'),
+        findsOneWidget,
+      );
+
+      // Khôi phục lại ngay mà không cần đóng Kho câu nói
+      await tester.tap(find.text('Khôi phục').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục (1)'), findsNothing);
+      expect(find.byTooltip('Xóa câu nói'), findsOneWidget);
+
+      // Thêm câu mới qua broadcast stream trong lúc Kho câu nói đang mở, xóa luôn và mở Khôi phục
+      const added = QuoteModel(
+        id: 'pq-live-2',
+        content: 'Câu vừa thêm rồi xóa liền vẫn hiện ngay.',
+      );
+      active = [added, ...active];
+      controller.add([...active, ...deleted]);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Xóa câu nói').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Khôi phục (1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Câu vừa thêm rồi xóa liền vẫn hiện ngay.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Personal quote edits content+author+explanation in eye popup, CloudStorageUsageBar displays MB/1.024 MB, and 30-day backup reminder evaluates/snoozes/renders cleanly',
+    (tester) async {
+      // 1. Sửa nội dung, tác giả và giải thích của câu cá nhân ngay từ popup mắt xem
+      String? editedId;
+      String? editedContent;
+      String? editedAuthor;
+      String? editedExplanation;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: QuoteBannerCard(
+                selectedDate: '2026-12-11',
+                personalQuotes: const [
+                  QuoteModel(
+                    id: 'pq-edit-1',
+                    content: 'Nội dung gõ nhầm chính ta.',
+                    author: 'Tác giả cũ',
+                    explanation: 'Giải thích cũ',
+                  ),
+                ],
+                onAddQuote: (_, _) async {},
+                onUpdatePersonalQuote: (id, content, author, explanation) async {
+                  editedId = id;
+                  editedContent = content;
+                  editedAuthor = author;
+                  editedExplanation = explanation;
+                },
+                onDeleteQuote: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Kho câu nói'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Xem chi tiết & giải thích').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Chỉnh sửa câu nói'));
+      await tester.tap(find.text('Chỉnh sửa câu nói'));
+      await tester.pumpAndSettle();
+
+      final editFields = find.descendant(
+        of: find.byType(SingleChildScrollView).last,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(editFields.at(0), 'Nội dung đã sửa chuẩn chỉnh.');
+      await tester.enterText(editFields.at(1), 'Tác giả mới');
+      await tester.enterText(editFields.at(2), 'Giải thích mới cực gọn');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Lưu thay đổi'));
+      await tester.tap(find.text('Lưu thay đổi'));
+      await tester.pumpAndSettle();
+
+      expect(editedId, 'pq-edit-1');
+      expect(editedContent, 'Nội dung đã sửa chuẩn chỉnh.');
+      expect(editedAuthor, 'Tác giả mới');
+      expect(editedExplanation, 'Giải thích mới cực gọn');
+      expect(
+        find.text('“Nội dung đã sửa chuẩn chỉnh.”'),
+        findsAtLeastNWidgets(2),
+      );
+      expect(find.text('Tác giả mới'), findsOneWidget);
+      expect(find.text('Giải thích mới cực gọn'), findsOneWidget);
+
+      // 2. Thanh CloudStorageUsageBar hiển thị chính xác MB / 1.024 MB
+      final cloudStats = CloudMediaUsageStats(
+        futureLetterFileCount: 3,
+        futureLetterBytes: 12 * 1024 * 1024,
+        sharedFileCount: 8,
+        sharedBytes: 40 * 1024 * 1024,
+      );
+      expect(cloudStats.totalFileCount, 11);
+      expect(cloudStats.totalMb, closeTo(52.0, 0.01));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: CloudStorageUsageBar(stats: cloudStats),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('52.0 / 1.024 MB'), findsOneWidget);
+      expect(find.textContaining('Thư tương lai: 3 tệp (12.0 MB)'), findsOneWidget);
+      expect(find.textContaining('Chia sẻ: 8 tệp (40.0 MB)'), findsOneWidget);
+
+      // 3. Nhắc nhẹ sao lưu JSON mỗi 30 ngày + tạm ẩn 7 ngày + ghi nhận sau khi sao lưu
+      SharedPreferences.setMockInitialValues({});
+      final day0 = DateTime(2026, 1, 1, 9);
+      final day29 = DateTime(2026, 1, 30, 9);
+      final day31 = DateTime(2026, 2, 1, 9);
+
+      final initialStatus =
+          await BackupService.loadReminderStatus('u-bk', now: day0);
+      expect(initialStatus.isOverdue, isFalse);
+      expect(initialStatus.shouldShowBanner, isFalse);
+
+      final beforeDue =
+          await BackupService.loadReminderStatus('u-bk', now: day29);
+      expect(beforeDue.isOverdue, isFalse);
+
+      final overdue =
+          await BackupService.loadReminderStatus('u-bk', now: day31);
+      expect(overdue.isOverdue, isTrue);
+      expect(overdue.shouldShowBanner, isTrue);
+      expect(overdue.daysSinceBackup, 31);
+
+      await BackupService.snoozeReminder('u-bk', now: day31);
+      final snoozed = await BackupService.loadReminderStatus(
+        'u-bk',
+        now: day31.add(const Duration(days: 3)),
+      );
+      expect(snoozed.isOverdue, isTrue);
+      expect(snoozed.shouldShowBanner, isFalse);
+
+      await BackupService.recordBackupCompleted('u-bk', at: day31);
+      final afterBackup = await BackupService.loadReminderStatus(
+        'u-bk',
+        now: day31.add(const Duration(days: 5)),
+      );
+      expect(afterBackup.hasNeverBackedUp, isFalse);
+      expect(afterBackup.isOverdue, isFalse);
+      expect(afterBackup.daysSinceBackup, 5);
+
+      // DashboardTab hiển thị thẻ nhắc nhẹ khi đến hạn
+      bool backupTapped = false;
+      bool snoozeTapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('dash_backup_test'),
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: DashboardTab(
+              selectedDate: '2026-12-11',
+              gamification: GamificationSummary.compute(
+                totalXp: 100,
+                activeDateSet: const {'2026-12-11'},
+              ),
+              backupReminder: overdue,
+              onOpenBackupSettings: () => backupTapped = true,
+              onSnoozeBackupReminder: () => snoozeTapped = true,
+              personalQuotes: const [],
+              todosForDay: const [],
+              activities: const [],
+              allActivityLogs: const [],
+              counters: const [],
+              activitiesStream: const Stream.empty(),
+              activityLogsStream: const Stream.empty(),
+              countersStream: const Stream.empty(),
+              onAddQuote: (_, _) async {},
+              onDeleteQuote: (_) async {},
+              onAddTodo: (_) async {},
+              onToggleTodo: (_) async {},
+              onDeleteTodo: (_) async {},
+              onCreateActivity: ({
+                required name,
+                required colorHex,
+                iconKey,
+                showWeek = false,
+                showMonth = true,
+                showYear = true,
+                showTotal = true,
+              }) async {},
+              onUpdateActivity: ({
+                required activityId,
+                required name,
+                required colorHex,
+                iconKey,
+                clearIcon = false,
+                required showWeek,
+                required showMonth,
+                required showYear,
+                required showTotal,
+              }) async {},
+              onArchiveActivity: (_, _) async {},
+              onDeleteActivity: (_) async {},
+              onLogActivity: ({
+                required String activityId,
+                required String activityName,
+                required String loggedDate,
+                String? loggedTime,
+                String? note,
+              }) async {},
+              onDeleteActivityLog: (_) async {},
+              onCreateCounter: ({
+                required title,
+                required referenceDate,
+                required mode,
+                required colorHex,
+                iconKey,
+              }) async {},
+              onArchiveCounter: (_, _) async {},
+              onDeleteCounter: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nhắc nhẹ sao lưu JSON (30 ngày)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Sao lưu ngay'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sao lưu ngay'));
+      expect(backupTapped, isTrue);
+      await tester.tap(find.text('7 ngày nữa'));
+      expect(snoozeTapped, isTrue);
     },
   );
 }
