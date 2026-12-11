@@ -162,13 +162,19 @@ service cloud.firestore {
         || (isSignedIn() && resource.data.senderUid == request.auth.uid);
     }
 
-    // Kho lưu trữ Ảnh/Video chia sẻ liên-tài-khoản (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư gửi Admin)
+    // Kho lưu trữ Ảnh/Video gốc HD chia sẻ liên-tài-khoản (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư gửi Admin)
+    // Cho phép chủ sở hữu, các bên tham gia (`participantUids` — để thu hồi dung lượng khi cả 2 bên xóa thư / xóa nhóm) hoặc Admin xóa.
     match /shared_media/{mediaId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
         && request.resource.data.ownerUid == request.auth.uid;
       allow update, delete: if isSignedIn()
-        && (resource.data.ownerUid == request.auth.uid || isAdminUser());
+        && (
+          resource.data.ownerUid == request.auth.uid
+          || ('participantUids' in resource.data
+              && request.auth.uid in resource.data.participantUids)
+          || isAdminUser()
+        );
 
       match /chunks/{chunkId} {
         allow read: if isSignedIn();

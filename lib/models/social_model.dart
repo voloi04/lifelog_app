@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -129,6 +131,7 @@ class PublicProfileModel {
     required this.uid,
     required this.displayName,
     this.username,
+    this.avatarBytes,
     this.avatarBase64,
     this.photoUrl,
     this.level = 1,
@@ -140,6 +143,7 @@ class PublicProfileModel {
   final String uid;
   final String displayName;
   final String? username;
+  final Uint8List? avatarBytes;
   final String? avatarBase64;
   final String? photoUrl;
   final int level;
@@ -154,10 +158,14 @@ class PublicProfileModel {
     DocumentSnapshot<Map<String, dynamic>> doc,
   ) {
     final data = doc.data() ?? const <String, dynamic>{};
+    final rawBlob = data['avatarBlob'];
+    final Uint8List? blobBytes =
+        rawBlob is Blob && rawBlob.bytes.isNotEmpty ? rawBlob.bytes : null;
     return PublicProfileModel(
       uid: doc.id,
       displayName: (data['displayName'] as String? ?? 'LifeLog User').trim(),
       username: (data['username'] as String?)?.trim(),
+      avatarBytes: blobBytes,
       avatarBase64: (data['avatarBase64'] as String?)?.trim(),
       photoUrl: (data['photoUrl'] as String?)?.trim(),
       level: (data['level'] as num?)?.toInt() ?? 1,

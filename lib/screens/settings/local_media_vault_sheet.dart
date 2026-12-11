@@ -253,8 +253,8 @@ class _LocalMediaVaultSheetState extends State<_LocalMediaVaultSheet> {
                             const SizedBox(height: 6),
                             Text(
                               kIsWeb
-                                  ? '• Trên trình duyệt Web: ảnh/video nằm trong RAM phiên chạy và LocalStorage (tệp ≤ 1.5 MB).\n• Ảnh/video gửi cho Bạn bè, Nhóm Kỷ luật hoặc Admin được đồng bộ trên Cloud Firestore (shared_media).'
-                                  : '• Khoảnh khắc, Ghi chú & Thư tương lai: lưu gốc 100% HD trong bộ nhớ riêng của app (nên sao lưu JSON định kỳ trước khi gỡ cài đặt app!).\n• Thư Bạn bè, Minh chứng Nhóm & Thư Admin: đồng bộ trên Cloud Firestore (shared_media) kèm bản cache trên máy.',
+                                  ? '• Khoảnh khắc, Ghi chú & Avatar gốc: lưu trên trình duyệt Web (RAM phiên chạy / LocalStorage).\n• Thư gửi Tương lai: lưu 100% HD gốc riêng tư trên Cloud Firestore (binary Blob).\n• Thư Bạn bè, Minh chứng Nhóm & Thư Admin: đồng bộ 100% HD gốc trên Cloud Firestore (shared_media · Blob) và tự xóa hẳn khi 2 bên xóa thư / xóa nhóm.'
+                                  : '• Khoảnh khắc, Ghi chú & Avatar gốc: lưu nguyên bản 100% HD trên bộ nhớ riêng của máy (0 tốn Cloud; nên sao lưu JSON định kỳ trước khi gỡ app).\n• Thư gửi Tương lai: ảnh & video 100% HD gốc lưu riêng tư trên Cloud Firestore (binary Blob tối ưu) kèm cache trên máy.\n• Thư Bạn bè, Minh chứng Nhóm & Thư Admin: đồng bộ 100% HD gốc trên Cloud Firestore (shared_media · Blob) kèm cache máy; tự xóa hẳn khi cả 2 bên xóa thư / xóa nhóm.',
                               style: TextStyle(
                                 fontSize: 11,
                                 height: 1.4,

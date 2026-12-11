@@ -8,8 +8,13 @@
 
 - **Thói quen lặp tự động (Recurring Todos)**: Tạo việc cần làm lặp theo **Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần (T2–CN) / Hằng tháng (ngày 1–31)** để app tự sinh việc đúng ngày, kèm popup bật/tạm dừng/xóa quy tắc.
 - **Kho 44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn siêu hiếm + Hiệu ứng trên thẻ Level**: Biểu tượng Ổ khóa riêng mở kho sưu tầm (*LV.100 Đấng Sáng Tạo*, *Tình bạn Bền Vững 30 ngày*, *Bất Tử Nhờ Khiên Băng — 10 lần cứu chuỗi*, *Cú Đêm Chăm Chỉ*, *Người Dậy Sớm*, *Chiến Thần Toàn Năng*...); chạm huy hiệu ẩn để giải mã cách mở và **gắn 1 huy hiệu đã sở hữu lên thẻ Level kèm hiệu ứng tia sáng quét chéo, hào quang & sao lấp lánh**.
-- **Bộ chọn 7 Font chữ tiếng Việt đẹp (có JetBrains Mono)**: Tùy chọn trực tiếp trong Cài đặt kèm bảng xem mẫu (*Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Quicksand, Lora, Lexend, Be Vietnam Pro*), hoạt động 100% offline.
-- **Nâng cấp Avatar HD & Đồng bộ ảnh Google MXH cho bạn bè**: Giữ nguyên 100% ảnh gốc HD trên máy cá nhân, tự động đồng bộ bản HD `960px` sắc nét cho bạn bè và nâng độ phân giải ảnh đại diện Google MXH (`=s512-c`).
+- **Nâng cấp Kho Câu truyền cảm hứng (Giải thích ẩn + Xóa 2 lần)**: Tích hợp sẵn lời giải thích tiếng Việt cho **đủ 28 câu mặc định** (ẩn hoàn toàn bên ngoài, chỉ hiện khi bấm **biểu tượng con mắt** cạnh thùng rác), cho phép tự thêm/sửa lời giải thích (và **Về mặc định** cho câu hệ thống). **Xóa 2 lần** cho cả câu cá nhân lẫn câu mặc định: lần 1 chuyển vào mục **Khôi phục** (xem từng câu, lấy lại lẻ hoặc tất cả), lần 2 bấm **Xóa hẳn** (có xác nhận) để xóa vĩnh viễn.
+- **Gia hạn Ma trận Eisenhower & Thu gọn danh sách dài**: Gia hạn nhanh deadline quá hạn/sắp hạn (`+1/2/3/7/14/30` ngày, nhập số ngày tùy chỉnh hoặc chọn ngày giờ mới, giữ nguyên giờ gốc khi quá hạn) và tự thu gọn ô có trên 4 mục (kèm thu gọn trên trang Bạn bè).
+- **Lưu trữ Ảnh/Video 100% gốc HD tối ưu (Local vs Firestore `Blob`) & Tự thu hồi dung lượng**:
+  - **Dữ liệu cá nhân lưu 100% gốc HD trên bộ nhớ máy (0 tốn Cloud):** Khoảnh khắc (`moments`), ảnh/video Ghi chú Vĩnh viễn (`note_media`), Avatar gốc HD (`avatar`).
+  - **Thư gửi Tương lai:** ảnh & video **100% gốc HD** được lưu riêng tư trên **Cloud Firestore** (`future_letter_media` + `future_letter_media_chunks`) dưới dạng **binary `Blob` tối ưu (`750 KB/mảnh`)** kèm cache cục bộ, đổi máy không mất; tự xóa sạch trên Cloud khi gỡ tệp hoặc xóa thư.
+  - **Dữ liệu chia sẻ liên-tài-khoản** (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư gửi Admin): lưu **100% gốc HD** bằng **native binary `Blob`** (giảm ~25% dung lượng Firestore & ~40% số mảnh reads/writes so với `base64`, tương thích ngược dữ liệu cũ). **Tự động xóa hẳn `shared_media` (mọi mảnh `chunks` + document cha + cache máy)** khi **cả 2 bên cùng xóa thư**, khi gỡ minh chứng, khi xóa/rời nhóm cuối cùng hoặc khi xóa thư Admin. Avatar chỉ giữ 1 bản `Blob` duy nhất trên `public_profiles/{uid}` cho bạn bè (không lưu trùng trên `users/{uid}`).
+- **Bộ chọn 7 Font chữ tiếng Việt offline & Tùy chỉnh cỡ chữ (80% – 120%)**: Chọn trực tiếp trong Cài đặt kèm bảng xem mẫu (*Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Quicksand, Lora, Lexend, Be Vietnam Pro*) và thanh chỉnh cỡ chữ toàn app, hoạt động 100% offline.
 - **Hồ sơ Lý lịch 63 tỉnh thành & cuộn Tổng quan mượt mà**: Chọn nhanh quê quán / nơi ở từ danh sách 63 tỉnh thành (tìm không dấu), chip nghề nghiệp/sở thích/y tế, và tối ưu cuộn mượt tuyệt đối trên Dashboard.
 - **Hệ thống RPG 100 Cấp độ · 8 Bậc Danh hiệu & Chuỗi Streak + Khiên băng**: Khung bậc cao cấp (Tím Hoàng Gia LV.90, Tím Vũ Trụ & Vàng 24K LV.100), Khiên băng bảo vệ tự thưởng mỗi 7 ngày liên tiếp, và màn hình ăn mừng pháo giấy rực rỡ theo cấp bậc.
 - **Nhật ký 10 Cảm xúc, Lịch nhiệt 30 ngày & LifeLog Wrapped (Sáng / Tối)**: Hiển thị cảm xúc chủ đạo mỗi ngày, 2 phong cách Wrapped có hiệu ứng aurora & xuất ảnh 3x HD.
@@ -23,17 +28,17 @@
 - **Thẻ RPG Cấp độ & Streak**: Tích lũy XP tự động từ **7 nguồn kỷ luật** (Việc cần làm `+10 XP`, Hoạt động `+8 XP`, Ma Trận `+15 XP`, Chỉ số `+5 XP`, Nhật ký `+12 XP`, Khoảnh khắc `+20 XP`, Mục tiêu Cuộc đời `+50 XP`), hiển thị số **Khiên băng** & 5 ô ngày Streak.
 - **Nghi thức 30 giây**: Buổi sáng nhắc nhập nhanh 1 mục tiêu ưu tiên số 1; buổi tối từ 17:00 nhắc chạm nhanh 1 trong 10 biểu tượng cảm xúc (gọn gàng không chữ) và ghi 1 câu khép ngày.
 - **Ngày này năm xưa (On This Day)**: Khơi gợi lại Nhật ký & Khoảnh khắc cùng ngày của các năm trước (hoặc 1 tháng trước).
-- **Kho Câu truyền cảm hứng**: Có thể thêm câu cá nhân, xóa hoặc khôi phục lại câu nói mặc định không thích.
+- **Kho Câu truyền cảm hứng**: Có sẵn 28 câu kèm lời giải thích ẩn trong nút **mắt xem** (chỉnh sửa được cho cả câu cá nhân & mặc định), áp dụng cơ chế **xóa 2 lần** (lần 1 vào mục **Khôi phục**, lần 2 **Xóa hẳn** vĩnh viễn).
 - **Việc cần làm hôm nay**: Tự nhắc **Chuyển việc chưa xong hôm qua sang hôm nay** chỉ với 1 chạm; chạm vòng tròn để hoàn thành, chạm nội dung xem chi tiết.
 - **Hoạt động (`+1`) & Đếm ngày**: Bấm `+1` ghi nhận tức thì, xem chi tiết 4 bộ đếm (Tuần/Tháng/Năm/Tổng), tự động có mốc *Số ngày đã sống* theo ngày sinh.
 
 ### 2. Ma trận Eisenhower
-- Phân loại công việc theo 4 ô ưu tiên (**Q1 Làm ngay**, **Q2 Lên lịch**, **Q3 Ủy quyền**, **Q4 Loại bỏ**) kèm bộ chọn ngày giờ cute và đặt **số phút nhắc trước tùy ý** (thông báo hoạt động ngay cả khi tắt app).
+- Phân loại công việc theo 4 ô ưu tiên (**Q1 Làm ngay**, **Q2 Lên lịch**, **Q3 Ủy quyền**, **Q4 Loại bỏ**) kèm bộ chọn ngày giờ cute, đặt **số phút nhắc trước tùy ý** (thông báo hoạt động ngay cả khi tắt app), **gia hạn deadline nhanh (`+1/2/3/7/14/30` ngày / tự nhập / chọn ngày giờ)** và tự thu gọn ô khi có trên 4 mục.
 
 ### 3. Nhật ký, Ghi chú Vĩnh viễn, Thư gửi Tương lai & Mục tiêu Cuộc đời
 - **Nhật ký mỗi ngày**: Trang vở kẻ ngang tách trang theo ngày, hỗ trợ 10 cảm xúc, xem nhiều ngày & tìm kiếm nhanh.
 - **Ghi chú Vĩnh viễn**: Chia theo nhiều Phần/Chủ đề tách biệt, đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
-- **Thư gửi Tương lai**: Niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận.
+- **Thư gửi Tương lai**: Niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận; ảnh & video đính kèm **100% gốc HD** được lưu riêng tư trên **Cloud Firestore (`binary Blob`)** kèm cache cục bộ (tự xóa trên Cloud khi gỡ tệp hoặc xóa thư).
 - **Mục tiêu Cuộc đời**: Phân loại *Của năm / 1–3 năm / Cả đời* + phần tùy chỉnh & Checklist tiến độ `%`.
 
 ### 4. Hồ sơ Chỉ số
@@ -47,10 +52,10 @@
 
 ### 7. Bạn bè & Nhóm Thử thách Kỷ luật
 - Kết bạn qua `@username` hoặc mục **Đề xuất kết bạn**, hiển thị đồng bộ **Level, khung bậc danh hiệu, chuỗi Streak & Avatar** mới nhất của bạn bè.
-- Lập **Nhóm Thử thách Kỷ luật** check-in chung hằng ngày kèm minh chứng ảnh/video, gửi **Thư hẹn ngày** & **Gợi ý Hoạt động** 1 chạm.
+- Lập **Nhóm Thử thách Kỷ luật** check-in chung hằng ngày kèm minh chứng ảnh/video **100% gốc HD**, gửi **Thư hẹn ngày** & **Gợi ý Hoạt động** 1 chạm; `shared_media` lưu dạng binary `Blob` tối ưu và **tự xóa hẳn trên Firestore khi cả 2 bên xóa thư** hoặc khi xóa nhóm.
 
 ### 8. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
-- Phân quyền **3 cấp chặt chẽ** (bảo vệ cả UI lẫn Cloud Firestore Security Rules): **Super Admin (`17vovanloi@gmail.com`)** → **Admin** → **Thành viên**. Hỗ trợ phát Thông báo Hệ thống màu đỏ và xử lý thư hỗ trợ người dùng.
+- **Trung tâm Quản trị Admin** *(chỉ hiển thị với tài khoản Admin)*: Bảo vệ 2 lớp (UI & Cloud Firestore Rules) để phát Thông báo Hệ thống màu đỏ, quản lý vai trò tài khoản và xử lý thư hỗ trợ người dùng.
 
 ### 9. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
 - **Thống kê All**: Biểu đồ 12 tháng, **Lịch nhiệt Cảm xúc (30 ngày)** hiển thị cảm xúc chủ đạo mỗi ngày, và **LifeLog Wrapped** (Sáng/Tối).
@@ -77,11 +82,14 @@ flutter pub get
 flutter run -d chrome
 flutter run
 
-# 3. Kiểm tra phân tích tĩnh & toàn bộ 40+ bài test
+# 3. Kiểm tra phân tích tĩnh & toàn bộ 50+ bài test
 dart analyze
 flutter test
 
-# 4. Build bản Android Release APK
+# 4. Deploy Firestore Security Rules (khi thay đổi firestore.rules)
+firebase deploy --only firestore:rules
+
+# 5. Build bản Android Release APK
 flutter build apk --release
 ```
 

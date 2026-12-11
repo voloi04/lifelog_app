@@ -25,11 +25,12 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.military_tech_rounded,
     color: Color(0xFF7C3AED),
-    title: '1. Cấp độ RPG, Chuỗi Streak & Khiên băng',
-    summary: 'Tự động tích XP từ 7 nguồn kỷ luật và nhận Khiên băng cứu chuỗi.',
+    title: '1. Cấp độ RPG, Huy hiệu Ẩn, Streak & Khiên băng',
+    summary: 'Tự động tích XP từ 7 nguồn kỷ luật, 44 huy hiệu sưu tầm & Khiên băng cứu chuỗi.',
     howToUse: [
       'Mỗi khi bạn tick Việc cần làm (+10 XP), bấm +1 Hoạt động (+8 XP), hoàn thành Ma Trận (+15 XP), cập nhật Chỉ số (+5 XP), viết Nhật ký (+12 XP), đăng Khoảnh khắc (+20 XP) hoặc chinh phục Mục tiêu Cuộc đời (+50 XP), điểm XP & Cấp độ sẽ tăng tức thì.',
       'Có 100 Cấp độ chia thành 8 Bậc Danh hiệu (từ Tân binh Khởi hành tới Huyền thoại Kỷ luật màu Tím Hoàng Gia ở LV.90 và Đấng Sáng Tạo Kỷ Nguyên ở LV.100). Chạm vào khung Level để xem trọn bộ 8 bậc.',
+      'Kho 44 Huy hiệu (10 Huy hiệu Ẩn hiếm): Bấm biểu tượng Ổ khóa cạnh thẻ Level để khám phá cách mở khóa và gắn 1 huy hiệu đã sở hữu lên khung Level kèm hiệu ứng tia sáng & sao lấp lánh.',
       'Khiên băng bảo vệ: Cứ đạt mỗi 7 ngày liên tiếp hoạt động, app tự tặng +1 Khiên băng (giữ tối đa 2 khiên). Nếu 1 ngày bạn quá bận lỡ quên, Khiên băng sẽ tự kích hoạt để giữ nguyên chuỗi Streak không bị đứt.',
       'Mỗi khi lên Cấp, mở khóa Bậc mới hoặc chạm mốc Streak (3, 7, 14, 30, 60, 100, 365 ngày), màn hình ăn mừng pháo giấy sẽ hiện ra cho bạn lưu ảnh khoe bạn bè.',
     ],
@@ -44,6 +45,8 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Trung tâm thao tác nhanh đầu ngày, trong ngày và khép ngày.',
     howToUse: [
       'Nghi thức 30 giây: Buổi sáng (khi chưa có việc nào) gợi ý bạn nhập 1 ưu tiên số 1; buổi tối từ 17:00 (khi chưa viết nhật ký) gợi ý chạm nhanh 1 biểu tượng cảm xúc & ghi 1 câu khép ngày.',
+      'Kho Câu truyền cảm hứng: Chạm biểu tượng con mắt cạnh thùng rác (hoặc chạm câu trên banner) để xem & chỉnh sửa lời giải thích riêng — ngoài danh sách luôn giữ gọn sạch. Xóa lần 1 (cả câu tự thêm lẫn câu mặc định) sẽ chuyển vào mục Khôi phục để xem lẻ, lấy lại hoặc bấm Xóa hẳn (xóa 2 lần mới biến mất).',
+      'Thói quen lặp tự động (Recurring Todos): Khi thêm Việc cần làm, bạn có thể đặt lặp Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần / Hằng tháng để app tự sinh việc vào đúng ngày.',
       'Chuyển việc chưa xong hôm qua: Nếu hôm qua còn việc chưa tick, 1 thanh gợi ý sẽ hiện ngay trong thẻ Việc cần làm để bạn bấm 1 chạm chuyển sang hôm nay.',
       'Ngày này năm xưa: Tự khơi gợi lại Nhật ký hoặc Khoảnh khắc của đúng ngày này các năm trước (hoặc 1 tháng trước) để bạn nhìn lại hành trình trưởng thành.',
       'Hoạt động (+1): Bấm nút +1 để ghi nhận thói quen tức thì; chạm vào tên hoạt động để xem thống kê Tuần / Tháng / Năm / Tổng & lịch sử từng lần.',
@@ -65,6 +68,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
       'Q3 (Ủy quyền / Xử lý nhanh): Việc gấp nhưng ít giá trị cốt lõi.',
       'Q4 (Loại bỏ / Giải trí sau): Việc không gấp cũng không quan trọng.',
       'Bạn có thể đặt hạn ngày + giờ cụ thể và nhập số phút nhắc trước tùy ý (VD: 15 phút, 45 phút) để máy tự báo kể cả khi đã tắt app.',
+      'Gia hạn & thu gọn gọn gàng: Khi việc sắp hạn hoặc quá hạn, bấm nút Gia hạn để dời nhanh +1 / +2 / +3 / +7 / +14 / +30 ngày, nhập số ngày bất kỳ hoặc chọn ngày giờ mới (giữ nguyên giờ gốc khi quá hạn). Các ô có trên 4 mục tự thu gọn kèm nút Xem thêm.',
     ],
     dailyExamples: [
       'Q1: Nộp hồ sơ trước 17:00 thứ Sáu (nhắc trước 60 phút).',
@@ -78,8 +82,8 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Lưu giữ nội tâm, kho kiến thức dài hạn và ước mơ cuộc đời.',
     howToUse: [
       'Nhật ký mỗi ngày: Chọn 1 trong 10 biểu tượng cảm xúc phía trên ô nhập rồi viết vài dòng ngắn. Bạn viết bao nhiêu dòng trong ngày cũng được, có thể xem lại theo cuốn vở nhiều ngày.',
-      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (Công việc, Học tập, Công thức nấu ăn, Tài khoản cần nhớ...), hỗ trợ đính kèm cả ảnh & video HD lưu cục bộ.',
-      'Thư gửi Tương lai: Chọn ngày mở trong tương lai để niêm phong nội dung kín đáo; tới đúng 08:00 ngày hẹn app sẽ báo mở thư trong Hộp thư trên thanh tiêu đề.',
+      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (Công việc, Học tập, Công thức nấu ăn, Tài khoản cần nhớ...), hỗ trợ đính kèm cả ảnh & video gốc 100% HD lưu trên bộ nhớ điện thoại (0 tốn dung lượng Cloud).',
+      'Thư gửi Tương lai: Chọn ngày mở trong tương lai để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD được lưu riêng tư trên Cloud Firestore (dạng nhị phân Blob tối ưu, kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app sẽ báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
       'Mục tiêu Cuộc đời: Chia thành Của năm, 1–3 năm, Cả đời hoặc nhóm tự tạo, kèm danh sách chặng nhỏ (Checklist) tự tính % tiến độ.',
     ],
     dailyExamples: [
@@ -122,8 +126,8 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Đồng hành cùng bạn bè, gửi thư hẹn ngày & check-in nhóm.',
     howToUse: [
       'Tìm kết bạn bằng @username hoặc kết nối nhanh ở mục Đề xuất kết bạn. Danh sách bạn bè hiển thị trực tiếp Level, khung bậc danh hiệu, chuỗi Streak và ảnh đại diện mới nhất.',
-      'Tạo Nhóm Thử thách Kỷ luật (VD: Chạy bộ 30 ngày) để cả nhóm cùng bấm Check-in mỗi ngày và gửi minh chứng ảnh/video.',
-      'Gửi Thư hẹn ngày mở hoặc Gợi ý Hoạt động để bạn bè thêm vào danh sách chỉ với 1 chạm.',
+      'Tạo Nhóm Thử thách Kỷ luật (VD: Chạy bộ 30 ngày) để cả nhóm cùng bấm Check-in mỗi ngày và gửi minh chứng ảnh/video gốc 100% HD.',
+      'Gửi Thư hẹn ngày mở kèm ảnh/video gốc 100% HD hoặc Gợi ý Hoạt động để bạn bè thêm vào danh sách chỉ với 1 chạm. Mọi ảnh/video chia sẻ đều tối ưu bằng binary Blob (giảm ~25% dung lượng Firestore so với base64 mà không giảm nét) và tự động xóa hẳn trên Cloud khi cả 2 bên xóa thư, khi gỡ minh chứng hoặc khi xóa nhóm.',
     ],
     dailyExamples: [
       'Rủ 2–3 người bạn thân lập nhóm "Đọc sách 21 ngày" hoặc "Đi ngủ trước 23h" để tạo động lực cùng nhau.',
@@ -151,7 +155,9 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
       'Kính lúp trên thanh tiêu đề: Tìm kiếm không phân biệt dấu tiếng Việt xuyên suốt Nhật ký, Ghi chú, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
       'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (tự im khi máy ở chế độ Im lặng).',
       'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
-      'Sao lưu JSON: Xuất toàn bộ dữ liệu + ảnh HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào thư mục Downloads/LifeLog trên máy để dễ dàng cất lên Google Drive.',
+      '7 Font chữ offline & Cỡ chữ: Tùy chỉnh kiểu chữ (có JetBrains Mono) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
+      'Phân tách lưu trữ HD (Máy vs Cloud): Nội dung chỉ của riêng bạn (Khoảnh khắc, ảnh/video Ghi chú vĩnh viễn, Avatar gốc HD) lưu trực tiếp 100% trên bộ nhớ điện thoại. Riêng ảnh/video Thư gửi Tương lai và dữ liệu có liên kết nhau (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin, Avatar công khai cho bạn bè) được lưu tối ưu dạng nhị phân Blob (giữ nguyên gốc HD, tự dọn trên Cloud khi xóa).',
+      'Sao lưu JSON: Xuất toàn bộ dữ liệu + ảnh gốc HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào thư mục Downloads/LifeLog trên máy để dễ dàng cất lên Google Drive.',
     ],
     dailyExamples: [
       'Mỗi tháng xuất 1 file sao lưu JSON vào Downloads/LifeLog rồi tải lên Google Drive để yên tâm tuyệt đối khi đổi điện thoại.',

@@ -27,7 +27,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `core/theme/app_theme.dart` | Bảng màu chủ đạo **Baby Blue** phối đa sắc, font offline **Be Vietnam Pro** + **JetBrains Mono**, cấu hình `lightTheme()` & `darkTheme()`. |
 | `core/theme/theme_controller.dart` | `ChangeNotifier` quản lý chế độ Sáng/Tối và lưu bền vào `SharedPreferences`. |
 | `core/theme/wallpaper_controller.dart` | Quản lý **6 hình nền ứng dụng** dựng sẵn + chọn ảnh nền cá nhân từ thư viện, vẽ nền mờ qua `AppWallpaperBackdrop`. |
-| `core/constants/system_quotes.dart` | Danh sách câu truyền cảm hứng mặc định khi người dùng chưa thêm câu riêng. |
+| `core/constants/system_quotes.dart` | 28 câu truyền cảm hứng mặc định kèm lời giải thích tiếng Việt riêng (chỉ hiển thị khi mở mắt xem). |
 | `core/constants/visual_icons.dart` | Thư viện 24 biểu tượng gradient đa sắc (`VisualIcons`, `VisualIconBadge`, `VisualIconPicker`) dùng cho Hoạt động, Đếm ngày, Ghi chú, Mục tiêu & Nhóm Kỷ luật. |
 | `core/utils/date_utils.dart` | Chuẩn hóa ngày ISO (`YYYY-MM-DD`), định dạng Việt Nam (`dd/MM/yyyy`), giờ hiện tại (`HH:mm`), chênh lệch ngày. |
 | `core/utils/lunar_calendar.dart` | Thuật toán chuyển đổi **Âm–Dương lịch Việt Nam (UTC+7)** động từ 1900–2100+, tự tính ngày lễ truyền thống (Tết, Giỗ Tổ, Trung Thu...) và ghép lớp ghi đè từ Admin. |
@@ -36,7 +36,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | File | Lớp chính & Vai trò |
 | :--- | :--- |
 | `gamification_model.dart` | `GamificationSummary`: Tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng và chuỗi **Streak** từ 7 nguồn kỷ luật. |
-| `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân. |
+| `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân/hệ thống có trường `explanation` (lời giải thích ẩn) và `deletedAt` / `isDeleted` (xóa mềm lần 1). |
 | `daily_todo_model.dart` | `DailyTodoModel`: Việc cần làm theo từng ngày `targetDate`. |
 | `activity_model.dart` | `ActivityModel`, `ActivityLogModel`, `ActivityWithStats`: Hoạt động `+1` và bộ đếm Tuần / Tháng / Năm / Tổng. |
 | `eisenhower_goal_model.dart` | `EisenhowerGoalModel`, `EisenhowerQuadrant`: Ma trận ưu tiên 4 ô Q1–Q4. |
@@ -54,8 +54,8 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | File | Chức năng chính |
 | :--- | :--- |
 | `auth_service.dart` | Đăng ký kèm `username` & `birthDate`, đăng nhập bằng `Username + Mật khẩu` hoặc Google (Android v7 / Web Popup), khóa đổi `username` 7 ngày (`remainingUsernameCooldownDays`), xác thực Email, đổi/tạo mật khẩu và kiểm tra bắt buộc email đã xác thực trước khi Quên mật khẩu. |
-| `lifelog_repository.dart` | Lớp Repository trung tâm cho toàn bộ thao tác Cloud Firestore & Local Media: quản lý 17+ collection cá nhân, tính Gamification, đồng bộ `public_profiles` & `user_roles`, CRUD Bạn bè, Thư hẹn ngày, Nhóm Kỷ luật, Thông báo Hệ thống đỏ, đánh dấu Đã xem / Xóa hộp thư và Xuất/Nhập sao lưu JSON. |
-| `local_media_store*.dart` | Kho lưu trữ tệp gốc đa nền tảng: trên Android ghi trực tiếp file ảnh HD & video vào bộ nhớ máy qua `path_provider` (`moments_{uid}`, `note_media_{uid}`, `avatar_{uid}`); trên Web lưu bộ đệm an toàn không gọi `dart:io`. |
+| `lifelog_repository.dart` | Lớp Repository trung tâm cho Cloud Firestore & Local Media: quản lý 21+ collection cá nhân (`backupCollectionNames`), `future_letter_media` + `future_letter_media_chunks` (`Blob` gốc HD 750 KB/mảnh cho Thư tương lai), `shared_media` (`Blob` gốc HD 750 KB/mảnh kèm `participantUids` & **tự xóa hẳn** qua `deleteSharedMedia` khi cả 2 bên xóa thư / gỡ minh chứng / xóa nhóm / xóa thư Admin), `public_profiles.avatarBlob` (không lưu trùng trên `users/{uid}`), hỗ trợ tương thích ngược giải mã `base64` cũ và Xuất/Nhập sao lưu JSON. |
+| `local_media_store*.dart` | Kho lưu trữ tệp gốc 100% HD đa nền tảng: trên Android ghi trực tiếp file vào bộ nhớ máy qua `path_provider` (`moments_{uid}`, `note_media_{uid}`, `avatar_{uid}` lưu thuần cục bộ; `future_letter_media_{uid}` & `shared_media_cache` đóng vai trò cache offline cho dữ liệu `Blob` trên Firestore); trên Web lưu bộ đệm an toàn không gọi `dart:io`. |
 | `moment_photo_cache.dart` | Bộ đệm ảnh LRU tối đa 90 ảnh trong RAM giúp cuộn danh sách Khoảnh khắc mượt 60fps không nhấp nháy. |
 | `backup_service.dart` | Đóng gói dữ liệu Firestore + ảnh gốc HD thành file `.json` (chia sẻ lưu Google Drive / tải về máy) và nhập khôi phục gộp an toàn `merge: true`. |
 

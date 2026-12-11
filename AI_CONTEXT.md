@@ -48,18 +48,22 @@ lifelog_app/
 ## 3. Firestore Data Tree (Tách tuyệt đối theo `users/{uid}`)
 - `usernames/{username}`: `{ username, email, uid, updatedAt }` (`allow get: if true`, cấm `list` để tra cứu đăng nhập bằng Username)
 - `users/{uid}`: `{ displayName, username?, usernameUpdatedAt?, birthDate?, email, photoUrl, isAdmin (default true), seeded, createdAt, updatedAt }`
-- `users/{uid}/quotes/{id}`: `{ content (<=300), author (<=80), createdAt }`
+- `users/{uid}/quotes/{id}`: `{ content (<=300), author (<=80), explanation? (<=600), deletedAt? (Timestamp — xóa mềm lần 1 vào mục Khôi phục), createdAt, updatedAt? }`
+- `users/{uid}/dismissed_system_quotes/{quoteId}`: `{ dismissedAt, permanent (false = ở Khôi phục, true = đã xóa vĩnh viễn lần 2), permanentlyDeletedAt? }`
+- `users/{uid}/system_quote_explanations/{quoteId}`: `{ explanation (<=600), updatedAt }` (ghi đè lời giải thích cá nhân cho 28 câu mặc định; đã đăng ký trong `backupCollectionNames`)
 - `users/{uid}/daily_todos/{id}`: `{ title (<=140), isCompleted, targetDate ("YYYY-MM-DD"), completedAt, createdAt }`
 - `users/{uid}/activities/{id}`: `{ name (<=30), color, icon?, showWeek (false), showMonth (true), showYear (true), showTotal (true), isArchived, createdAt }`
 - `users/{uid}/activity_logs/{id}`: `{ activityId, loggedDate ("YYYY-MM-DD"), loggedTime ("HH:mm"?), count, note (<=200?), createdAt }`
 - `users/{uid}/goals/{id}`: `{ title (<=140), note (<=2000?), quadrant ("DO_FIRST"|"SCHEDULE"|"DELEGATE"|"ELIMINATE"), isCompleted, dueDate (Timestamp?), completedAt, createdAt }`
 - `users/{uid}/journal_entries/{id}`: `{ content (<=3000), entryDate ("YYYY-MM-DD"), writtenTime ("HH:mm"), createdAt }`
-- `users/{uid}/future_letters/{id}`: `{ title (<=120), content (<=5000), writtenDate ("YYYY-MM-DD"), writtenTime ("HH:mm"), deliverDate ("YYYY-MM-DD"), isRead, isArchived, createdAt, updatedAt }`
+- `users/{uid}/future_letters/{id}`: `{ title (<=120), content (<=5000), writtenDate ("YYYY-MM-DD"), writtenTime ("HH:mm"), deliverDate ("YYYY-MM-DD"), mediaItems ([{id, type, fileName?}]), isRead, isArchived, createdAt, updatedAt }`
+- `users/{uid}/future_letter_media/{mediaId}`: `{ type, fileName?, sizeBytes, chunkCount, isHdOriginal: true, encoding: "binary_blob", inlineBlob? (Blob <= 750 KB), createdAt }` + `users/{uid}/future_letter_media_chunks/{mediaId}_{0000..}`: `{ mediaId, index, dataBlob (Blob <= 750 KB) }` (riêng tư 1 cấp dưới `users/{uid}`, kèm cache `future_letter_media_{uid}`; tự xóa khi gỡ tệp / xóa thư / reset)
 - `users/{uid}/permanent_note_sections/{id}`: `{ title (<=40), color, icon?, createdAt, updatedAt }`
 - `users/{uid}/permanent_notes/{id}`: `{ title (<=100), content (<=3000), color, icon?, sectionId?, mediaItems ([{id, type: "image"|"video", fileName?}]), createdAt, updatedAt }` (tệp ảnh/video gốc lưu cục bộ dưới `note_media_{uid}`)
 - `users/{uid}/life_goals/{id}`: `{ title (<=160), note (<=1000?), targetMilestone (<=32?), category ("YEAR"|"BEFORE_AGE"|"SHORT_TERM"|"LIFETIME"), steps ([{id, title, isDone}]), isCompleted, completedAt, createdAt }`
-- `users/{uid}/moments/{id}`: `{ caption (<=2000), momentDate ("YYYY-MM-DD"), momentTime ("HH:mm"), photoIds (List<String>), photoCount, isHdOriginal, createdAt, updatedAt }`
-- `users/{uid}/moment_photos/{photoId}`: `{ momentId, index, chunkCount, byteLength, isHdOriginal, data? (nếu 1 mảnh), createdAt }` + `users/{uid}/moment_photo_chunks/{photoId}_{i}`: `{ photoId, momentId, chunkIndex, data (640KB base64/mảnh) }` + cache file gốc HD trên thiết bị (`path_provider`)
+- `users/{uid}/moments/{id}`: `{ caption (<=2000), momentDate ("YYYY-MM-DD"), momentTime ("HH:mm"), photoIds (List<String>), photoCount, isHdOriginal, createdAt, updatedAt }` (ảnh & video gốc 100% HD lưu **chỉ cục bộ trên bộ nhớ máy** tại `moments_{uid}`, giữ tương thích ngược đọc ảnh `moment_photos` cũ nếu có)
+- `shared_media/{mediaId}`: `{ ownerUid, participantUids, type, fileName?, sizeBytes, chunkCount, isHdOriginal: true, encoding: "binary_blob", inlineBlob? (Blob <= 750 KB), createdAt }` + `chunks/{0000..}`: `{ index, dataBlob (Blob <= 750 KB) }` (dùng cho Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin; tương thích ngược đọc `inlineBase64`/`data` cũ; **tự xóa hẳn** khi cả 2 bên xóa thư, gỡ minh chứng, xóa/rời nhóm cuối cùng hoặc xóa thư Admin)
+- `public_profiles/{uid}`: hồ sơ công khai chứa 1 bản `avatarBlob` (`Blob` tối ưu: giữ nguyên gốc HD nếu `<= 750 KB`, chỉ nén nhẹ HD khi vượt trần 1 MiB của 1 document; **không** lưu trùng trên `users/{uid}`; máy chủ tài khoản luôn giữ 100% file avatar gốc HD ở `avatar_{uid}`)
 - `users/{uid}/day_counters/{id}`: `{ title (<=80), referenceDate ("YYYY-MM-DD"), mode ("SINCE"|"UNTIL"), color, icon?, isArchived, createdAt }`
 - `users/{uid}/metrics/{id}`: `{ name (<=60), unit (<=20), color, isArchived, createdAt }`
 - `users/{uid}/metric_logs/{id}`: `{ metricId, value (double), recordedDate ("YYYY-MM-DD"), note (<=160?), createdAt }`
@@ -137,6 +141,16 @@ lifelog_app/
   - **Thử thách Nhóm Kỷ luật (`discipline_groups`):** Tạo nhóm cùng bạn bè (mục tiêu 7–100 ngày), Check-in `+1 Hôm nay`, theo dõi thanh tiến độ nhóm & Streak từng người, bấm **Nhắc nhẹ** bạn chưa check-in và mời thêm bạn bè.
   - **Thư Hẹn Ngày cho Bạn bè:** Mở rộng `FriendMessageModel` thêm `deliverDate`; khi chọn **Hẹn ngày mở**, nội dung bị niêm phong kín cho tới đúng ngày hẹn mới mở khóa đọc và hiện trong Hộp thư Header.
   - **Tài liệu dự án chuẩn GitHub:** Tạo đầy đủ `README.md` (hướng dẫn sử dụng app), `CODE_GUIDE.md` (hướng dẫn chi tiết chức năng code từng file) và cập nhật `.gitignore`.
+
+- [x] **Nhịp 16 — v1.2.0: Recurring Todos, 44 Huy hiệu Ẩn + FX, 7 Font & Cỡ chữ, Gia hạn Ma trận, Kho câu nói Giải thích Ẩn + Xóa 2 lần, & Chính sách Media HD Binary `Blob` (Done):**
+  - **Thói quen lặp tự động (`recurring_todos`), 44 Huy hiệu (10 Huy hiệu Ẩn hiếm)** kèm hiệu ứng tia sáng/sao lấp lánh trên thẻ Level, **7 bộ font offline** (có `JetBrains Mono`) & **tùy chỉnh cỡ chữ 80%–120%**.
+  - **Ma trận Eisenhower:** gia hạn deadline (`+1/2/3/7/14/30` ngày, tự nhập hoặc chọn ngày giờ, giữ nguyên giờ gốc khi quá hạn) và thu gọn danh sách dài (`Xem thêm / Thu gọn bớt` trên Ma trận & Bạn bè).
+  - **Kho câu nói (`QuoteBannerCard`):** bổ sung lời giải thích tiếng Việt cho **28 câu mặc định** (ẩn hoàn toàn bên ngoài, chỉ mở khi bấm biểu tượng **mắt xem** cạnh thùng rác), chỉnh sửa giải thích (lưu riêng override tại `system_quote_explanations`), và **xóa 2 lần** cho cả câu cá nhân (`deletedAt`) lẫn câu mặc định (`permanent: false → true`) trong popup **`Khôi phục câu đã xóa (X)`**.
+  - **Phân tách lưu trữ Media 100% gốc HD & Tối ưu Firestore `Blob` (`cloudMediaChunkRawBytes = 750 KB`):**
+    - Cá nhân hoàn toàn trên bộ nhớ máy: **Khoảnh khắc (`moments_{uid}`)**, **Ghi chú Vĩnh viễn (`note_media_{uid}`)**, **Avatar gốc HD (`avatar_{uid}`)**.
+    - **Thư gửi Tương lai:** lưu **100% gốc HD** lên Firestore riêng tư `future_letter_media` + `future_letter_media_chunks` dạng binary `Blob` + cache cục bộ; tự xóa khi gỡ tệp / xóa thư / `resetAllPersonalData`.
+    - **Media chia sẻ (`shared_media`):** chuyển từ `base64` (`450 KB/mảnh`) sang native binary `Blob` (`750 KB/mảnh`) — giữ 100% byte gốc HD, giảm ~25% dung lượng Firestore & ~40% số mảnh reads/writes (tương thích ngược đọc `base64` cũ). Gắn `participantUids` (đồng bộ quyền xóa trong `firestore.rules`) và **tự xóa hẳn** toàn bộ `chunks` + document cha khi **cả 2 bên xóa thư bạn bè** (xóa 1 bên chỉ dọn cache máy người xóa), khi gỡ minh chứng nhóm kỷ luật, khi xóa/rời nhóm cuối cùng hoặc khi xóa thư Admin.
+    - **Avatar công khai:** bỏ lưu trùng `avatarBase64` trên `users/{uid}`, chỉ lưu 1 bản `avatarBlob` trên `public_profiles/{uid}` (giữ nguyên gốc HD nếu `<= 750 KB`).
 
 ## 6. Bảng giới hạn ký tự đầu vào (`maxLength` — 100% ô nhập)
 - **Khoảnh khắc:** Câu chuyện `2000` | tối đa `10` ảnh gốc HD/khoảnh khắc

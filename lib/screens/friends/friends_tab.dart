@@ -277,6 +277,10 @@ class _FriendsTabState extends State<FriendsTab> {
 
   ImageProvider<Object>? _resolveProfileAvatar(PublicProfileModel? profile) {
     if (profile == null) return null;
+    final rawBytes = profile.avatarBytes;
+    if (rawBytes != null && rawBytes.isNotEmpty) {
+      return MemoryImage(rawBytes);
+    }
     final b64 = (profile.avatarBase64 ?? '').trim();
     if (b64.isNotEmpty) {
       final cacheKey = '${profile.uid}_${b64.length}_${b64.hashCode}';

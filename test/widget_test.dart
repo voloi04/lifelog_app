@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifelog_app/core/constants/system_quotes.dart';
 import 'package:lifelog_app/core/constants/visual_icons.dart';
@@ -3427,7 +3429,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hướng dẫn dùng LifeLog'), findsOneWidget);
       expect(
-        find.text('1. Cấp độ RPG, Chuỗi Streak & Khiên băng'),
+        find.text('1. Cấp độ RPG, Huy hiệu Ẩn, Streak & Khiên băng'),
         findsOneWidget,
       );
     },
@@ -4635,6 +4637,119 @@ void main() {
       await tester.pumpAndSettle();
       expect(purgedAll, isTrue);
       expect(find.text('Khôi phục (1)'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Cloud media helpers keep lossless 750KB binary Blob chunks, backward-decode base64, extract cleanup IDs & AppGuide reflects updated storage policy',
+    (tester) async {
+      // 1. Chunk nhị phân 750 KB giữ nguyên từng byte gốc HD (lossless)
+      expect(LifeLogRepository.cloudMediaChunkRawBytes, 750 * 1024);
+      final raw = Uint8List.fromList(
+        List<int>.generate(2 * 750 * 1024 + 1234, (i) => (i * 31 + 7) & 0xFF),
+      );
+      final chunks = LifeLogRepository.splitBinaryChunks(raw);
+      expect(chunks.length, 3);
+      expect(chunks[0].length, 750 * 1024);
+      expect(chunks[1].length, 750 * 1024);
+      expect(chunks[2].length, 1234);
+      final rebuilt = BytesBuilder(copy: false);
+      for (final part in chunks) {
+        rebuilt.add(part);
+      }
+      expect(rebuilt.takeBytes(), raw);
+      expect(LifeLogRepository.splitBinaryChunks(Uint8List(0)), isEmpty);
+
+      // 2. Ưu tiên giải mã binary Blob, vẫn tương thích ngược base64 cũ
+      final blobBytes = Uint8List.fromList([1, 2, 3, 4, 5]);
+      final legacyBytes = Uint8List.fromList([9, 8, 7]);
+      expect(
+        LifeLogRepository.decodeFirestoreBytes(
+          blobField: Blob(blobBytes),
+          base64Field: base64Encode(legacyBytes),
+        ),
+        blobBytes,
+      );
+      expect(
+        LifeLogRepository.decodeFirestoreBytes(
+          blobField: null,
+          base64Field: base64Encode(legacyBytes),
+        ),
+        legacyBytes,
+      );
+      expect(
+        LifeLogRepository.decodeFirestoreBytes(
+          blobField: null,
+          base64Field: '!!!invalid-base64!!!',
+        ),
+        isNull,
+      );
+
+      // 3. Trích xuất mediaId duy nhất để dọn shared_media khi xóa thư / xóa nhóm
+      expect(
+        LifeLogRepository.extractMediaIds([
+          {'id': 'm1', 'type': 'image'},
+          {'id': 'm2', 'type': 'video'},
+          {'id': 'm1', 'type': 'image'},
+          {'id': '  '},
+        ]),
+        ['m1', 'm2'],
+      );
+      expect(
+        LifeLogRepository.extractDisciplineProofMediaIds({
+          'u1': {
+            '2026-12-10': {
+              'mediaItems': [
+                {'id': 'p1'},
+                {'id': 'p2'},
+              ],
+            },
+          },
+          'u2': {
+            '2026-12-11': {
+              'mediaItems': [
+                {'id': 'p2'},
+                {'id': 'p3'},
+              ],
+            },
+          },
+        }),
+        ['p1', 'p2', 'p3'],
+      );
+
+      // 4. PublicProfileModel lưu avatarBytes binary Blob trực tiếp
+      final profile = PublicProfileModel(
+        uid: 'u1',
+        displayName: 'Lợi',
+        avatarBytes: blobBytes,
+      );
+      expect(profile.avatarBytes, blobBytes);
+
+      // 5. Hướng dẫn sử dụng trong app đã cập nhật quy tắc lưu trữ & Thư tương lai Cloud
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showAppGuideSheet(ctx),
+                child: const Text('Guide'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Guide'));
+      await tester.pumpAndSettle();
+      final futureCloudText = find.textContaining(
+        'lưu riêng tư trên Cloud Firestore',
+      );
+      await tester.scrollUntilVisible(
+        futureCloudText,
+        240,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(futureCloudText, findsOneWidget);
     },
   );
 }

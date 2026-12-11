@@ -136,6 +136,108 @@ class LifeLogRepository {
   CollectionReference<Map<String, dynamic>> get _sharedMediaCol =>
       _db.collection('shared_media');
 
+  /// Kho lưu ảnh & video gốc HD cho Thư gửi Tương lai (1 cấp dưới `users/{uid}`, riêng tư tuyệt đối).
+  CollectionReference<Map<String, dynamic>> get _futureLetterMediaCol =>
+      _userDoc.collection('future_letter_media');
+
+  CollectionReference<Map<String, dynamic>> get _futureLetterMediaChunksCol =>
+      _userDoc.collection('future_letter_media_chunks');
+
+  /// Kích thước mỗi mảnh binary `Blob` thô trên Cloud Firestore (750 KB < trần 1 MiB/document).
+  /// Lưu `Blob` gốc HD không qua Base64 giúp giảm ~25% dung lượng lưu trữ & ~40% số mảnh reads/writes.
+  static const int cloudMediaChunkRawBytes = 750 * 1024;
+
+  /// Tách dữ liệu gốc HD thành các mảnh nhị phân giữ nguyên 100% từng byte (lossless).
+  static List<Uint8List> splitBinaryChunks(
+    Uint8List bytes, {
+    int chunkSize = cloudMediaChunkRawBytes,
+  }) {
+    if (bytes.isEmpty) return const <Uint8List>[];
+    if (bytes.length <= chunkSize) return <Uint8List>[bytes];
+    final count = (bytes.length + chunkSize - 1) ~/ chunkSize;
+    return List<Uint8List>.generate(count, (i) {
+      final start = i * chunkSize;
+      final end = (start + chunkSize > bytes.length)
+          ? bytes.length
+          : start + chunkSize;
+      return Uint8List.sublistView(bytes, start, end);
+    });
+  }
+
+  /// Giải mã byte từ Firestore: ưu tiên `Blob` nhị phân mới, tương thích ngược `base64` cũ.
+  static Uint8List? decodeFirestoreBytes({
+    Object? blobField,
+    Object? base64Field,
+  }) {
+    if (blobField is Blob && blobField.bytes.isNotEmpty) {
+      return blobField.bytes;
+    }
+    if (base64Field is String) {
+      final trimmed = base64Field.trim();
+      if (trimmed.isNotEmpty) {
+        try {
+          final decoded = base64Decode(trimmed);
+          if (decoded.isNotEmpty) return decoded;
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  /// Trích xuất danh sách `mediaId` duy nhất từ trường `mediaItems` trong document Firestore.
+  static List<String> extractMediaIds(dynamic rawMediaItems) {
+    if (rawMediaItems is! List) return const <String>[];
+    final ids = <String>{};
+    for (final item in rawMediaItems) {
+      if (item is Map) {
+        final id = (item['id'] ?? '').toString().trim();
+        if (id.isNotEmpty) ids.add(id);
+      }
+    }
+    return ids.toList();
+  }
+
+  /// Trích xuất toàn bộ `mediaId` minh chứng ảnh/video từ `memberProofs` của Nhóm Kỷ luật.
+  static List<String> extractDisciplineProofMediaIds(dynamic rawMemberProofs) {
+    if (rawMemberProofs is! Map) return const <String>[];
+    final ids = <String>{};
+    for (final memberEntry in rawMemberProofs.values) {
+      if (memberEntry is! Map) continue;
+      for (final dayEntry in memberEntry.values) {
+        if (dayEntry is! Map) continue;
+        ids.addAll(extractMediaIds(dayEntry['mediaItems']));
+      }
+    }
+    return ids.toList();
+  }
+
+  Future<void> _deleteDocRefsInBatches(
+    Iterable<DocumentReference<Map<String, dynamic>>> refs,
+  ) async {
+    final list = refs.toList();
+    for (int start = 0; start < list.length; start += 400) {
+      final end = (start + 400 > list.length) ? list.length : start + 400;
+      final batch = _db.batch();
+      for (int i = start; i < end; i++) {
+        batch.delete(list[i]);
+      }
+      await batch.commit();
+    }
+  }
+
+  /// Chuẩn bị avatar binary `Blob` cho `public_profiles/{uid}` (hiển thị cho bạn bè).
+  /// Giữ nguyên 100% file gốc HD nếu `<= 750 KB`; chỉ nén nhẹ HD khi vượt ngưỡng 1 MiB của 1 document Firestore.
+  Future<Uint8List?> _preparePublicAvatarBlobBytes(Uint8List rawBytes) async {
+    if (rawBytes.isEmpty) return null;
+    if (rawBytes.length <= cloudMediaChunkRawBytes) return rawBytes;
+    final compressed =
+        await DeviceBridgeService.instance.compressAvatarForCloud(rawBytes);
+    if (compressed.isNotEmpty && compressed.length <= cloudMediaChunkRawBytes) {
+      return compressed;
+    }
+    return null;
+  }
+
   String get _momentsNamespace => 'moments_$uid';
   String get _noteMediaNamespace => 'note_media_$uid';
   String get _futureLetterMediaNamespace => 'future_letter_media_$uid';
@@ -192,57 +294,54 @@ class LifeLogRepository {
   }
 
   /// Theo dõi ảnh đại diện tùy chỉnh của người dùng:
-  /// - Giữ nguyên 100% bản ảnh gốc HD trên máy nếu cùng phiên bản (`avatarRevision`), không bao giờ bị hạ nét ngược từ Cloud.
-  /// - Tự động tải bản HD từ Cloud khi đăng nhập sang thiết bị khác hoặc vừa đổi ảnh từ máy khác.
+  /// - Luôn ưu tiên 100% bản ảnh gốc HD lưu trên bộ nhớ máy cá nhân.
+  /// - Nếu thiết bị mới chưa có file local, thử khôi phục từ dữ liệu hồ sơ (`avatarBlob` hoặc `avatarBase64` cũ).
   Stream<Uint8List?> watchAvatarBytes() {
     return _userDoc.snapshots().asyncMap((snap) async {
       final data = snap.data();
-      final b64 = (data?['avatarBase64'] as String? ?? '').trim();
-      final cloudRev = (data?['avatarRevision'] as String? ?? '').trim();
       final localBytes =
           await LocalMediaStore.instance.readBytes(_avatarNamespace, 'avatar');
-
-      if (b64.isEmpty) {
+      if (localBytes != null && localBytes.isNotEmpty) {
         return localBytes;
       }
 
-      if (localBytes != null && localBytes.isNotEmpty && cloudRev.isNotEmpty) {
-        final localRevBytes = await LocalMediaStore.instance
-            .readBytes(_avatarNamespace, 'avatar_rev');
-        if (localRevBytes != null && utf8.decode(localRevBytes) == cloudRev) {
-          return localBytes;
-        }
+      Uint8List? recovered = decodeFirestoreBytes(
+        blobField: data?['avatarBlob'],
+        base64Field: data?['avatarBase64'],
+      );
+      if (recovered == null) {
+        try {
+          final pubSnap = await _publicProfilesCol.doc(uid).get();
+          final pubData = pubSnap.data();
+          recovered = decodeFirestoreBytes(
+            blobField: pubData?['avatarBlob'],
+            base64Field: pubData?['avatarBase64'],
+          );
+        } catch (_) {}
       }
-
-      try {
-        final bytes = base64Decode(b64);
-        if (bytes.isNotEmpty) {
+      if (recovered != null && recovered.isNotEmpty) {
+        try {
           await LocalMediaStore.instance
-              .writeBytes(_avatarNamespace, 'avatar', bytes);
-          if (cloudRev.isNotEmpty) {
-            await LocalMediaStore.instance.writeBytes(
-              _avatarNamespace,
-              'avatar_rev',
-              Uint8List.fromList(utf8.encode(cloudRev)),
-            );
-          }
-          return bytes;
-        }
-      } catch (_) {}
-      return localBytes;
+              .writeBytes(_avatarNamespace, 'avatar', recovered);
+        } catch (_) {}
+        return recovered;
+      }
+      return null;
     });
   }
 
   /// Cập nhật ảnh đại diện cá nhân:
-  /// - Lưu 100% ảnh gốc HD không nén trên máy cá nhân.
-  /// - Đồng bộ bản HD sắc nét (<= 460 KB, 960px JPEG 92%) lên cả `users/{uid}` và `public_profiles/{uid}` cho bạn bè.
+  /// - Lưu 100% ảnh gốc HD không nén trực tiếp trên bộ nhớ điện thoại (`avatar_{uid}`).
+  /// - Không lưu trùng bản sao trên `users/{uid}`; chỉ cập nhật 1 bản binary `Blob` tối ưu trên
+  ///   `public_profiles/{uid}` để bạn bè thấy đúng avatar (giữ nguyên gốc HD nếu <= 750 KB).
   Future<void> updateAvatarBytes(Uint8List? bytes) async {
+    final now = FieldValue.serverTimestamp();
     if (bytes == null || bytes.isEmpty) {
       await LocalMediaStore.instance.deleteBytes(_avatarNamespace, 'avatar');
       await LocalMediaStore.instance.deleteBytes(_avatarNamespace, 'avatar_rev');
-      final now = FieldValue.serverTimestamp();
       await _userDoc.set(
         {
+          'avatarBlob': FieldValue.delete(),
           'avatarBase64': FieldValue.delete(),
           'avatarRevision': FieldValue.delete(),
           'updatedAt': now,
@@ -252,7 +351,8 @@ class LifeLogRepository {
       try {
         await _publicProfilesCol.doc(uid).set(
           {
-            'avatarBase64': null,
+            'avatarBlob': null,
+            'avatarBase64': FieldValue.delete(),
             'updatedAt': now,
           },
           SetOptions(merge: true),
@@ -270,24 +370,24 @@ class LifeLogRepository {
       Uint8List.fromList(utf8.encode(rev)),
     );
 
-    final cloudBytes =
-        await DeviceBridgeService.instance.compressAvatarForCloud(bytes);
-    final b64 = base64Encode(cloudBytes);
-    final now = FieldValue.serverTimestamp();
-    if (b64.length <= 660000) {
-      await _userDoc.set(
-        {
-          'avatarBase64': b64,
-          'avatarRevision': rev,
-          'updatedAt': now,
-        },
-        SetOptions(merge: true),
-      );
+    await _userDoc.set(
+      {
+        'avatarBlob': FieldValue.delete(),
+        'avatarBase64': FieldValue.delete(),
+        'avatarRevision': rev,
+        'updatedAt': now,
+      },
+      SetOptions(merge: true),
+    );
+
+    final publicBlobBytes = await _preparePublicAvatarBlobBytes(bytes);
+    if (publicBlobBytes != null) {
       try {
         await _publicProfilesCol.doc(uid).set(
           {
             'uid': uid,
-            'avatarBase64': b64,
+            'avatarBlob': Blob(publicBlobBytes),
+            'avatarBase64': FieldValue.delete(),
             'updatedAt': now,
           },
           SetOptions(merge: true),
@@ -1447,6 +1547,104 @@ class LifeLogRepository {
         .map((snap) => snap.docs.map(FutureLetterModel.fromDoc).toList());
   }
 
+  /// Lưu ảnh/video gốc 100% HD của Thư gửi Tương lai lên Firestore riêng tư (dạng binary `Blob` tối ưu)
+  /// đồng thời cache cục bộ trên thiết bị để mở tức thì khi offline.
+  Future<void> uploadFutureLetterMediaBytes({
+    required String mediaId,
+    required Uint8List bytes,
+    String? type,
+    String? fileName,
+  }) async {
+    if (mediaId.isEmpty || bytes.isEmpty) return;
+    try {
+      await LocalMediaStore.instance
+          .writeBytes(_futureLetterMediaNamespace, mediaId, bytes);
+      if (bytes.length <= 6 * 1024 * 1024) {
+        MomentPhotoCache.instance.put('fl_$mediaId', bytes);
+      }
+    } catch (_) {}
+
+    final docRef = _futureLetterMediaCol.doc(mediaId);
+    final cleanType =
+        (type ?? '').trim().isNotEmpty ? type!.trim() : 'image';
+    final cleanName = (fileName ?? '').trim();
+    final chunks = splitBinaryChunks(bytes);
+    if (bytes.length <= cloudMediaChunkRawBytes) {
+      await docRef.set({
+        'type': cleanType,
+        if (cleanName.isNotEmpty) 'fileName': cleanName,
+        'sizeBytes': bytes.length,
+        'chunkCount': 0,
+        'isHdOriginal': true,
+        'encoding': 'binary_blob',
+        'inlineBlob': Blob(bytes),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return;
+    }
+
+    await docRef.set({
+      'type': cleanType,
+      if (cleanName.isNotEmpty) 'fileName': cleanName,
+      'sizeBytes': bytes.length,
+      'chunkCount': chunks.length,
+      'isHdOriginal': true,
+      'encoding': 'binary_blob',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    for (int start = 0; start < chunks.length; start += 6) {
+      final end = (start + 6 > chunks.length) ? chunks.length : start + 6;
+      await Future.wait([
+        for (int i = start; i < end; i++)
+          _futureLetterMediaChunksCol
+              .doc('${mediaId}_${i.toString().padLeft(4, '0')}')
+              .set({
+            'mediaId': mediaId,
+            'index': i,
+            'dataBlob': Blob(chunks[i]),
+          }),
+      ]);
+    }
+  }
+
+  /// Xóa hẳn ảnh/video Thư gửi Tương lai khỏi cả bộ nhớ cache trên máy lẫn Cloud Firestore.
+  Future<void> deleteFutureLetterMedia(String mediaId) async {
+    if (mediaId.isEmpty) return;
+    try {
+      await LocalMediaStore.instance
+          .deleteBytes(_futureLetterMediaNamespace, mediaId);
+    } catch (_) {}
+    MomentPhotoCache.instance.evict(['fl_$mediaId']);
+
+    final docRef = _futureLetterMediaCol.doc(mediaId);
+    final refsToDelete = <String, DocumentReference<Map<String, dynamic>>>{};
+    try {
+      final snap = await docRef.get();
+      if (snap.exists) {
+        final chunkCount = (snap.data()?['chunkCount'] as num?)?.toInt() ?? 0;
+        for (int i = 0; i < chunkCount; i++) {
+          final cRef = _futureLetterMediaChunksCol
+              .doc('${mediaId}_${i.toString().padLeft(4, '0')}');
+          refsToDelete[cRef.path] = cRef;
+        }
+        refsToDelete[docRef.path] = docRef;
+      }
+    } catch (_) {}
+    try {
+      final chunkQuery = await _futureLetterMediaChunksCol
+          .where('mediaId', isEqualTo: mediaId)
+          .get();
+      for (final cDoc in chunkQuery.docs) {
+        refsToDelete[cDoc.reference.path] = cDoc.reference;
+      }
+    } catch (_) {}
+    if (refsToDelete.isNotEmpty) {
+      try {
+        await _deleteDocRefsInBatches(refsToDelete.values);
+      } catch (_) {}
+    }
+  }
+
   Future<Uint8List?> loadFutureLetterMediaBytes(String mediaId) async {
     if (mediaId.isEmpty) return null;
     final cacheKey = 'fl_$mediaId';
@@ -1462,7 +1660,53 @@ class LifeLogRepository {
         return bytes;
       }
     } catch (_) {}
-    return null;
+
+    try {
+      final doc = await _futureLetterMediaCol.doc(mediaId).get();
+      final data = doc.data();
+      if (data == null) return null;
+      Uint8List? decoded = decodeFirestoreBytes(
+        blobField: data['inlineBlob'],
+        base64Field: data['inlineBase64'],
+      );
+      if (decoded == null) {
+        final chunkCount = (data['chunkCount'] as num?)?.toInt() ?? 0;
+        if (chunkCount > 0) {
+          final builder = BytesBuilder(copy: false);
+          for (int start = 0; start < chunkCount; start += 8) {
+            final end = (start + 8 > chunkCount) ? chunkCount : start + 8;
+            final snaps = await Future.wait([
+              for (int i = start; i < end; i++)
+                _futureLetterMediaChunksCol
+                    .doc('${mediaId}_${i.toString().padLeft(4, '0')}')
+                    .get(),
+            ]);
+            for (final cDoc in snaps) {
+              final cData = cDoc.data();
+              final part = decodeFirestoreBytes(
+                blobField: cData?['dataBlob'],
+                base64Field: cData?['data'],
+              );
+              if (part == null) return null;
+              builder.add(part);
+            }
+          }
+          decoded = builder.takeBytes();
+        }
+      }
+      if (decoded != null && decoded.isNotEmpty) {
+        try {
+          await LocalMediaStore.instance
+              .writeBytes(_futureLetterMediaNamespace, mediaId, decoded);
+        } catch (_) {}
+        if (decoded.length <= 6 * 1024 * 1024) {
+          MomentPhotoCache.instance.put(cacheKey, decoded);
+        }
+      }
+      return decoded;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> createFutureLetter({
@@ -1472,13 +1716,18 @@ class LifeLogRepository {
     List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
     Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
   }) async {
+    final metaById = <String, NoteMediaAttachment>{
+      for (final item in mediaItems) item.id: item,
+    };
     for (final entry in mediaBytesToSave.entries) {
       if (entry.key.isEmpty || entry.value.isEmpty) continue;
-      await LocalMediaStore.instance
-          .writeBytes(_futureLetterMediaNamespace, entry.key, entry.value);
-      if (entry.value.length <= 6 * 1024 * 1024) {
-        MomentPhotoCache.instance.put('fl_${entry.key}', entry.value);
-      }
+      final meta = metaById[entry.key];
+      await uploadFutureLetterMediaBytes(
+        mediaId: entry.key,
+        bytes: entry.value,
+        type: meta?.type,
+        fileName: meta?.fileName,
+      );
     }
     final now = FieldValue.serverTimestamp();
     await _futureLettersCol.add({
@@ -1508,21 +1757,22 @@ class LifeLogRepository {
     // 1) Chỉ cho sửa khi còn hạn sửa
     // 2) KHÔNG cho rút ngắn ngày nhận thư sớm hơn ngày nhận ban đầu!
     if (!existing.canEdit()) return;
+    final metaById = <String, NoteMediaAttachment>{
+      for (final item in mediaItems ?? const <NoteMediaAttachment>[])
+        item.id: item,
+    };
     for (final entry in mediaBytesToSave.entries) {
       if (entry.key.isEmpty || entry.value.isEmpty) continue;
-      await LocalMediaStore.instance
-          .writeBytes(_futureLetterMediaNamespace, entry.key, entry.value);
-      if (entry.value.length <= 6 * 1024 * 1024) {
-        MomentPhotoCache.instance.put('fl_${entry.key}', entry.value);
-      }
+      final meta = metaById[entry.key];
+      await uploadFutureLetterMediaBytes(
+        mediaId: entry.key,
+        bytes: entry.value,
+        type: meta?.type,
+        fileName: meta?.fileName,
+      );
     }
     for (final removedId in removedMediaIds) {
-      if (removedId.isEmpty) continue;
-      try {
-        await LocalMediaStore.instance
-            .deleteBytes(_futureLetterMediaNamespace, removedId);
-      } catch (_) {}
-      MomentPhotoCache.instance.evict(['fl_$removedId']);
+      await deleteFutureLetterMedia(removedId);
     }
     final safeDeliverDate = deliverDate.compareTo(existing.deliverDate) < 0
         ? existing.deliverDate
@@ -1555,12 +1805,7 @@ class LifeLogRepository {
   Future<void> deleteFutureLetter(FutureLetterModel letter) async {
     if (!letter.canDelete()) return;
     for (final media in letter.mediaItems) {
-      if (media.id.isEmpty) continue;
-      try {
-        await LocalMediaStore.instance
-            .deleteBytes(_futureLetterMediaNamespace, media.id);
-      } catch (_) {}
-      MomentPhotoCache.instance.evict(['fl_${media.id}']);
+      await deleteFutureLetterMedia(media.id);
     }
     await _futureLettersCol.doc(letter.id).delete();
   }
@@ -2319,7 +2564,7 @@ class LifeLogRepository {
     return count;
   }
 
-  /// Khôi phục lại ảnh đính kèm Thư gửi Tương lai từ bản sao lưu vào LocalMediaStore.
+  /// Khôi phục lại ảnh đính kèm Thư gửi Tương lai từ bản sao lưu vào cache máy & Cloud Firestore.
   Future<int> importFutureLetterMediaPhotosBase64(
     Map<String, String> mediaMap,
   ) async {
@@ -2329,11 +2574,11 @@ class LifeLogRepository {
       try {
         final bytes = base64Decode(entry.value);
         if (bytes.isNotEmpty) {
-          await LocalMediaStore.instance
-              .writeBytes(_futureLetterMediaNamespace, entry.key, bytes);
-          if (bytes.length <= 6 * 1024 * 1024) {
-            MomentPhotoCache.instance.put('fl_${entry.key}', bytes);
-          }
+          await uploadFutureLetterMediaBytes(
+            mediaId: entry.key,
+            bytes: bytes,
+            type: isLikelyVideoBytes(bytes) ? 'video' : 'image',
+          );
           count += 1;
         }
       } catch (_) {}
@@ -2342,11 +2587,13 @@ class LifeLogRepository {
   }
 
   /// Xóa sạch toàn bộ dữ liệu cá nhân (Việc làm, Hoạt động, Ma trận, Đếm ngày, Chỉ số, Lịch,
-  /// Nhật ký, Ghi chú, Mục tiêu, Khoảnh khắc, Thư tương lai + ảnh/video local) để bắt đầu lại từ đầu
+  /// Nhật ký, Ghi chú, Mục tiêu, Khoảnh khắc, Thư tương lai + ảnh/video local & cloud riêng tư) để bắt đầu lại từ đầu
   /// ở Cấp 1 · 0 XP · 0 Streak — GIỮ NGUYÊN tài khoản đăng nhập, @username, Avatar, Lý lịch, Quyền Admin & Bạn bè.
   Future<int> resetAllPersonalData() async {
     final colNames = <String>[
       ...backupCollectionNames,
+      'future_letter_media',
+      'future_letter_media_chunks',
       'moment_photos',
       'moment_photo_chunks',
       'read_announcements',
@@ -2497,12 +2744,9 @@ class LifeLogRepository {
   }) async {
     final cleanUser = (username ?? '').trim().toLowerCase();
     final upgradedPhoto = AuthService.upgradeGooglePhotoUrl(photoUrl);
-    String? b64;
+    Uint8List? avatarBlobBytes;
     if (avatarBytes != null && avatarBytes.isNotEmpty) {
-      final cloudBytes = await DeviceBridgeService.instance
-          .compressAvatarForCloud(avatarBytes);
-      final encoded = base64Encode(cloudBytes);
-      if (encoded.length <= 660000) b64 = encoded;
+      avatarBlobBytes = await _preparePublicAvatarBlobBytes(avatarBytes);
     }
     try {
       await _publicProfilesCol.doc(uid).set(
@@ -2511,7 +2755,8 @@ class LifeLogRepository {
           'displayName':
               displayName.trim().isNotEmpty ? displayName.trim() : 'LifeLog User',
           if (cleanUser.isNotEmpty) 'username': cleanUser,
-          'avatarBase64': b64,
+          'avatarBlob': avatarBlobBytes != null ? Blob(avatarBlobBytes) : null,
+          'avatarBase64': FieldValue.delete(),
           'photoUrl': ?upgradedPhoto,
           'level': level,
           'rankTitle': rankTitle,
@@ -2556,6 +2801,7 @@ class LifeLogRepository {
             uid: profile.uid,
             displayName: profile.displayName,
             username: normalized,
+            avatarBytes: profile.avatarBytes,
             avatarBase64: profile.avatarBase64,
             photoUrl: profile.photoUrl,
             level: profile.level,
@@ -2659,13 +2905,14 @@ class LifeLogRepository {
   // Dùng cho: Thư gửi Bạn bè, Minh chứng Nhóm Kỷ luật, Thư gửi toàn bộ Admin.
   // ===========================================================================
 
-  static const int _sharedChunkRawBytes = 450 * 1024; // ~600 KB base64 (<1 MB Firestore)
-
+  /// Tải ảnh/video chia sẻ liên-tài-khoản lên Firestore dạng binary `Blob` nguyên bản 100% HD
+  /// (mảnh tối đa 750 KB, tiết kiệm ~25% dung lượng & ~40% số mảnh so với base64).
   Future<void> uploadSharedMediaBytes({
     required String mediaId,
     required Uint8List bytes,
     required String type,
     String? fileName,
+    List<String> participantUids = const <String>[],
   }) async {
     if (mediaId.isEmpty || bytes.isEmpty) return;
 
@@ -2678,52 +2925,102 @@ class LifeLogRepository {
       }
     } catch (_) {}
 
-    // 2. Đồng bộ lên Firestore `shared_media/{mediaId}` (inline nếu <=450KB, chia chunk nếu lớn hơn)
+    final cleanParticipants = <String>{
+      uid,
+      for (final p in participantUids)
+        if (p.trim().isNotEmpty) p.trim(),
+    }.toList();
+
+    // 2. Đồng bộ lên Firestore `shared_media/{mediaId}` dạng binary Blob gốc HD
+    //    (inline nếu <= 750 KB, chia mảnh 750 KB nếu lớn hơn).
     final docRef = _sharedMediaCol.doc(mediaId);
-    if (bytes.length <= _sharedChunkRawBytes) {
+    final chunks = splitBinaryChunks(bytes);
+    if (bytes.length <= cloudMediaChunkRawBytes) {
       await docRef.set({
         'ownerUid': uid,
+        'participantUids': cleanParticipants,
         'type': type,
         if (fileName != null && fileName.trim().isNotEmpty)
           'fileName': fileName.trim(),
         'sizeBytes': bytes.length,
         'chunkCount': 0,
-        'inlineBase64': base64Encode(bytes),
+        'isHdOriginal': true,
+        'encoding': 'binary_blob',
+        'inlineBlob': Blob(bytes),
         'createdAt': FieldValue.serverTimestamp(),
       });
       return;
     }
 
-    final chunkCount =
-        (bytes.length + _sharedChunkRawBytes - 1) ~/ _sharedChunkRawBytes;
     await docRef.set({
       'ownerUid': uid,
+      'participantUids': cleanParticipants,
       'type': type,
       if (fileName != null && fileName.trim().isNotEmpty)
         'fileName': fileName.trim(),
       'sizeBytes': bytes.length,
-      'chunkCount': chunkCount,
+      'chunkCount': chunks.length,
+      'isHdOriginal': true,
+      'encoding': 'binary_blob',
       'createdAt': FieldValue.serverTimestamp(),
     });
 
     final chunksCol = docRef.collection('chunks');
-    for (int start = 0; start < chunkCount; start += 6) {
-      final end = (start + 6 > chunkCount) ? chunkCount : start + 6;
+    for (int start = 0; start < chunks.length; start += 6) {
+      final end = (start + 6 > chunks.length) ? chunks.length : start + 6;
       await Future.wait([
         for (int i = start; i < end; i++)
           chunksCol.doc(i.toString().padLeft(4, '0')).set({
             'index': i,
-            'data': base64Encode(
-              bytes.sublist(
-                i * _sharedChunkRawBytes,
-                ((i + 1) * _sharedChunkRawBytes > bytes.length)
-                    ? bytes.length
-                    : (i + 1) * _sharedChunkRawBytes,
-              ),
-            ),
+            'dataBlob': Blob(chunks[i]),
           }),
       ]);
     }
+  }
+
+  /// Chỉ xóa cache ảnh/video chia sẻ trên thiết bị hiện tại (khi mới 1 bên xóa thư).
+  Future<void> evictLocalSharedMedia(String mediaId) async {
+    if (mediaId.isEmpty) return;
+    try {
+      await LocalMediaStore.instance
+          .deleteBytes(_sharedMediaNamespace, mediaId);
+    } catch (_) {}
+    MomentPhotoCache.instance.evict(['sm_$mediaId']);
+  }
+
+  /// Xóa hẳn ảnh/video chia sẻ (mọi chunk + document cha trên `shared_media` + cache trên máy)
+  /// để thu hồi dung lượng Cloud Firestore.
+  Future<void> deleteSharedMedia(String mediaId) async {
+    if (mediaId.isEmpty) return;
+    await evictLocalSharedMedia(mediaId);
+
+    final docRef = _sharedMediaCol.doc(mediaId);
+    final chunksCol = docRef.collection('chunks');
+    final chunkRefs = <String, DocumentReference<Map<String, dynamic>>>{};
+    try {
+      final snap = await docRef.get();
+      if (snap.exists) {
+        final chunkCount = (snap.data()?['chunkCount'] as num?)?.toInt() ?? 0;
+        for (int i = 0; i < chunkCount; i++) {
+          final cRef = chunksCol.doc(i.toString().padLeft(4, '0'));
+          chunkRefs[cRef.path] = cRef;
+        }
+      }
+    } catch (_) {}
+    try {
+      final chunkSnap = await chunksCol.get();
+      for (final cDoc in chunkSnap.docs) {
+        chunkRefs[cDoc.reference.path] = cDoc.reference;
+      }
+    } catch (_) {}
+    if (chunkRefs.isNotEmpty) {
+      try {
+        await _deleteDocRefsInBatches(chunkRefs.values);
+      } catch (_) {}
+    }
+    try {
+      await docRef.delete();
+    } catch (_) {}
   }
 
   Future<Uint8List?> loadSharedMediaBytes(String mediaId) async {
@@ -2748,23 +3045,30 @@ class LifeLogRepository {
       final data = doc.data();
       if (data == null) return null;
 
-      Uint8List? decoded;
-      final inline = (data['inlineBase64'] as String? ?? '').trim();
-      if (inline.isNotEmpty) {
-        decoded = base64Decode(inline);
-      } else {
+      Uint8List? decoded = decodeFirestoreBytes(
+        blobField: data['inlineBlob'],
+        base64Field: data['inlineBase64'],
+      );
+      if (decoded == null) {
         final chunkCount = (data['chunkCount'] as num?)?.toInt() ?? 0;
         if (chunkCount > 0) {
           final chunksCol = _sharedMediaCol.doc(mediaId).collection('chunks');
-          final chunkSnaps = await Future.wait([
-            for (int i = 0; i < chunkCount; i++)
-              chunksCol.doc(i.toString().padLeft(4, '0')).get(),
-          ]);
           final builder = BytesBuilder(copy: false);
-          for (final cDoc in chunkSnaps) {
-            final b64 = (cDoc.data()?['data'] as String? ?? '').trim();
-            if (b64.isEmpty) return null;
-            builder.add(base64Decode(b64));
+          for (int start = 0; start < chunkCount; start += 8) {
+            final end = (start + 8 > chunkCount) ? chunkCount : start + 8;
+            final chunkSnaps = await Future.wait([
+              for (int i = start; i < end; i++)
+                chunksCol.doc(i.toString().padLeft(4, '0')).get(),
+            ]);
+            for (final cDoc in chunkSnaps) {
+              final cData = cDoc.data();
+              final part = decodeFirestoreBytes(
+                blobField: cData?['dataBlob'],
+                base64Field: cData?['data'],
+              );
+              if (part == null) return null;
+              builder.add(part);
+            }
           }
           decoded = builder.takeBytes();
         }
@@ -2809,6 +3113,7 @@ class LifeLogRepository {
           bytes: bytes,
           type: item.type,
           fileName: item.fileName,
+          participantUids: [uid, toUid],
         );
       }
     }
@@ -2881,12 +3186,19 @@ class LifeLogRepository {
         : <String>{};
     deletedSet.add(uid);
 
+    final mediaIds = extractMediaIds(data['mediaItems']);
     if (participants.isEmpty ||
         participants.every((p) => deletedSet.contains(p))) {
+      for (final mediaId in mediaIds) {
+        await deleteSharedMedia(mediaId);
+      }
       await ref.delete();
       return;
     }
 
+    for (final mediaId in mediaIds) {
+      await evictLocalSharedMedia(mediaId);
+    }
     final isRecipient = (data['toUid'] as String? ?? '').trim() == uid;
     await ref.update({
       'deletedByUids': FieldValue.arrayUnion([uid]),
@@ -3008,6 +3320,7 @@ class LifeLogRepository {
     String? note,
   }) async {
     final day = dateIso ?? AppDateUtils.todayIso();
+    final existingProof = group.proofOf(uid, day);
     for (final item in mediaItems) {
       final bytes = mediaBytesToSave[item.id];
       if (bytes != null && bytes.isNotEmpty) {
@@ -3016,10 +3329,18 @@ class LifeLogRepository {
           bytes: bytes,
           type: item.type,
           fileName: item.fileName,
+          participantUids: [
+            ...group.memberUids,
+            ...group.invitedUids,
+          ],
         );
       }
     }
-    final existingProof = group.proofOf(uid, day);
+    final keptIds = mediaItems.map((m) => m.id).toSet();
+    final removedProofIds = (existingProof?.mediaItems ?? const [])
+        .map((m) => m.id)
+        .where((id) => id.isNotEmpty && !keptIds.contains(id))
+        .toList();
     final cleanNote = (note ?? '').trim();
     await _disciplineGroupsCol.doc(group.id).update({
       'memberCheckIns.$uid': FieldValue.arrayUnion([day]),
@@ -3033,6 +3354,9 @@ class LifeLogRepository {
       },
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    for (final removedId in removedProofIds) {
+      await deleteSharedMedia(removedId);
+    }
   }
 
   /// Gửi lời mời tham gia Nhóm Thử thách Kỷ luật (chờ đối phương chấp nhận mới vào nhóm).
@@ -3088,11 +3412,11 @@ class LifeLogRepository {
     });
   }
 
-  /// Rời nhóm (nếu là người cuối cùng thì tự xóa nhóm).
+  /// Rời nhóm (nếu là người cuối cùng thì tự xóa nhóm kèm toàn bộ minh chứng `shared_media`).
   Future<void> leaveDisciplineGroup(DisciplineGroupModel group) async {
     final remaining = group.memberUids.where((m) => m != uid).toList();
     if (remaining.isEmpty) {
-      await _disciplineGroupsCol.doc(group.id).delete();
+      await deleteDisciplineGroup(group.id);
       return;
     }
     await _disciplineGroupsCol.doc(group.id).update({
@@ -3102,7 +3426,16 @@ class LifeLogRepository {
   }
 
   Future<void> deleteDisciplineGroup(String groupId) async {
-    await _disciplineGroupsCol.doc(groupId).delete();
+    final ref = _disciplineGroupsCol.doc(groupId);
+    try {
+      final snap = await ref.get();
+      final mediaIds =
+          extractDisciplineProofMediaIds(snap.data()?['memberProofs']);
+      for (final mediaId in mediaIds) {
+        await deleteSharedMedia(mediaId);
+      }
+    } catch (_) {}
+    await ref.delete();
   }
 
   Stream<List<SystemAnnouncementModel>> watchSystemAnnouncements() {
@@ -3316,7 +3649,15 @@ class LifeLogRepository {
   }
 
   Future<void> deleteAdminSupportMessage(String messageId) async {
-    await _adminSupportMessagesCol.doc(messageId).delete();
+    final ref = _adminSupportMessagesCol.doc(messageId);
+    try {
+      final snap = await ref.get();
+      final mediaIds = extractMediaIds(snap.data()?['mediaItems']);
+      for (final mediaId in mediaIds) {
+        await deleteSharedMedia(mediaId);
+      }
+    } catch (_) {}
+    await ref.delete();
   }
 
   // ===========================================================================
@@ -3359,26 +3700,28 @@ class LifeLogRepository {
         id: 'notes',
         title: 'Ghi chú Vĩnh viễn',
         namespace: _noteMediaNamespace,
-        locationNote: 'Lưu cục bộ trên bộ nhớ máy (thư mục note_media)',
+        locationNote: 'Lưu 100% HD gốc trên bộ nhớ máy (thư mục note_media)',
       ),
       (
         id: 'future_letters',
         title: 'Thư gửi Tương lai',
         namespace: _futureLetterMediaNamespace,
-        locationNote: 'Lưu cục bộ trên bộ nhớ máy (thư mục future_letter_media)',
+        locationNote:
+            'Lưu 100% HD gốc trên Cloud Firestore (dạng Blob tối ưu) & cache cục bộ trên máy',
       ),
       (
         id: 'shared',
         title: 'Chia sẻ Bạn bè / Nhóm / Admin',
         namespace: _sharedMediaNamespace,
         locationNote:
-            'Đồng bộ Cloud Firestore (shared_media) & lưu cache cục bộ trên máy',
+            'Đồng bộ 100% HD gốc trên Cloud Firestore (Blob) kèm cache máy; tự xóa hẳn khi 2 bên xóa thư / xóa nhóm',
       ),
       (
         id: 'avatar',
         title: 'Ảnh đại diện',
         namespace: _avatarNamespace,
-        locationNote: 'Lưu cục bộ & đồng bộ trên hồ sơ tài khoản',
+        locationNote:
+            'Bản gốc 100% HD lưu trên bộ nhớ máy (chỉ đồng bộ 1 bản Blob công khai cho bạn bè)',
       ),
     ];
 
