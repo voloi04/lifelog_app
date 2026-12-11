@@ -10,29 +10,41 @@ import '../core/utils/date_utils.dart';
 import '../models/quote_model.dart';
 import 'premium_ui.dart';
 
+enum _PersonalTrashState { trashed, restored, purged }
+
 /// Phần 1: Khung chào ngày mới & Câu truyền cảm hứng tông Baby Blue trong trẻo.
 class QuoteBannerCard extends StatefulWidget {
   const QuoteBannerCard({
     super.key,
     required this.selectedDate,
     required this.personalQuotes,
+    this.deletedPersonalQuotes = const <QuoteModel>[],
     this.dismissedSystemQuoteIds = const <String>{},
+    this.permanentlyDeletedSystemQuoteIds = const <String>{},
     this.systemQuoteExplanations = const <String, String>{},
     this.quotesStream,
+    this.allQuotesStream,
     required this.onAddQuote,
     this.onAddQuoteWithExplanation,
     this.onUpdateQuoteExplanation,
     required this.onDeleteQuote,
+    this.onRestorePersonalQuote,
+    this.onPermanentlyDeletePersonalQuote,
     this.onDismissSystemQuote,
     this.onRestoreSingleSystemQuote,
+    this.onPermanentlyDeleteSystemQuote,
     this.onRestoreSystemQuotes,
+    this.onPermanentlyDeleteAllTrashed,
   });
 
   final String selectedDate;
   final List<QuoteModel> personalQuotes;
+  final List<QuoteModel> deletedPersonalQuotes;
   final Set<String> dismissedSystemQuoteIds;
+  final Set<String> permanentlyDeletedSystemQuoteIds;
   final Map<String, String> systemQuoteExplanations;
   final Stream<List<QuoteModel>>? quotesStream;
+  final Stream<List<QuoteModel>>? allQuotesStream;
   final Future<void> Function(String content, String? author) onAddQuote;
   final Future<void> Function(
     String content,
@@ -45,9 +57,13 @@ class QuoteBannerCard extends StatefulWidget {
     bool resetToDefault,
   })? onUpdateQuoteExplanation;
   final Future<void> Function(String quoteId) onDeleteQuote;
+  final Future<void> Function(String quoteId)? onRestorePersonalQuote;
+  final Future<void> Function(String quoteId)? onPermanentlyDeletePersonalQuote;
   final Future<void> Function(String quoteId)? onDismissSystemQuote;
   final Future<void> Function(String quoteId)? onRestoreSingleSystemQuote;
+  final Future<void> Function(String quoteId)? onPermanentlyDeleteSystemQuote;
   final Future<void> Function()? onRestoreSystemQuotes;
+  final Future<void> Function()? onPermanentlyDeleteAllTrashed;
 
   @override
   State<QuoteBannerCard> createState() => _QuoteBannerCardState();
@@ -55,39 +71,156 @@ class QuoteBannerCard extends StatefulWidget {
 
 class _QuoteBannerCardState extends State<QuoteBannerCard> {
   final _random = math.Random();
+  final ValueNotifier<int> _sheetRevision = ValueNotifier<int>(0);
   QuoteModel? _activeQuote;
   final List<String> _deckIds = <String>[];
   late Set<String> _dismissedSystemIds;
+  late Set<String> _permanentlyDeletedSystemIds;
   late Map<String, String> _systemExplanationOverrides;
   final Map<String, String?> _localPersonalExplanations = <String, String?>{};
+  final Map<String, _PersonalTrashState> _personalTrashOverrides =
+      <String, _PersonalTrashState>{};
+  final Map<String, QuoteModel> _cachedPersonalById = <String, QuoteModel>{};
   int _shuffleTurns = 0;
 
   List<QuoteModel> get _visibleSystemQuotes => kSystemFallbackQuotes
-      .where((q) => !_dismissedSystemIds.contains(q.id))
+      .where(
+        (q) =>
+            !_dismissedSystemIds.contains(q.id) &&
+            !_permanentlyDeletedSystemIds.contains(q.id),
+      )
       .toList();
 
+  List<QuoteModel> get _trashedSystemQuotes => kSystemFallbackQuotes
+      .where(
+        (q) =>
+            _dismissedSystemIds.contains(q.id) &&
+            !_permanentlyDeletedSystemIds.contains(q.id),
+      )
+      .toList();
+
+  List<QuoteModel> _computeActivePersonal(
+    List<QuoteModel> rawActive,
+    List<QuoteModel> rawDeleted,
+  ) {
+    final result = <QuoteModel>[];
+    final seen = <String>{};
+    for (final q in rawActive) {
+      final ov = _personalTrashOverrides[q.id];
+      if (ov == _PersonalTrashState.trashed ||
+          ov == _PersonalTrashState.purged) {
+        continue;
+      }
+      if (seen.add(q.id)) result.add(q);
+    }
+    for (final q in rawDeleted) {
+      if (_personalTrashOverrides[q.id] == _PersonalTrashState.restored &&
+          seen.add(q.id)) {
+        result.add(q.copyWith(clearDeletedAt: true));
+      }
+    }
+    for (final entry in _personalTrashOverrides.entries) {
+      if (entry.value == _PersonalTrashState.restored && seen.add(entry.key)) {
+        final cached = _cachedPersonalById[entry.key];
+        if (cached != null) result.add(cached.copyWith(clearDeletedAt: true));
+      }
+    }
+    return result;
+  }
+
+  List<QuoteModel> _computeTrashedPersonal(
+    List<QuoteModel> rawActive,
+    List<QuoteModel> rawDeleted,
+  ) {
+    final result = <QuoteModel>[];
+    final seen = <String>{};
+    for (final q in rawDeleted) {
+      final ov = _personalTrashOverrides[q.id];
+      if (ov == _PersonalTrashState.restored ||
+          ov == _PersonalTrashState.purged) {
+        continue;
+      }
+      if (seen.add(q.id)) result.add(q);
+    }
+    for (final q in rawActive) {
+      if (_personalTrashOverrides[q.id] == _PersonalTrashState.trashed &&
+          seen.add(q.id)) {
+        result.add(q.copyWith(deletedAt: DateTime.now()));
+      }
+    }
+    for (final entry in _personalTrashOverrides.entries) {
+      if (entry.value == _PersonalTrashState.trashed && seen.add(entry.key)) {
+        final cached = _cachedPersonalById[entry.key];
+        if (cached != null) {
+          result.add(cached.copyWith(deletedAt: DateTime.now()));
+        }
+      }
+    }
+    return result;
+  }
+
+  List<QuoteModel> get _activePersonalQuotes => _computeActivePersonal(
+        widget.personalQuotes,
+        widget.deletedPersonalQuotes,
+      );
+
   List<QuoteModel> get _pool => <QuoteModel>[
-        ...widget.personalQuotes,
+        ..._activePersonalQuotes,
         ..._visibleSystemQuotes,
       ];
+
+  void _scheduleSheetRevision() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _sheetRevision.value += 1;
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _dismissedSystemIds = Set<String>.from(widget.dismissedSystemQuoteIds);
+    _permanentlyDeletedSystemIds =
+        Set<String>.from(widget.permanentlyDeletedSystemQuoteIds);
+    _dismissedSystemIds.removeAll(_permanentlyDeletedSystemIds);
     _systemExplanationOverrides =
         Map<String, String>.from(widget.systemQuoteExplanations);
+    for (final q in widget.personalQuotes) {
+      _cachedPersonalById[q.id] = q;
+    }
+    for (final q in widget.deletedPersonalQuotes) {
+      _cachedPersonalById[q.id] = q;
+    }
     _pickInitialIfNeeded();
+  }
+
+  @override
+  void dispose() {
+    _sheetRevision.dispose();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant QuoteBannerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    bool notifySheets = false;
+    if (!setEquals(
+      oldWidget.permanentlyDeletedSystemQuoteIds,
+      widget.permanentlyDeletedSystemQuoteIds,
+    )) {
+      _permanentlyDeletedSystemIds =
+          Set<String>.from(widget.permanentlyDeletedSystemQuoteIds);
+      _dismissedSystemIds.removeAll(_permanentlyDeletedSystemIds);
+      notifySheets = true;
+    }
     if (!setEquals(
       oldWidget.dismissedSystemQuoteIds,
       widget.dismissedSystemQuoteIds,
     )) {
-      _dismissedSystemIds = Set<String>.from(widget.dismissedSystemQuoteIds);
+      _dismissedSystemIds = Set<String>.from(widget.dismissedSystemQuoteIds)
+        ..removeAll(_permanentlyDeletedSystemIds);
+      notifySheets = true;
     }
     if (!mapEquals(
       oldWidget.systemQuoteExplanations,
@@ -95,20 +228,53 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
     )) {
       _systemExplanationOverrides =
           Map<String, String>.from(widget.systemQuoteExplanations);
+      notifySheets = true;
     }
-    if (oldWidget.personalQuotes != widget.personalQuotes &&
-        _localPersonalExplanations.isNotEmpty) {
-      final oldById = {for (final q in oldWidget.personalQuotes) q.id: q};
-      final newById = {for (final q in widget.personalQuotes) q.id: q};
-      _localPersonalExplanations.removeWhere((id, localVal) {
-        final updated = newById[id];
-        if (updated == null) return true;
-        final prev = oldById[id];
-        return updated.explanation == localVal ||
-            (prev != null && prev.explanation != updated.explanation);
+    if (oldWidget.personalQuotes != widget.personalQuotes ||
+        oldWidget.deletedPersonalQuotes != widget.deletedPersonalQuotes) {
+      final activeIds = <String>{};
+      final deletedIds = <String>{};
+      for (final q in widget.personalQuotes) {
+        activeIds.add(q.id);
+        _cachedPersonalById[q.id] = q;
+      }
+      for (final q in widget.deletedPersonalQuotes) {
+        deletedIds.add(q.id);
+        _cachedPersonalById[q.id] = q;
+      }
+      _personalTrashOverrides.removeWhere((id, state) {
+        switch (state) {
+          case _PersonalTrashState.trashed:
+            return deletedIds.contains(id) && !activeIds.contains(id);
+          case _PersonalTrashState.restored:
+            return activeIds.contains(id) && !deletedIds.contains(id);
+          case _PersonalTrashState.purged:
+            return !activeIds.contains(id) && !deletedIds.contains(id);
+        }
       });
+      if (_localPersonalExplanations.isNotEmpty) {
+        final oldById = {
+          for (final q in oldWidget.personalQuotes) q.id: q,
+          for (final q in oldWidget.deletedPersonalQuotes) q.id: q,
+        };
+        final newById = {
+          for (final q in widget.personalQuotes) q.id: q,
+          for (final q in widget.deletedPersonalQuotes) q.id: q,
+        };
+        _localPersonalExplanations.removeWhere((id, localVal) {
+          final updated = newById[id];
+          if (updated == null) return true;
+          final prev = oldById[id];
+          return updated.explanation == localVal ||
+              (prev != null && prev.explanation != updated.explanation);
+        });
+      }
+      notifySheets = true;
     }
     _pickInitialIfNeeded();
+    if (notifySheets) {
+      _scheduleSheetRevision();
+    }
   }
 
   String _resolveExplanation(QuoteModel quote) {
@@ -176,15 +342,52 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
     }
   }
 
+  Future<void> _handleSoftDeletePersonalQuote(QuoteModel quote) async {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _cachedPersonalById[quote.id] = quote;
+      _personalTrashOverrides[quote.id] = _PersonalTrashState.trashed;
+      _pickInitialIfNeeded();
+    });
+    _sheetRevision.value += 1;
+    await widget.onDeleteQuote(quote.id);
+  }
+
+  Future<void> _handleRestorePersonalQuote(QuoteModel quote) async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _cachedPersonalById[quote.id] = quote;
+      _personalTrashOverrides[quote.id] = _PersonalTrashState.restored;
+      _pickInitialIfNeeded();
+    });
+    _sheetRevision.value += 1;
+    await widget.onRestorePersonalQuote?.call(quote.id);
+  }
+
+  Future<void> _handlePermanentlyDeletePersonalQuote(QuoteModel quote) async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _cachedPersonalById.remove(quote.id);
+      _localPersonalExplanations.remove(quote.id);
+      _personalTrashOverrides[quote.id] = _PersonalTrashState.purged;
+      _pickInitialIfNeeded();
+    });
+    _sheetRevision.value += 1;
+    await widget.onPermanentlyDeletePersonalQuote?.call(quote.id);
+  }
+
   Future<void> _handleDismissSystemQuote(String quoteId) async {
+    HapticFeedback.lightImpact();
     setState(() {
       _dismissedSystemIds = {..._dismissedSystemIds, quoteId};
       _pickInitialIfNeeded();
     });
+    _sheetRevision.value += 1;
     await widget.onDismissSystemQuote?.call(quoteId);
   }
 
   Future<void> _handleRestoreSingleSystemQuote(String quoteId) async {
+    HapticFeedback.selectionClick();
     setState(() {
       _dismissedSystemIds = {
         for (final id in _dismissedSystemIds)
@@ -192,15 +395,62 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
       };
       _pickInitialIfNeeded();
     });
+    _sheetRevision.value += 1;
     await widget.onRestoreSingleSystemQuote?.call(quoteId);
   }
 
-  Future<void> _handleRestoreSystemQuotes() async {
+  Future<void> _handlePermanentlyDeleteSystemQuote(String quoteId) async {
+    HapticFeedback.mediumImpact();
     setState(() {
+      _dismissedSystemIds = {
+        for (final id in _dismissedSystemIds)
+          if (id != quoteId) id,
+      };
+      _permanentlyDeletedSystemIds = {
+        ..._permanentlyDeletedSystemIds,
+        quoteId,
+      };
+      _pickInitialIfNeeded();
+    });
+    _sheetRevision.value += 1;
+    await widget.onPermanentlyDeleteSystemQuote?.call(quoteId);
+  }
+
+  Future<void> _handleRestoreAllTrashed(
+    List<QuoteModel> currentTrashedPersonal,
+  ) async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      for (final q in currentTrashedPersonal) {
+        _cachedPersonalById[q.id] = q;
+        _personalTrashOverrides[q.id] = _PersonalTrashState.restored;
+      }
       _dismissedSystemIds = <String>{};
       _pickInitialIfNeeded();
     });
+    _sheetRevision.value += 1;
     await widget.onRestoreSystemQuotes?.call();
+  }
+
+  Future<void> _handlePermanentlyDeleteAllTrashed(
+    List<QuoteModel> currentTrashedPersonal,
+  ) async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      for (final q in currentTrashedPersonal) {
+        _cachedPersonalById.remove(q.id);
+        _localPersonalExplanations.remove(q.id);
+        _personalTrashOverrides[q.id] = _PersonalTrashState.purged;
+      }
+      _permanentlyDeletedSystemIds = {
+        ..._permanentlyDeletedSystemIds,
+        ..._dismissedSystemIds,
+      };
+      _dismissedSystemIds = <String>{};
+      _pickInitialIfNeeded();
+    });
+    _sheetRevision.value += 1;
+    await widget.onPermanentlyDeleteAllTrashed?.call();
   }
 
   Future<void> _handleUpdateExplanation(
@@ -348,9 +598,15 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => _QuoteVaultSheet(
-        personalQuotes: widget.personalQuotes,
-        initialDismissedSystemIds: _dismissedSystemIds,
+        stateRevision: _sheetRevision,
+        fallbackActivePersonal: widget.personalQuotes,
+        fallbackDeletedPersonal: widget.deletedPersonalQuotes,
         quotesStream: widget.quotesStream,
+        allQuotesStream: widget.allQuotesStream,
+        resolveActivePersonal: _computeActivePersonal,
+        resolveTrashedPersonal: _computeTrashedPersonal,
+        getVisibleSystemQuotes: () => _visibleSystemQuotes,
+        getTrashedSystemQuotes: () => _trashedSystemQuotes,
         onSelectQuote: (q) {
           setState(() => _activeQuote = q);
           Navigator.pop(ctx);
@@ -370,10 +626,14 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
             await widget.onAddQuote(content, author);
           }
         },
-        onDeleteQuote: widget.onDeleteQuote,
+        onSoftDeletePersonalQuote: _handleSoftDeletePersonalQuote,
+        onRestorePersonalQuote: _handleRestorePersonalQuote,
+        onPermanentlyDeletePersonalQuote: _handlePermanentlyDeletePersonalQuote,
         onDismissSystemQuote: _handleDismissSystemQuote,
         onRestoreSingleSystemQuote: _handleRestoreSingleSystemQuote,
-        onRestoreSystemQuotes: _handleRestoreSystemQuotes,
+        onPermanentlyDeleteSystemQuote: _handlePermanentlyDeleteSystemQuote,
+        onRestoreAllTrashed: _handleRestoreAllTrashed,
+        onPermanentlyDeleteAllTrashed: _handlePermanentlyDeleteAllTrashed,
       ),
     );
   }
@@ -381,7 +641,8 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final usingPersonal = widget.personalQuotes.isNotEmpty;
+    final activePersonal = _activePersonalQuotes;
+    final usingPersonal = activePersonal.isNotEmpty;
     final pool = _pool;
     final QuoteModel? quote =
         _activeQuote ?? (pool.isNotEmpty ? pool.first : null);
@@ -515,7 +776,7 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                         ),
                         child: Text(
                           usingPersonal
-                              ? 'Cá nhân (${widget.personalQuotes.length})'
+                              ? 'Cá nhân (${activePersonal.length})'
                               : 'Hệ thống',
                           style: TextStyle(
                             fontSize: 10.5,
@@ -718,21 +979,43 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
 
 class _QuoteVaultSheet extends StatefulWidget {
   const _QuoteVaultSheet({
-    required this.personalQuotes,
-    required this.initialDismissedSystemIds,
+    required this.stateRevision,
+    required this.fallbackActivePersonal,
+    required this.fallbackDeletedPersonal,
     this.quotesStream,
+    this.allQuotesStream,
+    required this.resolveActivePersonal,
+    required this.resolveTrashedPersonal,
+    required this.getVisibleSystemQuotes,
+    required this.getTrashedSystemQuotes,
     required this.onSelectQuote,
     required this.onViewQuote,
     required this.onAddQuote,
-    required this.onDeleteQuote,
+    required this.onSoftDeletePersonalQuote,
+    required this.onRestorePersonalQuote,
+    required this.onPermanentlyDeletePersonalQuote,
     required this.onDismissSystemQuote,
     required this.onRestoreSingleSystemQuote,
-    required this.onRestoreSystemQuotes,
+    required this.onPermanentlyDeleteSystemQuote,
+    required this.onRestoreAllTrashed,
+    required this.onPermanentlyDeleteAllTrashed,
   });
 
-  final List<QuoteModel> personalQuotes;
-  final Set<String> initialDismissedSystemIds;
+  final ValueListenable<int> stateRevision;
+  final List<QuoteModel> fallbackActivePersonal;
+  final List<QuoteModel> fallbackDeletedPersonal;
   final Stream<List<QuoteModel>>? quotesStream;
+  final Stream<List<QuoteModel>>? allQuotesStream;
+  final List<QuoteModel> Function(
+    List<QuoteModel> rawActive,
+    List<QuoteModel> rawDeleted,
+  ) resolveActivePersonal;
+  final List<QuoteModel> Function(
+    List<QuoteModel> rawActive,
+    List<QuoteModel> rawDeleted,
+  ) resolveTrashedPersonal;
+  final List<QuoteModel> Function() getVisibleSystemQuotes;
+  final List<QuoteModel> Function() getTrashedSystemQuotes;
   final void Function(QuoteModel quote) onSelectQuote;
   final void Function(QuoteModel quote) onViewQuote;
   final Future<void> Function(
@@ -740,10 +1023,17 @@ class _QuoteVaultSheet extends StatefulWidget {
     String? author,
     String? explanation,
   ) onAddQuote;
-  final Future<void> Function(String quoteId) onDeleteQuote;
+  final Future<void> Function(QuoteModel quote) onSoftDeletePersonalQuote;
+  final Future<void> Function(QuoteModel quote) onRestorePersonalQuote;
+  final Future<void> Function(QuoteModel quote)
+      onPermanentlyDeletePersonalQuote;
   final Future<void> Function(String quoteId) onDismissSystemQuote;
   final Future<void> Function(String quoteId) onRestoreSingleSystemQuote;
-  final Future<void> Function() onRestoreSystemQuotes;
+  final Future<void> Function(String quoteId) onPermanentlyDeleteSystemQuote;
+  final Future<void> Function(List<QuoteModel> trashedPersonal)
+      onRestoreAllTrashed;
+  final Future<void> Function(List<QuoteModel> trashedPersonal)
+      onPermanentlyDeleteAllTrashed;
 
   @override
   State<_QuoteVaultSheet> createState() => _QuoteVaultSheetState();
@@ -753,15 +1043,8 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
   final _contentCtrl = TextEditingController();
   final _authorCtrl = TextEditingController();
   final _explanationCtrl = TextEditingController();
-  late Set<String> _dismissedSystemIds;
   bool _showExplanationInput = false;
   bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _dismissedSystemIds = Set<String>.from(widget.initialDismissedSystemIds);
-  }
 
   @override
   void dispose() {
@@ -769,6 +1052,33 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
     _authorCtrl.dispose();
     _explanationCtrl.dispose();
     super.dispose();
+  }
+
+  ({List<QuoteModel> rawActive, List<QuoteModel> rawDeleted}) _splitSnapshot(
+    List<QuoteModel>? data,
+  ) {
+    if (widget.allQuotesStream != null) {
+      final list = data ??
+          <QuoteModel>[
+            ...widget.fallbackActivePersonal,
+            ...widget.fallbackDeletedPersonal,
+          ];
+      return (
+        rawActive: list.where((q) => !q.isDeleted).toList(),
+        rawDeleted: list.where((q) => q.isDeleted).toList(),
+      );
+    }
+    if (widget.quotesStream != null) {
+      final list = data ?? widget.fallbackActivePersonal;
+      return (
+        rawActive: list.where((q) => !q.isDeleted).toList(),
+        rawDeleted: widget.fallbackDeletedPersonal,
+      );
+    }
+    return (
+      rawActive: widget.fallbackActivePersonal,
+      rawDeleted: widget.fallbackDeletedPersonal,
+    );
   }
 
   Future<void> _submit() async {
@@ -794,43 +1104,40 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
     }
   }
 
-  Future<void> _deleteSystemQuote(String quoteId) async {
-    HapticFeedback.lightImpact();
-    setState(() {
-      _dismissedSystemIds = {..._dismissedSystemIds, quoteId};
-    });
-    await widget.onDismissSystemQuote(quoteId);
-  }
-
-  Future<void> _restoreSingleSystemQuote(String quoteId) async {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _dismissedSystemIds = {
-        for (final id in _dismissedSystemIds)
-          if (id != quoteId) id,
-      };
-    });
-    await widget.onRestoreSingleSystemQuote(quoteId);
-  }
-
-  Future<void> _restoreAllSystemQuotes() async {
-    HapticFeedback.selectionClick();
-    setState(() => _dismissedSystemIds = <String>{});
-    await widget.onRestoreSystemQuotes();
-  }
-
-  void _openDismissedSystemQuotesSheet() {
+  void _openTrashedQuotesSheet() {
     HapticFeedback.selectionClick();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _DismissedSystemQuotesSheet(
-        initialDismissedIds: _dismissedSystemIds,
+      builder: (_) => _TrashedQuotesSheet(
+        stateRevision: widget.stateRevision,
+        stream: widget.allQuotesStream ?? widget.quotesStream,
+        initialData: widget.allQuotesStream != null
+            ? <QuoteModel>[
+                ...widget.fallbackActivePersonal,
+                ...widget.fallbackDeletedPersonal,
+              ]
+            : widget.fallbackActivePersonal,
+        splitSnapshot: _splitSnapshot,
+        resolveTrashedPersonal: widget.resolveTrashedPersonal,
+        getTrashedSystemQuotes: widget.getTrashedSystemQuotes,
         onViewQuote: widget.onViewQuote,
-        onRestoreSingle: _restoreSingleSystemQuote,
-        onRestoreAll: _restoreAllSystemQuotes,
+        onRestoreSingle: (quote) {
+          if (quote.isSystem) {
+            return widget.onRestoreSingleSystemQuote(quote.id);
+          }
+          return widget.onRestorePersonalQuote(quote);
+        },
+        onPermanentDeleteSingle: (quote) {
+          if (quote.isSystem) {
+            return widget.onPermanentlyDeleteSystemQuote(quote.id);
+          }
+          return widget.onPermanentlyDeletePersonalQuote(quote);
+        },
+        onRestoreAll: widget.onRestoreAllTrashed,
+        onPermanentDeleteAll: widget.onPermanentlyDeleteAllTrashed,
       ),
     );
   }
@@ -840,401 +1147,467 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final surface = Theme.of(context).colorScheme.surface;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeStream = widget.allQuotesStream ?? widget.quotesStream;
+    final initialStreamData = widget.allQuotesStream != null
+        ? <QuoteModel>[
+            ...widget.fallbackActivePersonal,
+            ...widget.fallbackDeletedPersonal,
+          ]
+        : widget.fallbackActivePersonal;
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 40),
-      child: Material(
-        color: surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade400.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Kho câu truyền cảm hứng của bạn',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  if (_dismissedSystemIds.isNotEmpty)
-                    BouncyTap(
-                      scaleDown: 0.94,
-                      onTap: _openDismissedSystemQuotesSheet,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.aquaSplash.withValues(alpha: 0.18)
-                              : AppTheme.aquaSplashSoft,
-                          borderRadius: BorderRadius.circular(99),
-                          border: Border.all(
-                            color: AppTheme.aquaSplash.withValues(alpha: 0.65),
+    return StreamBuilder<List<QuoteModel>>(
+      stream: activeStream,
+      initialData: initialStreamData,
+      builder: (context, snapshot) {
+        return ListenableBuilder(
+          listenable: widget.stateRevision,
+          builder: (context, _) {
+            final split = _splitSnapshot(snapshot.data);
+            final personal = widget.resolveActivePersonal(
+              split.rawActive,
+              split.rawDeleted,
+            );
+            final trashedPersonal = widget.resolveTrashedPersonal(
+              split.rawActive,
+              split.rawDeleted,
+            );
+            final visibleSystem = widget.getVisibleSystemQuotes();
+            final trashedSystem = widget.getTrashedSystemQuotes();
+            final totalTrashed = trashedPersonal.length + trashedSystem.length;
+            final combined = <QuoteModel>[
+              ...personal,
+              ...visibleSystem,
+            ];
+
+            return Padding(
+              padding: const EdgeInsets.only(top: 40),
+              child: Material(
+                color: surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(30)),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade400.withValues(alpha: 0.4),
+                            borderRadius: BorderRadius.circular(99),
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.restore_rounded,
-                              size: 13.5,
-                              color: isDark
-                                  ? AppTheme.aquaSplash
-                                  : AppTheme.aquaSplashDeep,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Khôi phục (${_dismissedSystemIds.length})',
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Kho câu truyền cảm hứng của bạn',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: isDark
-                                    ? AppTheme.aquaSplash
-                                    : AppTheme.aquaSplashDeep,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Chạm câu để chọn, bấm biểu tượng mắt để xem hoặc chỉnh lời giải thích.',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _contentCtrl,
-                maxLines: 2,
-                maxLength: 300,
-                decoration: const InputDecoration(
-                  hintText: 'Viết câu nói truyền động lực cho riêng bạn...',
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _authorCtrl,
-                      maxLength: 80,
-                      decoration: const InputDecoration(
-                        hintText: 'Tác giả / Nguồn (tùy chọn)',
-                        counterText: '',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: _saving ? null : _submit,
-                    icon: const Icon(
-                      Icons.add_rounded,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                    label: const Text(
-                      'Lưu',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.aquaSplashDeep,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 15,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: InkWell(
-                  onTap: () => setState(
-                    () => _showExplanationInput = !_showExplanationInput,
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _showExplanationInput
-                              ? Icons.expand_less_rounded
-                              : Icons.edit_note_rounded,
-                          size: 16,
-                          color: isDark
-                              ? AppTheme.babyBlueMid
-                              : AppTheme.primaryDeep,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          _showExplanationInput
-                              ? 'Ẩn ô lời giải thích'
-                              : 'Thêm lời giải thích (tùy chọn)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: isDark
-                                ? AppTheme.babyBlueMid
-                                : AppTheme.primaryDeep,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (_showExplanationInput) ...[
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _explanationCtrl,
-                  maxLines: 2,
-                  maxLength: 600,
-                  decoration: const InputDecoration(
-                    hintText:
-                        'Ý nghĩa hoặc cảm nhận riêng (chỉ hiện khi bấm nút mắt xem)...',
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Flexible(
-                child: StreamBuilder<List<QuoteModel>>(
-                  stream: widget.quotesStream,
-                  initialData: widget.personalQuotes,
-                  builder: (context, snapshot) {
-                    final personal = snapshot.data ?? widget.personalQuotes;
-                    final visibleSystem = kSystemFallbackQuotes
-                        .where((q) => !_dismissedSystemIds.contains(q.id))
-                        .toList();
-                    final combined = <QuoteModel>[
-                      ...personal,
-                      ...visibleSystem,
-                    ];
-                    if (combined.isEmpty) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 28,
-                          horizontal: 16,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.darkSubtleSurface
-                              : AppTheme.lightSubtleSurface,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: isDark
-                                ? AppTheme.darkBorder
-                                : AppTheme.lightBorder,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.format_quote_rounded,
-                              size: 30,
-                              color: Colors.grey.shade400,
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Chưa còn câu nói nào trong kho',
-                              style: TextStyle(
-                                fontSize: 13.5,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Bạn có thể tự viết câu yêu thích phía trên hoặc khôi phục lại bộ câu mặc định.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                    return ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: combined.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final q = combined[index];
-                        return InkWell(
-                          onTap: () => widget.onSelectQuote(q),
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            padding: const EdgeInsets.fromLTRB(13, 12, 6, 12),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppTheme.darkSubtleSurface
-                                  : AppTheme.lightSubtleSurface,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: q.isSystem
-                                    ? (isDark
-                                        ? AppTheme.darkBorder
-                                        : AppTheme.lightBorder)
-                                    : AppTheme.primaryBrand
-                                        .withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '“${q.content}”',
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          height: 1.38,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Row(
-                                        children: [
-                                          if (q.author != null &&
-                                              q.author!.isNotEmpty)
-                                            Flexible(
-                                              child: Text(
-                                                '— ${q.author}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: q.isSystem
-                                                      ? AppTheme.primaryDeep
-                                                      : Colors.grey.shade500,
-                                                ),
-                                              ),
-                                            ),
-                                          if (q.isSystem) ...[
-                                            if (q.author != null &&
-                                                q.author!.isNotEmpty)
-                                              const SizedBox(width: 6),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 6,
-                                                vertical: 1.5,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: isDark
-                                                    ? Colors.white
-                                                        .withValues(alpha: 0.08)
-                                                    : AppTheme.babyBlueSoft
-                                                        .withValues(alpha: 0.8),
-                                                borderRadius:
-                                                    BorderRadius.circular(99),
-                                              ),
-                                              child: Text(
-                                                'Mặc định',
-                                                style: TextStyle(
-                                                  fontSize: 9.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: isDark
-                                                      ? AppTheme.babyBlueMid
-                                                      : AppTheme.primaryDeep,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
+                          ),
+                          if (totalTrashed > 0)
+                            BouncyTap(
+                              scaleDown: 0.94,
+                              onTap: _openTrashedQuotesSheet,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? AppTheme.aquaSplash
+                                          .withValues(alpha: 0.18)
+                                      : AppTheme.aquaSplashSoft,
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: AppTheme.aquaSplash
+                                        .withValues(alpha: 0.65),
                                   ),
                                 ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.restore_rounded,
+                                      size: 13.5,
+                                      color: isDark
+                                          ? AppTheme.aquaSplash
+                                          : AppTheme.aquaSplashDeep,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Khôi phục ($totalTrashed)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDark
+                                            ? AppTheme.aquaSplash
+                                            : AppTheme.aquaSplashDeep,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Chạm câu để chọn, bấm mắt để xem/sửa giải thích. Xóa lần 1 sẽ chuyển vào mục Khôi phục.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade500,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _contentCtrl,
+                        maxLines: 2,
+                        maxLength: 300,
+                        decoration: const InputDecoration(
+                          hintText:
+                              'Viết câu nói truyền động lực cho riêng bạn...',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _authorCtrl,
+                              maxLength: 80,
+                              decoration: const InputDecoration(
+                                hintText: 'Tác giả / Nguồn (tùy chọn)',
+                                counterText: '',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: _saving ? null : _submit,
+                            icon: const Icon(
+                              Icons.add_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                            label: const Text(
+                              'Lưu',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.aquaSplashDeep,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 15,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          onTap: () => setState(
+                            () =>
+                                _showExplanationInput = !_showExplanationInput,
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _showExplanationInput
+                                      ? Icons.expand_less_rounded
+                                      : Icons.edit_note_rounded,
+                                  size: 16,
+                                  color: isDark
+                                      ? AppTheme.babyBlueMid
+                                      : AppTheme.primaryDeep,
+                                ),
                                 const SizedBox(width: 4),
-                                IconButton(
-                                  tooltip: 'Xem chi tiết & giải thích',
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
-                                  ),
-                                  onPressed: () => widget.onViewQuote(q),
-                                  icon: Icon(
-                                    Icons.visibility_outlined,
-                                    size: 20,
+                                Text(
+                                  _showExplanationInput
+                                      ? 'Ẩn ô lời giải thích'
+                                      : 'Thêm lời giải thích (tùy chọn)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
                                     color: isDark
                                         ? AppTheme.babyBlueMid
                                         : AppTheme.primaryDeep,
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: q.isSystem
-                                      ? 'Xóa câu mặc định này'
-                                      : 'Xóa câu nói',
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 36,
-                                    minHeight: 36,
-                                  ),
-                                  onPressed: () {
-                                    if (q.isSystem) {
-                                      _deleteSystemQuote(q.id);
-                                    } else {
-                                      widget.onDeleteQuote(q.id);
-                                    }
-                                  },
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 20,
-                                    color: AppTheme.accentCoral,
-                                  ),
-                                ),
                               ],
                             ),
                           ),
-                        );
-                      },
-                    );
-                  },
+                        ),
+                      ),
+                      if (_showExplanationInput) ...[
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _explanationCtrl,
+                          maxLines: 2,
+                          maxLength: 600,
+                          decoration: const InputDecoration(
+                            hintText:
+                                'Ý nghĩa hoặc cảm nhận riêng (chỉ hiện khi bấm nút mắt xem)...',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Flexible(
+                        child: combined.isEmpty
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 28,
+                                  horizontal: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? AppTheme.darkSubtleSurface
+                                      : AppTheme.lightSubtleSurface,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? AppTheme.darkBorder
+                                        : AppTheme.lightBorder,
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.format_quote_rounded,
+                                      size: 30,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'Chưa còn câu nói nào trong kho',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      totalTrashed > 0
+                                          ? 'Bạn có thể tự viết câu mới phía trên hoặc mở mục Khôi phục để lấy lại câu đã xóa.'
+                                          : 'Bạn có thể tự viết câu yêu thích phía trên để lưu vào kho của mình.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : ListView.separated(
+                                shrinkWrap: true,
+                                itemCount: combined.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (context, index) {
+                                  final q = combined[index];
+                                  return InkWell(
+                                    onTap: () => widget.onSelectQuote(q),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        13,
+                                        12,
+                                        6,
+                                        12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? AppTheme.darkSubtleSurface
+                                            : AppTheme.lightSubtleSurface,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: q.isSystem
+                                              ? (isDark
+                                                  ? AppTheme.darkBorder
+                                                  : AppTheme.lightBorder)
+                                              : AppTheme.primaryBrand
+                                                  .withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  '“${q.content}”',
+                                                  maxLines: 3,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w600,
+                                                    height: 1.38,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 5),
+                                                Row(
+                                                  children: [
+                                                    if (q.author != null &&
+                                                        q.author!.isNotEmpty)
+                                                      Flexible(
+                                                        child: Text(
+                                                          '— ${q.author}',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: q.isSystem
+                                                                ? AppTheme
+                                                                    .primaryDeep
+                                                                : Colors.grey
+                                                                    .shade500,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    if (q.isSystem) ...[
+                                                      if (q.author != null &&
+                                                          q.author!.isNotEmpty)
+                                                        const SizedBox(
+                                                          width: 6,
+                                                        ),
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 1.5,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: isDark
+                                                              ? Colors.white
+                                                                  .withValues(
+                                                                    alpha: 0.08,
+                                                                  )
+                                                              : AppTheme
+                                                                  .babyBlueSoft
+                                                                  .withValues(
+                                                                    alpha: 0.8,
+                                                                  ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(99),
+                                                        ),
+                                                        child: Text(
+                                                          'Mặc định',
+                                                          style: TextStyle(
+                                                            fontSize: 9.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: isDark
+                                                                ? AppTheme
+                                                                    .babyBlueMid
+                                                                : AppTheme
+                                                                    .primaryDeep,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          IconButton(
+                                            tooltip:
+                                                'Xem chi tiết & giải thích',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 36,
+                                              minHeight: 36,
+                                            ),
+                                            onPressed: () =>
+                                                widget.onViewQuote(q),
+                                            icon: Icon(
+                                              Icons.visibility_outlined,
+                                              size: 20,
+                                              color: isDark
+                                                  ? AppTheme.babyBlueMid
+                                                  : AppTheme.primaryDeep,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: q.isSystem
+                                                ? 'Xóa câu mặc định này'
+                                                : 'Xóa câu nói',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 36,
+                                              minHeight: 36,
+                                            ),
+                                            onPressed: () {
+                                              if (q.isSystem) {
+                                                widget
+                                                    .onDismissSystemQuote(q.id);
+                                              } else {
+                                                widget
+                                                    .onSoftDeletePersonalQuote(
+                                                  q,
+                                                );
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 20,
+                                              color: AppTheme.accentCoral,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -1460,51 +1833,121 @@ class _EditQuoteExplanationSheetState
   }
 }
 
-class _DismissedSystemQuotesSheet extends StatefulWidget {
-  const _DismissedSystemQuotesSheet({
-    required this.initialDismissedIds,
+class _TrashedQuotesSheet extends StatelessWidget {
+  const _TrashedQuotesSheet({
+    required this.stateRevision,
+    required this.stream,
+    required this.initialData,
+    required this.splitSnapshot,
+    required this.resolveTrashedPersonal,
+    required this.getTrashedSystemQuotes,
     required this.onViewQuote,
     required this.onRestoreSingle,
+    required this.onPermanentDeleteSingle,
     required this.onRestoreAll,
+    required this.onPermanentDeleteAll,
   });
 
-  final Set<String> initialDismissedIds;
+  final ValueListenable<int> stateRevision;
+  final Stream<List<QuoteModel>>? stream;
+  final List<QuoteModel> initialData;
+  final ({List<QuoteModel> rawActive, List<QuoteModel> rawDeleted}) Function(
+    List<QuoteModel>? data,
+  ) splitSnapshot;
+  final List<QuoteModel> Function(
+    List<QuoteModel> rawActive,
+    List<QuoteModel> rawDeleted,
+  ) resolveTrashedPersonal;
+  final List<QuoteModel> Function() getTrashedSystemQuotes;
   final void Function(QuoteModel quote) onViewQuote;
-  final Future<void> Function(String quoteId) onRestoreSingle;
-  final Future<void> Function() onRestoreAll;
+  final Future<void> Function(QuoteModel quote) onRestoreSingle;
+  final Future<void> Function(QuoteModel quote) onPermanentDeleteSingle;
+  final Future<void> Function(List<QuoteModel> trashedPersonal) onRestoreAll;
+  final Future<void> Function(List<QuoteModel> trashedPersonal)
+      onPermanentDeleteAll;
 
-  @override
-  State<_DismissedSystemQuotesSheet> createState() =>
-      _DismissedSystemQuotesSheetState();
-}
-
-class _DismissedSystemQuotesSheetState
-    extends State<_DismissedSystemQuotesSheet> {
-  late Set<String> _dismissedIds;
-
-  @override
-  void initState() {
-    super.initState();
-    _dismissedIds = Set<String>.from(widget.initialDismissedIds);
-  }
-
-  Future<void> _restoreOne(String quoteId) async {
-    setState(() {
-      _dismissedIds = {
-        for (final id in _dismissedIds)
-          if (id != quoteId) id,
-      };
-    });
-    await widget.onRestoreSingle(quoteId);
-    if (_dismissedIds.isEmpty && mounted) {
+  Future<void> _confirmAndDeleteSingle(
+    BuildContext context,
+    QuoteModel quote,
+    int totalBeforeDelete,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text(
+          'Xóa vĩnh viễn câu nói?',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          '“${quote.content}”\n\nSau khi xóa lần này, câu nói sẽ biến mất hẳn và không còn nằm trong mục Khôi phục.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.accentCoral,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text(
+              'Xóa vĩnh viễn',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await onPermanentDeleteSingle(quote);
+    if (totalBeforeDelete <= 1 && context.mounted) {
       Navigator.pop(context);
     }
   }
 
-  Future<void> _restoreAll() async {
-    setState(() => _dismissedIds = <String>{});
-    await widget.onRestoreAll();
-    if (mounted) {
+  Future<void> _confirmAndDeleteAll(
+    BuildContext context,
+    List<QuoteModel> trashedPersonal,
+    int totalCount,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(
+          'Xóa vĩnh viễn tất cả ($totalCount)?',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Toàn bộ $totalCount câu nói đang nằm trong mục Khôi phục sẽ biến mất hẳn và không thể lấy lại.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.accentCoral,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text(
+              'Xóa tất cả',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await onPermanentDeleteAll(trashedPersonal);
+    if (context.mounted) {
       Navigator.pop(context);
     }
   }
@@ -1513,229 +1956,418 @@ class _DismissedSystemQuotesSheetState
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = Theme.of(context).colorScheme.surface;
-    final maxH = MediaQuery.of(context).size.height * 0.82;
-    final dismissedQuotes = kSystemFallbackQuotes
-        .where((q) => _dismissedIds.contains(q.id))
-        .toList();
+    final maxH = MediaQuery.of(context).size.height * 0.84;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxH),
-      child: Material(
-        color: surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade400.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppTheme.aquaSplash.withValues(alpha: 0.16),
-                    ),
-                    child: Icon(
-                      Icons.restore_rounded,
-                      size: 19,
-                      color: isDark
-                          ? AppTheme.aquaSplash
-                          : AppTheme.aquaSplashDeep,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Câu mặc định đã xóa (${dismissedQuotes.length})',
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
+    return StreamBuilder<List<QuoteModel>>(
+      stream: stream,
+      initialData: initialData,
+      builder: (context, snapshot) {
+        return ListenableBuilder(
+          listenable: stateRevision,
+          builder: (context, _) {
+            final split = splitSnapshot(snapshot.data);
+            final trashedPersonal = resolveTrashedPersonal(
+              split.rawActive,
+              split.rawDeleted,
+            );
+            final trashedSystem = getTrashedSystemQuotes();
+            final trashedAll = <QuoteModel>[
+              ...trashedPersonal,
+              ...trashedSystem,
+            ];
+
+            return ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxH),
+              child: Material(
+                color: surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(30)),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade400.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(99),
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Xem từng câu để khôi phục riêng hoặc đưa tất cả trở lại.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: Colors.grey.shade500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Flexible(
-                child: dismissedQuotes.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Text(
-                          'Không còn câu mặc định nào bị xóa.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey.shade500,
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: dismissedQuotes.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final q = dismissedQuotes[index];
-                          return Container(
-                            padding: const EdgeInsets.fromLTRB(13, 11, 10, 11),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
                             decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppTheme.darkSubtleSurface
-                                  : AppTheme.lightSubtleSurface,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isDark
-                                    ? AppTheme.darkBorder
-                                    : AppTheme.lightBorder,
-                              ),
+                              shape: BoxShape.circle,
+                              color:
+                                  AppTheme.aquaSplash.withValues(alpha: 0.16),
                             ),
-                            child: Row(
+                            child: Icon(
+                              Icons.restore_rounded,
+                              size: 19,
+                              color: isDark
+                                  ? AppTheme.aquaSplash
+                                  : AppTheme.aquaSplashDeep,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '“${q.content}”',
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          height: 1.38,
-                                        ),
-                                      ),
-                                      if (q.author != null &&
-                                          q.author!.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          '— ${q.author}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppTheme.primaryDeep,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+                                Text(
+                                  'Khôi phục câu đã xóa (${trashedAll.length})',
+                                  style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                IconButton(
-                                  tooltip: 'Xem chi tiết & giải thích',
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 34,
-                                    minHeight: 34,
-                                  ),
-                                  onPressed: () => widget.onViewQuote(q),
-                                  icon: Icon(
-                                    Icons.visibility_outlined,
-                                    size: 19,
-                                    color: isDark
-                                        ? AppTheme.babyBlueMid
-                                        : AppTheme.primaryDeep,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                OutlinedButton(
-                                  onPressed: () => _restoreOne(q.id),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: isDark
-                                        ? AppTheme.aquaSplash
-                                        : AppTheme.aquaSplashDeep,
-                                    side: BorderSide(
-                                      color: AppTheme.aquaSplash
-                                          .withValues(alpha: 0.7),
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 8,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(11),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Khôi phục',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Khôi phục từng câu hoặc bấm Xóa hẳn để xóa vĩnh viễn.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade500,
                                   ),
                                 ),
                               ],
                             ),
-                          );
-                        },
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
                       ),
-              ),
-              if (dismissedQuotes.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: _restoreAll,
-                  icon: const Icon(
-                    Icons.restore_rounded,
-                    size: 18,
-                    color: Colors.white,
-                  ),
-                  label: Text(
-                    'Khôi phục tất cả (${dismissedQuotes.length})',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.aquaSplashDeep,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: trashedAll.isEmpty
+                            ? Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 24),
+                                child: Text(
+                                  'Không còn câu nói nào trong mục Khôi phục.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              )
+                            : ListView.separated(
+                                shrinkWrap: true,
+                                itemCount: trashedAll.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (context, index) {
+                                  final q = trashedAll[index];
+                                  return Container(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      13,
+                                      11,
+                                      13,
+                                      10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppTheme.darkSubtleSurface
+                                          : AppTheme.lightSubtleSurface,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: q.isSystem
+                                            ? (isDark
+                                                ? AppTheme.darkBorder
+                                                : AppTheme.lightBorder)
+                                            : AppTheme.primaryBrand
+                                                .withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '“${q.content}”',
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.38,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Row(
+                                          children: [
+                                            if (q.author != null &&
+                                                q.author!.isNotEmpty) ...[
+                                              Flexible(
+                                                child: Text(
+                                                  '— ${q.author}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: q.isSystem
+                                                        ? AppTheme.primaryDeep
+                                                        : Colors.grey.shade500,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 1.5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: q.isSystem
+                                                    ? (isDark
+                                                        ? Colors.white
+                                                            .withValues(
+                                                              alpha: 0.08,
+                                                            )
+                                                        : AppTheme.babyBlueSoft
+                                                            .withValues(
+                                                              alpha: 0.85,
+                                                            ))
+                                                    : AppTheme.cutePink
+                                                        .withValues(
+                                                          alpha: isDark
+                                                              ? 0.22
+                                                              : 0.16,
+                                                        ),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: Text(
+                                                q.isSystem
+                                                    ? 'Mặc định'
+                                                    : 'Cá nhân',
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: q.isSystem
+                                                      ? (isDark
+                                                          ? AppTheme.babyBlueMid
+                                                          : AppTheme
+                                                              .primaryDeep)
+                                                      : (isDark
+                                                          ? AppTheme.cutePink
+                                                          : AppTheme
+                                                              .cutePinkDeep),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          children: [
+                                            IconButton(
+                                              tooltip:
+                                                  'Xem chi tiết & giải thích',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 34,
+                                                minHeight: 34,
+                                              ),
+                                              onPressed: () => onViewQuote(q),
+                                              icon: Icon(
+                                                Icons.visibility_outlined,
+                                                size: 19,
+                                                color: isDark
+                                                    ? AppTheme.babyBlueMid
+                                                    : AppTheme.primaryDeep,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            OutlinedButton.icon(
+                                              onPressed: () async {
+                                                await onRestoreSingle(q);
+                                                if (trashedAll.length <= 1 &&
+                                                    context.mounted) {
+                                                  Navigator.pop(context);
+                                                }
+                                              },
+                                              icon: const Icon(
+                                                Icons.restore_rounded,
+                                                size: 14.5,
+                                              ),
+                                              label: const Text(
+                                                'Khôi phục',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: isDark
+                                                    ? AppTheme.aquaSplash
+                                                    : AppTheme.aquaSplashDeep,
+                                                side: BorderSide(
+                                                  color: AppTheme.aquaSplash
+                                                      .withValues(alpha: 0.7),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 7,
+                                                ),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  _confirmAndDeleteSingle(
+                                                context,
+                                                q,
+                                                trashedAll.length,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.delete_forever_rounded,
+                                                size: 15,
+                                              ),
+                                              label: const Text(
+                                                'Xóa hẳn',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor:
+                                                    AppTheme.accentCoral,
+                                                side: BorderSide(
+                                                  color: AppTheme.accentCoral
+                                                      .withValues(alpha: 0.6),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 7,
+                                                ),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .shrinkWrap,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                      if (trashedAll.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _confirmAndDeleteAll(
+                                  context,
+                                  trashedPersonal,
+                                  trashedAll.length,
+                                ),
+                                icon: const Icon(
+                                  Icons.delete_sweep_rounded,
+                                  size: 17,
+                                ),
+                                label: const Text(
+                                  'Xóa tất cả',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.accentCoral,
+                                  side: BorderSide(
+                                    color: AppTheme.accentCoral
+                                        .withValues(alpha: 0.65),
+                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 13),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: FilledButton.icon(
+                                onPressed: () async {
+                                  await onRestoreAll(trashedPersonal);
+                                  if (context.mounted) {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.restore_rounded,
+                                  size: 18,
+                                  color: Colors.white,
+                                ),
+                                label: Text(
+                                  'Khôi phục tất cả (${trashedAll.length})',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.aquaSplashDeep,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 13),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
-      ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

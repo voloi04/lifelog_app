@@ -479,11 +479,16 @@ class LifeLogRepository {
   // PHẦN 1: KHO CÂU TRUYỀN CẢM HỨNG CÁ NHÂN
   // ===========================================================================
 
-  Stream<List<QuoteModel>> watchQuotes() {
+  Stream<List<QuoteModel>> watchAllQuotes() {
     return _quotesCol
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((snap) => snap.docs.map(QuoteModel.fromDoc).toList());
+  }
+
+  Stream<List<QuoteModel>> watchQuotes() {
+    return watchAllQuotes()
+        .map((items) => items.where((q) => !q.isDeleted).toList());
   }
 
   Future<void> addQuote({
@@ -512,6 +517,21 @@ class LifeLogRepository {
     });
   }
 
+  /// Xóa lần 1: đưa câu nói cá nhân vào mục Khôi phục (xóa mềm).
+  Future<void> softDeleteQuote(String quoteId) async {
+    await _quotesCol.doc(quoteId).update({
+      'deletedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Khôi phục 1 câu nói cá nhân từ mục Khôi phục trở lại kho chính.
+  Future<void> restorePersonalQuote(String quoteId) async {
+    await _quotesCol.doc(quoteId).update({
+      'deletedAt': FieldValue.delete(),
+    });
+  }
+
+  /// Xóa lần 2: xóa vĩnh viễn câu nói cá nhân khỏi Firestore.
   Future<void> deleteQuote(String quoteId) async {
     await _quotesCol.doc(quoteId).delete();
   }
@@ -545,30 +565,120 @@ class LifeLogRepository {
     });
   }
 
+  /// Theo dõi 2 trạng thái câu mặc định bị ẩn: đang ở Khôi phục (`trashedIds`)
+  /// và đã xóa vĩnh viễn ở lần xóa 2 (`permanentlyDeletedIds`).
+  Stream<({Set<String> trashedIds, Set<String> permanentlyDeletedIds})>
+      watchSystemQuoteDeletionStates() {
+    return _dismissedSystemQuotesCol.snapshots().map((snap) {
+      final trashed = <String>{};
+      final permanent = <String>{};
+      for (final doc in snap.docs) {
+        if (doc.data()['permanent'] == true) {
+          permanent.add(doc.id);
+        } else {
+          trashed.add(doc.id);
+        }
+      }
+      return (trashedIds: trashed, permanentlyDeletedIds: permanent);
+    });
+  }
+
   Stream<Set<String>> watchDismissedSystemQuoteIds() {
     return _dismissedSystemQuotesCol
         .snapshots()
         .map((snap) => snap.docs.map((d) => d.id).toSet());
   }
 
+  /// Xóa lần 1: đưa câu nói mặc định vào mục Khôi phục.
   Future<void> dismissSystemQuote(String quoteId) async {
     await _dismissedSystemQuotesCol.doc(quoteId).set({
       'dismissedAt': FieldValue.serverTimestamp(),
+      'permanent': false,
     });
+  }
+
+  /// Xóa lần 2: ẩn vĩnh viễn câu nói mặc định khỏi cả kho chính lẫn mục Khôi phục.
+  Future<void> permanentlyDeleteSystemQuote(String quoteId) async {
+    await _dismissedSystemQuotesCol.doc(quoteId).set(
+      {
+        'permanent': true,
+        'permanentlyDeletedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
   }
 
   Future<void> restoreSingleSystemQuote(String quoteId) async {
     await _dismissedSystemQuotesCol.doc(quoteId).delete();
   }
 
+  /// Khôi phục toàn bộ câu nói đang nằm trong mục Khôi phục (cả cá nhân lẫn mặc định chưa xóa vĩnh viễn).
+  Future<void> restoreAllTrashedQuotes() async {
+    final sysSnap = await _dismissedSystemQuotesCol.get();
+    final personalSnap = await _quotesCol.get();
+    final batch = _db.batch();
+    bool hasOps = false;
+    for (final doc in sysSnap.docs) {
+      if (doc.data()['permanent'] != true) {
+        batch.delete(doc.reference);
+        hasOps = true;
+      }
+    }
+    for (final doc in personalSnap.docs) {
+      if (doc.data()['deletedAt'] != null) {
+        batch.update(doc.reference, {'deletedAt': FieldValue.delete()});
+        hasOps = true;
+      }
+    }
+    if (hasOps) {
+      await batch.commit();
+    }
+  }
+
+  /// Xóa vĩnh viễn toàn bộ câu nói đang nằm trong mục Khôi phục.
+  Future<void> permanentlyDeleteAllTrashedQuotes() async {
+    final sysSnap = await _dismissedSystemQuotesCol.get();
+    final personalSnap = await _quotesCol.get();
+    final batch = _db.batch();
+    bool hasOps = false;
+    for (final doc in sysSnap.docs) {
+      if (doc.data()['permanent'] != true) {
+        batch.set(
+          doc.reference,
+          {
+            'permanent': true,
+            'permanentlyDeletedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+        hasOps = true;
+      }
+    }
+    for (final doc in personalSnap.docs) {
+      if (doc.data()['deletedAt'] != null) {
+        batch.delete(doc.reference);
+        hasOps = true;
+      }
+    }
+    if (hasOps) {
+      await batch.commit();
+    }
+  }
+
   Future<void> restoreAllSystemQuotes() async {
     final snap = await _dismissedSystemQuotesCol.get();
     if (snap.docs.isEmpty) return;
     final batch = _db.batch();
+    bool hasOps = false;
     for (final doc in snap.docs) {
-      batch.delete(doc.reference);
+      if (doc.data()['permanent'] != true) {
+        batch.delete(doc.reference);
+        hasOps = true;
+      }
     }
-    await batch.commit();
+    if (hasOps) {
+      await batch.commit();
+    }
   }
 
   // ===========================================================================

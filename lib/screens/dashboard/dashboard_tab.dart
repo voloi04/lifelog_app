@@ -25,7 +25,9 @@ class DashboardTab extends StatefulWidget {
     required this.selectedDate,
     required this.gamification,
     required this.personalQuotes,
+    this.deletedPersonalQuotes = const <QuoteModel>[],
     this.dismissedSystemQuoteIds = const <String>{},
+    this.permanentlyDeletedSystemQuoteIds = const <String>{},
     this.systemQuoteExplanations = const <String, String>{},
     required this.todosForDay,
     this.yesterdayPendingTodos = const <DailyTodoModel>[],
@@ -41,13 +43,18 @@ class DashboardTab extends StatefulWidget {
     required this.activityLogsStream,
     required this.countersStream,
     this.quotesStream,
+    this.allQuotesStream,
     required this.onAddQuote,
     this.onAddQuoteWithExplanation,
     this.onUpdateQuoteExplanation,
     required this.onDeleteQuote,
+    this.onRestorePersonalQuote,
+    this.onPermanentlyDeletePersonalQuote,
     this.onDismissSystemQuote,
     this.onRestoreSingleSystemQuote,
+    this.onPermanentlyDeleteSystemQuote,
     this.onRestoreSystemQuotes,
+    this.onPermanentlyDeleteAllTrashed,
     required this.onAddTodo,
     required this.onToggleTodo,
     required this.onDeleteTodo,
@@ -72,7 +79,9 @@ class DashboardTab extends StatefulWidget {
   final String selectedDate;
   final GamificationSummary gamification;
   final List<QuoteModel> personalQuotes;
+  final List<QuoteModel> deletedPersonalQuotes;
   final Set<String> dismissedSystemQuoteIds;
+  final Set<String> permanentlyDeletedSystemQuoteIds;
   final Map<String, String> systemQuoteExplanations;
   final List<DailyTodoModel> todosForDay;
   final List<DailyTodoModel> yesterdayPendingTodos;
@@ -88,6 +97,7 @@ class DashboardTab extends StatefulWidget {
   final Stream<List<ActivityLogModel>> activityLogsStream;
   final Stream<List<DayCounterModel>> countersStream;
   final Stream<List<QuoteModel>>? quotesStream;
+  final Stream<List<QuoteModel>>? allQuotesStream;
 
   final Future<void> Function(String content, String? author) onAddQuote;
   final Future<void> Function(
@@ -101,9 +111,13 @@ class DashboardTab extends StatefulWidget {
     bool resetToDefault,
   })? onUpdateQuoteExplanation;
   final Future<void> Function(String quoteId) onDeleteQuote;
+  final Future<void> Function(String quoteId)? onRestorePersonalQuote;
+  final Future<void> Function(String quoteId)? onPermanentlyDeletePersonalQuote;
   final Future<void> Function(String quoteId)? onDismissSystemQuote;
   final Future<void> Function(String quoteId)? onRestoreSingleSystemQuote;
+  final Future<void> Function(String quoteId)? onPermanentlyDeleteSystemQuote;
   final Future<void> Function()? onRestoreSystemQuotes;
+  final Future<void> Function()? onPermanentlyDeleteAllTrashed;
   final Future<void> Function(String title) onAddTodo;
   final Future<void> Function(DailyTodoModel todo) onToggleTodo;
   final Future<void> Function(String todoId) onDeleteTodo;
@@ -229,17 +243,28 @@ class _DashboardTabState extends State<DashboardTab> {
                   child: QuoteBannerCard(
                     selectedDate: widget.selectedDate,
                     personalQuotes: widget.personalQuotes,
+                    deletedPersonalQuotes: widget.deletedPersonalQuotes,
                     dismissedSystemQuoteIds: widget.dismissedSystemQuoteIds,
+                    permanentlyDeletedSystemQuoteIds:
+                        widget.permanentlyDeletedSystemQuoteIds,
                     systemQuoteExplanations: widget.systemQuoteExplanations,
                     quotesStream: widget.quotesStream,
+                    allQuotesStream: widget.allQuotesStream,
                     onAddQuote: widget.onAddQuote,
                     onAddQuoteWithExplanation: widget.onAddQuoteWithExplanation,
                     onUpdateQuoteExplanation: widget.onUpdateQuoteExplanation,
                     onDeleteQuote: widget.onDeleteQuote,
+                    onRestorePersonalQuote: widget.onRestorePersonalQuote,
+                    onPermanentlyDeletePersonalQuote:
+                        widget.onPermanentlyDeletePersonalQuote,
                     onDismissSystemQuote: widget.onDismissSystemQuote,
                     onRestoreSingleSystemQuote:
                         widget.onRestoreSingleSystemQuote,
+                    onPermanentlyDeleteSystemQuote:
+                        widget.onPermanentlyDeleteSystemQuote,
                     onRestoreSystemQuotes: widget.onRestoreSystemQuotes,
+                    onPermanentlyDeleteAllTrashed:
+                        widget.onPermanentlyDeleteAllTrashed,
                   ),
                 ),
                 const SizedBox(height: 14),

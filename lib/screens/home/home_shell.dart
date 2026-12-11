@@ -89,6 +89,7 @@ class _HomeShellState extends State<HomeShell>
   Uint8List? _avatarBytes;
 
   List<QuoteModel> _quotes = const [];
+  List<QuoteModel> _deletedQuotes = const [];
   List<DailyTodoModel> _todos = const [];
   List<RecurringTodoRuleModel> _recurringTodoRules = const [];
   String? _equippedAchievementId;
@@ -119,6 +120,7 @@ class _HomeShellState extends State<HomeShell>
   Set<String> _readAnnouncementIds = const {};
   Set<String> _dismissedAnnouncementIds = const {};
   Set<String> _dismissedSystemQuoteIds = const {};
+  Set<String> _permanentlyDeletedSystemQuoteIds = const {};
   Map<String, String> _systemQuoteExplanations = const {};
   List<ManagedAccountModel> _managedAccounts = const [];
   List<AdminSupportMessageModel> _adminSupportMessages = const [];
@@ -153,7 +155,7 @@ class _HomeShellState extends State<HomeShell>
     );
 
     _repo = LifeLogRepository(uid: widget.user.uid);
-    _quotesBroadcast = _repo.watchQuotes().asBroadcastStream();
+    _quotesBroadcast = _repo.watchAllQuotes().asBroadcastStream();
     _activitiesBroadcast = _repo.watchAllActivities().asBroadcastStream();
     _activityLogsBroadcast = _repo.watchAllActivityLogs().asBroadcastStream();
     _countersBroadcast = _repo.watchAllCounters().asBroadcastStream();
@@ -250,7 +252,12 @@ class _HomeShellState extends State<HomeShell>
     );
     _subs.add(
       _quotesBroadcast.listen((items) {
-        if (mounted) setState(() => _quotes = items);
+        if (mounted) {
+          setState(() {
+            _quotes = items.where((q) => !q.isDeleted).toList();
+            _deletedQuotes = items.where((q) => q.isDeleted).toList();
+          });
+        }
       }),
     );
     _subs.add(
@@ -388,8 +395,13 @@ class _HomeShellState extends State<HomeShell>
       }),
     );
     _subs.add(
-      _repo.watchDismissedSystemQuoteIds().listen((ids) {
-        if (mounted) setState(() => _dismissedSystemQuoteIds = ids);
+      _repo.watchSystemQuoteDeletionStates().listen((state) {
+        if (mounted) {
+          setState(() {
+            _dismissedSystemQuoteIds = state.trashedIds;
+            _permanentlyDeletedSystemQuoteIds = state.permanentlyDeletedIds;
+          });
+        }
       }, onError: (_) {}),
     );
     _subs.add(
@@ -1242,7 +1254,9 @@ class _HomeShellState extends State<HomeShell>
         selectedDate: _selectedDate,
         gamification: gamification,
         personalQuotes: _quotes,
+        deletedPersonalQuotes: _deletedQuotes,
         dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
+        permanentlyDeletedSystemQuoteIds: _permanentlyDeletedSystemQuoteIds,
         systemQuoteExplanations: _systemQuoteExplanations,
         todosForDay: todosForSelectedDay,
         yesterdayPendingTodos: yesterdayPendingTodos,
@@ -1257,7 +1271,7 @@ class _HomeShellState extends State<HomeShell>
         activitiesStream: _activitiesBroadcast,
         activityLogsStream: _activityLogsBroadcast,
         countersStream: _countersBroadcast,
-        quotesStream: _quotesBroadcast,
+        allQuotesStream: _quotesBroadcast,
         onAddQuote: (content, author) async {
           await _repo.addQuote(content: content, author: author);
           _showNotice('Đã thêm câu truyền cảm hứng');
@@ -1307,7 +1321,43 @@ class _HomeShellState extends State<HomeShell>
             );
           }
         },
-        onDeleteQuote: _repo.deleteQuote,
+        onDeleteQuote: (quoteId) async {
+          setState(() {
+            final idx = _quotes.indexWhere((q) => q.id == quoteId);
+            if (idx != -1) {
+              final target = _quotes[idx].copyWith(deletedAt: DateTime.now());
+              _quotes = [..._quotes]..removeAt(idx);
+              _deletedQuotes = [target, ..._deletedQuotes];
+            }
+          });
+          await _repo.softDeleteQuote(quoteId);
+          _showNotice(
+            'Đã chuyển câu nói vào mục Khôi phục (xóa lần 2 để xóa hẳn)',
+          );
+        },
+        onRestorePersonalQuote: (quoteId) async {
+          setState(() {
+            final idx = _deletedQuotes.indexWhere((q) => q.id == quoteId);
+            if (idx != -1) {
+              final target = _deletedQuotes[idx].copyWith(clearDeletedAt: true);
+              _deletedQuotes = [..._deletedQuotes]..removeAt(idx);
+              _quotes = [target, ..._quotes];
+            }
+          });
+          await _repo.restorePersonalQuote(quoteId);
+          _showNotice(
+            'Đã khôi phục câu nói cá nhân',
+            color: AppTheme.accentEmerald,
+          );
+        },
+        onPermanentlyDeletePersonalQuote: (quoteId) async {
+          setState(() {
+            _deletedQuotes =
+                _deletedQuotes.where((q) => q.id != quoteId).toList();
+          });
+          await _repo.deleteQuote(quoteId);
+          _showNotice('Đã xóa vĩnh viễn câu nói');
+        },
         onDismissSystemQuote: (quoteId) async {
           setState(() {
             _dismissedSystemQuoteIds = {
@@ -1316,7 +1366,9 @@ class _HomeShellState extends State<HomeShell>
             };
           });
           await _repo.dismissSystemQuote(quoteId);
-          _showNotice('Đã xóa câu nói mặc định khỏi kho của bạn');
+          _showNotice(
+            'Đã chuyển câu mặc định vào mục Khôi phục (xóa lần 2 để xóa hẳn)',
+          );
         },
         onRestoreSingleSystemQuote: (quoteId) async {
           setState(() {
@@ -1331,13 +1383,46 @@ class _HomeShellState extends State<HomeShell>
             color: AppTheme.accentEmerald,
           );
         },
+        onPermanentlyDeleteSystemQuote: (quoteId) async {
+          setState(() {
+            _dismissedSystemQuoteIds = {
+              for (final id in _dismissedSystemQuoteIds)
+                if (id != quoteId) id,
+            };
+            _permanentlyDeletedSystemQuoteIds = {
+              ..._permanentlyDeletedSystemQuoteIds,
+              quoteId,
+            };
+          });
+          await _repo.permanentlyDeleteSystemQuote(quoteId);
+          _showNotice('Đã xóa vĩnh viễn câu nói mặc định');
+        },
         onRestoreSystemQuotes: () async {
-          setState(() => _dismissedSystemQuoteIds = const {});
-          await _repo.restoreAllSystemQuotes();
+          setState(() {
+            final restoredPersonal = _deletedQuotes
+                .map((q) => q.copyWith(clearDeletedAt: true))
+                .toList();
+            _quotes = [...restoredPersonal, ..._quotes];
+            _deletedQuotes = const [];
+            _dismissedSystemQuoteIds = const {};
+          });
+          await _repo.restoreAllTrashedQuotes();
           _showNotice(
-            'Đã khôi phục toàn bộ câu nói mặc định',
+            'Đã khôi phục toàn bộ câu nói trong mục Khôi phục',
             color: AppTheme.accentEmerald,
           );
+        },
+        onPermanentlyDeleteAllTrashed: () async {
+          setState(() {
+            _permanentlyDeletedSystemQuoteIds = {
+              ..._permanentlyDeletedSystemQuoteIds,
+              ..._dismissedSystemQuoteIds,
+            };
+            _dismissedSystemQuoteIds = const {};
+            _deletedQuotes = const [];
+          });
+          await _repo.permanentlyDeleteAllTrashedQuotes();
+          _showNotice('Đã xóa vĩnh viễn toàn bộ câu nói trong mục Khôi phục');
         },
         onAddTodo: (title) async {
           await _repo.addTodo(title: title, targetDate: _selectedDate);

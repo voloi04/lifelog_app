@@ -2545,10 +2545,10 @@ void main() {
       expect(dismissedIds, isNotEmpty);
       expect(find.text('Khôi phục (1)'), findsOneWidget);
 
-      // Bấm Khôi phục (1) mở danh sách câu mặc định đã xóa, rồi khôi phục tất cả
+      // Bấm Khôi phục (1) mở danh sách câu đã xóa, rồi khôi phục tất cả
       await tester.tap(find.text('Khôi phục (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('Câu mặc định đã xóa (1)'), findsOneWidget);
+      expect(find.text('Khôi phục câu đã xóa (1)'), findsOneWidget);
       await tester.ensureVisible(find.text('Khôi phục tất cả (1)'));
       await tester.tap(find.text('Khôi phục tất cả (1)'));
       await tester.pumpAndSettle();
@@ -4488,7 +4488,7 @@ void main() {
 
       await tester.tap(find.text('Khôi phục (2)'));
       await tester.pumpAndSettle();
-      expect(find.text('Câu mặc định đã xóa (2)'), findsOneWidget);
+      expect(find.text('Khôi phục câu đã xóa (2)'), findsOneWidget);
       expect(find.textContaining(firstSys.content), findsOneWidget);
       expect(find.textContaining(secondSys.content), findsOneWidget);
       expect(find.text(firstSys.explanation!), findsNothing);
@@ -4497,7 +4497,7 @@ void main() {
       await tester.tap(find.text('Khôi phục').first);
       await tester.pumpAndSettle();
       expect(restoredSingleIds, [firstSys.id]);
-      expect(find.text('Câu mặc định đã xóa (1)'), findsOneWidget);
+      expect(find.text('Khôi phục câu đã xóa (1)'), findsOneWidget);
       expect(find.textContaining(secondSys.content), findsOneWidget);
 
       // Đóng sheet câu đã xóa -> còn đúng 1 câu mặc định chưa khôi phục
@@ -4518,6 +4518,123 @@ void main() {
       expect(addedContent, 'Bước chậm nhưng không dừng lại.');
       expect(addedAuthor, 'Tự nhủ');
       expect(addedExplanation, 'Nhắc bản thân giữ nhịp đều đặn.');
+    },
+  );
+
+  testWidgets(
+    'QuoteBannerCard enforces 2-step delete (trash + permanent delete) for both personal and default quotes',
+    (tester) async {
+      final personalQuote = QuoteModel(
+        id: 'pq-trash-1',
+        content: 'Bình tĩnh bước tiếp từng bước nhỏ.',
+        author: 'Chính mình',
+        explanation: 'Giải thích riêng không hiện ngoài danh sách',
+      );
+      final firstSys = kSystemFallbackQuotes.first;
+      final secondSys = kSystemFallbackQuotes[1];
+      final softDeletedPersonal = <String>[];
+      final restoredPersonal = <String>[];
+      final purgedPersonal = <String>[];
+      final dismissedSys = <String>[];
+      final purgedSys = <String>[];
+      bool purgedAll = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: QuoteBannerCard(
+                selectedDate: '2026-12-11',
+                personalQuotes: [personalQuote],
+                onAddQuote: (_, _) async {},
+                onDeleteQuote: (id) async => softDeletedPersonal.add(id),
+                onRestorePersonalQuote: (id) async => restoredPersonal.add(id),
+                onPermanentlyDeletePersonalQuote: (id) async =>
+                    purgedPersonal.add(id),
+                onDismissSystemQuote: (id) async => dismissedSys.add(id),
+                onPermanentlyDeleteSystemQuote: (id) async => purgedSys.add(id),
+                onPermanentlyDeleteAllTrashed: () async => purgedAll = true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Mở Kho câu nói
+      await tester.tap(find.textContaining('Kho câu nói'));
+      await tester.pumpAndSettle();
+
+      // 1. Xóa lần 1 câu cá nhân -> chuyển vào mục Khôi phục (chưa xóa vĩnh viễn)
+      await tester.tap(find.byTooltip('Xóa câu nói').first);
+      await tester.pumpAndSettle();
+      expect(softDeletedPersonal, ['pq-trash-1']);
+      expect(purgedPersonal, isEmpty);
+      expect(find.text('Khôi phục (1)'), findsOneWidget);
+
+      // Mở Khôi phục -> thấy câu cá nhân gắn nhãn Cá nhân, giải thích vẫn ẩn
+      await tester.tap(find.text('Khôi phục (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục câu đã xóa (1)'), findsOneWidget);
+      expect(find.textContaining(personalQuote.content), findsOneWidget);
+      expect(find.text('Cá nhân'), findsOneWidget);
+      expect(
+        find.textContaining('Giải thích riêng không hiện ngoài danh sách'),
+        findsNothing,
+      );
+
+      // Khôi phục lại câu cá nhân
+      await tester.tap(find.text('Khôi phục').first);
+      await tester.pumpAndSettle();
+      expect(restoredPersonal, ['pq-trash-1']);
+      expect(find.text('Khôi phục (1)'), findsNothing);
+      expect(find.byTooltip('Xóa câu nói'), findsOneWidget);
+
+      // 2. Xóa lần 1 cả câu cá nhân lẫn câu mặc định đầu tiên -> Khôi phục (2)
+      await tester.tap(find.byTooltip('Xóa câu nói').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Xóa câu mặc định này').first);
+      await tester.pumpAndSettle();
+      expect(dismissedSys, [firstSys.id]);
+      expect(find.text('Khôi phục (2)'), findsOneWidget);
+
+      await tester.tap(find.text('Khôi phục (2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khôi phục câu đã xóa (2)'), findsOneWidget);
+
+      // Xóa lần 2 (xóa hẳn) câu cá nhân
+      await tester.tap(find.text('Xóa hẳn').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Xóa vĩnh viễn câu nói?'), findsOneWidget);
+      await tester.tap(find.text('Xóa vĩnh viễn'));
+      await tester.pumpAndSettle();
+      expect(purgedPersonal, ['pq-trash-1']);
+      expect(find.text('Khôi phục câu đã xóa (1)'), findsOneWidget);
+
+      // Xóa lần 2 (xóa hẳn) câu mặc định đầu tiên
+      await tester.tap(find.text('Xóa hẳn').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa vĩnh viễn'));
+      await tester.pumpAndSettle();
+      expect(purgedSys, [firstSys.id]);
+      expect(find.text('Khôi phục (1)'), findsNothing);
+
+      // 3. Xóa lần 1 câu mặc định thứ 2 -> câu đầu tiên đã xóa vĩnh viễn KHÔNG xuất hiện lại
+      await tester.tap(find.byTooltip('Xóa câu mặc định này').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Khôi phục (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(firstSys.content), findsNothing);
+      expect(find.textContaining(secondSys.content), findsOneWidget);
+
+      // Xóa tất cả vĩnh viễn trong Khôi phục
+      await tester.tap(find.text('Xóa tất cả'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa tất cả').last);
+      await tester.pumpAndSettle();
+      expect(purgedAll, isTrue);
+      expect(find.text('Khôi phục (1)'), findsNothing);
     },
   );
 }
