@@ -1,10 +1,20 @@
-# LifeLog v1.2.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc & Kết nối Bạn bè
+# LifeLog v1.3.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc & Kết nối Bạn bè
 
-> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, tích hợp **7 bộ Font chữ tiếng Việt offline** (*Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Quicksand, Lora, Lexend, Be Vietnam Pro*) kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink**, giúp bạn xây dựng kỷ luật mỗi ngày, tự động hóa thói quen lặp, sưu tầm **44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn**, ghi chép nhật ký 10 cảm xúc, xuất **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
+> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, sử dụng font mặc định **Quicksand** cùng **7 bộ Font chữ tiếng Việt offline** (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*) kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink**, giúp bạn xây dựng kỷ luật mỗi ngày, tự động hóa thói quen lặp, sưu tầm **44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn**, ghi chép nhật ký/ghi chú/thư với **trình định dạng kiểu Word**, nghe đọc giọng nói câu truyền cảm hứng mỗi ngày, xuất **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
 
 ---
 
-## Điểm nổi bật trên phiên bản v1.2.0
+## Điểm nổi bật trên phiên bản v1.3.0
+
+- **Kho Câu truyền cảm hứng v1.3.0 (Tìm kiếm, Đánh dấu sao, Xoay vòng mỗi ngày & Giọng nói TTS)**:
+  - **Xoay vòng 1 câu mỗi ngày không trùng lặp**: Tự động rút 1 câu mới mỗi ngày cho tới khi xuất hiện đủ toàn bộ kho rồi mới xáo trộn chu kỳ tiếp theo (không lặp liền ngày hôm trước).
+  - **Giọng nói tiếng Việt (Android Text-to-Speech)**: Bấm biểu tượng **loa** ngay trên thẻ trang chủ, trong từng dòng Kho câu nói hoặc trong popup chi tiết để nghe đọc to (bấm lại để dừng ngay).
+  - **Tìm kiếm không dấu & Đánh dấu sao (`⭐`)**: Tìm nhanh theo nội dung, tác giả hoặc lời giải thích; gắn sao cho cả câu cá nhân lẫn câu mặc định và lọc nhanh **`Tất cả` / `Đánh sao`**.
+  - Vẫn giữ trọn **28 lời giải thích ẩn trong nút mắt xem**, sửa nội dung/tác giả/giải thích câu cá nhân và **xóa 2 lần** với mục **Khôi phục**.
+- **Trình soạn thảo Định dạng kiểu Word (Nhật ký, Ghi chú Vĩnh viễn & Thư gửi Tương lai)**: Hỗ trợ **Tiêu đề H1 / H2**, **In đậm**, *In nghiêng*, Gạch chân, Gạch ngang, **8 Màu chữ + Xóa màu**, **Danh sách chấm tròn (`•`)**, **Danh sách đánh số (`1. 2. 3.`)**, **Trích dẫn (`>`)** và nút **Xem trước trực tiếp**; tự động hiển thị gọn gàng ngoài thẻ và loại bỏ thẻ cú pháp khi Tìm kiếm toàn app.
+- **Chỉnh sửa Nhật ký trực tiếp**: Bấm nút **Chỉnh sửa** trong chi tiết dòng nhật ký để cập nhật lại nội dung (tối đa `15.000` ký tự, hỗ trợ định dạng Word) và cảm xúc bất cứ lúc nào.
+- **Nâng cấp Ghi chú Vĩnh viễn**: Dễ dàng **đổi Phần/Thư mục** ngay trong màn hình chỉnh sửa, mở rộng giới hạn nhập lên **`20.000` ký tự** (nhập nhanh `5.000` ký tự), và bổ sung thêm **ô Nội dung bổ sung (tùy chọn — `10.000` ký tự)** hiển thị thành khối riêng khi xem chi tiết & được lập chỉ mục Tìm kiếm toàn app.
+- **Font mặc định mới `Quicksand` + 7 Font offline & Cỡ chữ (80% – 120%)**: Giao diện bo tròn thân thiện mặc định với **Quicksand**, hỗ trợ chuyển nhanh 7 bộ font offline (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*).
 
 - **Thói quen lặp tự động (Recurring Todos)**: Tạo việc cần làm lặp theo **Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần (T2–CN) / Hằng tháng (ngày 1–31)** để app tự sinh việc đúng ngày, kèm popup bật/tạm dừng/xóa quy tắc.
 - **Kho 44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn siêu hiếm + Hiệu ứng trên thẻ Level**: Biểu tượng Ổ khóa riêng mở kho sưu tầm (*LV.100 Đấng Sáng Tạo*, *Tình bạn Bền Vững 30 ngày*, *Bất Tử Nhờ Khiên Băng — 10 lần cứu chuỗi*, *Cú Đêm Chăm Chỉ*, *Người Dậy Sớm*, *Chiến Thần Toàn Năng*...); chạm huy hiệu ẩn để giải mã cách mở và **gắn 1 huy hiệu đã sở hữu lên thẻ Level kèm hiệu ứng tia sáng quét chéo, hào quang & sao lấp lánh**.
@@ -28,7 +38,7 @@
 - **Thẻ RPG Cấp độ & Streak**: Tích lũy XP tự động từ **7 nguồn kỷ luật** (Việc cần làm `+10 XP`, Hoạt động `+8 XP`, Ma Trận `+15 XP`, Chỉ số `+5 XP`, Nhật ký `+12 XP`, Khoảnh khắc `+20 XP`, Mục tiêu Cuộc đời `+50 XP`), hiển thị số **Khiên băng** & 5 ô ngày Streak.
 - **Nghi thức 30 giây**: Buổi sáng nhắc nhập nhanh 1 mục tiêu ưu tiên số 1; buổi tối từ 17:00 nhắc chạm nhanh 1 trong 10 biểu tượng cảm xúc (gọn gàng không chữ) và ghi 1 câu khép ngày.
 - **Ngày này năm xưa (On This Day)**: Khơi gợi lại Nhật ký & Khoảnh khắc cùng ngày của các năm trước (hoặc 1 tháng trước).
-- **Kho Câu truyền cảm hứng**: Có sẵn 28 câu kèm lời giải thích ẩn trong nút **mắt xem** (chỉnh sửa được cho cả câu cá nhân & mặc định), áp dụng cơ chế **xóa 2 lần** (lần 1 vào mục **Khôi phục**, lần 2 **Xóa hẳn** vĩnh viễn).
+- **Kho Câu truyền cảm hứng**: Có sẵn 28 câu kèm lời giải thích ẩn trong nút **mắt xem**, xoay vòng **1 câu/ngày không lặp lại cho đến hết kho**, **đọc giọng nói tiếng Việt (loa TTS)**, **tìm kiếm không dấu**, **đánh dấu sao (`⭐`)** và **xóa 2 lần** (lần 1 vào **Khôi phục**, lần 2 **Xóa hẳn**).
 - **Việc cần làm hôm nay**: Tự nhắc **Chuyển việc chưa xong hôm qua sang hôm nay** chỉ với 1 chạm; chạm vòng tròn để hoàn thành, chạm nội dung xem chi tiết.
 - **Hoạt động (`+1`) & Đếm ngày**: Bấm `+1` ghi nhận tức thì, xem chi tiết 4 bộ đếm (Tuần/Tháng/Năm/Tổng), tự động có mốc *Số ngày đã sống* theo ngày sinh.
 
@@ -36,9 +46,9 @@
 - Phân loại công việc theo 4 ô ưu tiên (**Q1 Làm ngay**, **Q2 Lên lịch**, **Q3 Ủy quyền**, **Q4 Loại bỏ**) kèm bộ chọn ngày giờ cute, đặt **số phút nhắc trước tùy ý** (thông báo hoạt động ngay cả khi tắt app), **gia hạn deadline nhanh (`+1/2/3/7/14/30` ngày / tự nhập / chọn ngày giờ)** và tự thu gọn ô khi có trên 4 mục.
 
 ### 3. Nhật ký, Ghi chú Vĩnh viễn, Thư gửi Tương lai & Mục tiêu Cuộc đời
-- **Nhật ký mỗi ngày**: Trang vở kẻ ngang tách trang theo ngày, hỗ trợ 10 cảm xúc, xem nhiều ngày & tìm kiếm nhanh.
-- **Ghi chú Vĩnh viễn**: Chia theo nhiều Phần/Chủ đề tách biệt, đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
-- **Thư gửi Tương lai**: Niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận; ảnh & video đính kèm **100% gốc HD** được lưu riêng tư trên **Cloud Firestore (`binary Blob`)** kèm cache cục bộ (tự xóa trên Cloud khi gỡ tệp hoặc xóa thư).
+- **Nhật ký mỗi ngày**: Trang vở kẻ ngang tách trang theo ngày, hỗ trợ 10 cảm xúc, **định dạng kiểu Word**, **chỉnh sửa nhật ký**, xem nhiều ngày & tìm kiếm nhanh.
+- **Ghi chú Vĩnh viễn**: Chia theo nhiều Phần/Chủ đề tách biệt (đổi Phần ngay khi chỉnh sửa), **định dạng kiểu Word** (tối đa `20.000` ký tự), **ô Nội dung bổ sung tùy chọn (`10.000` ký tự)** và đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
+- **Thư gửi Tương lai**: Hỗ trợ **định dạng kiểu Word** (tối đa `20.000` ký tự), niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận; ảnh & video đính kèm **100% gốc HD** được lưu riêng tư trên **Cloud Firestore (`binary Blob`)** kèm cache cục bộ (tự xóa trên Cloud khi gỡ tệp hoặc xóa thư).
 - **Mục tiêu Cuộc đời**: Phân loại *Của năm / 1–3 năm / Cả đời* + phần tùy chỉnh & Checklist tiến độ `%`.
 
 ### 4. Hồ sơ Chỉ số

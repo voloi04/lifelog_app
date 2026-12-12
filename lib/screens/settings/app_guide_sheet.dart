@@ -45,7 +45,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Trung tâm thao tác nhanh đầu ngày, trong ngày và khép ngày.',
     howToUse: [
       'Nghi thức 30 giây: Buổi sáng (khi chưa có việc nào) gợi ý bạn nhập 1 ưu tiên số 1; buổi tối từ 17:00 (khi chưa viết nhật ký) gợi ý chạm nhanh 1 biểu tượng cảm xúc & ghi 1 câu khép ngày.',
-      'Kho Câu truyền cảm hứng: Chạm biểu tượng con mắt cạnh thùng rác (hoặc chạm câu trên banner) để xem & chỉnh sửa lời giải thích (và sửa cả nội dung, tác giả đối với câu cá nhân) — ngoài danh sách luôn giữ gọn sạch. Xóa lần 1 (cả câu tự thêm lẫn câu mặc định) sẽ chuyển vào mục Khôi phục để xem lẻ, lấy lại hoặc bấm Xóa hẳn (xóa 2 lần mới biến mất).',
+      'Kho Câu truyền cảm hứng: Tự động xoay vòng 1 câu mỗi ngày cho đến hết trọn bộ kho rồi mới lặp lại chu kỳ mới (không lặp liền ngày hôm trước). Hỗ trợ tìm kiếm không dấu, đánh dấu sao yêu thích (lọc Tất cả / Đánh sao), nút loa đọc giọng nói tiếng Việt ngay trên trang chủ & trong kho, chạm biểu tượng con mắt để xem/sửa giải thích (và sửa nội dung, tác giả câu cá nhân), cùng cơ chế xóa 2 lần vào mục Khôi phục.',
       'Thói quen lặp tự động (Recurring Todos): Khi thêm Việc cần làm, bạn có thể đặt lặp Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần / Hằng tháng để app tự sinh việc vào đúng ngày.',
       'Chuyển việc chưa xong hôm qua: Nếu hôm qua còn việc chưa tick, 1 thanh gợi ý sẽ hiện ngay trong thẻ Việc cần làm để bạn bấm 1 chạm chuyển sang hôm nay.',
       'Ngày này năm xưa: Tự khơi gợi lại Nhật ký hoặc Khoảnh khắc của đúng ngày này các năm trước (hoặc 1 tháng trước) để bạn nhìn lại hành trình trưởng thành.',
@@ -81,9 +81,9 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     title: '4. Nhật ký Cảm xúc, Ghi chú Vĩnh viễn, Thư Tương lai & Mục tiêu',
     summary: 'Lưu giữ nội tâm, kho kiến thức dài hạn và ước mơ cuộc đời.',
     howToUse: [
-      'Nhật ký mỗi ngày: Chọn 1 trong 10 biểu tượng cảm xúc phía trên ô nhập rồi viết vài dòng ngắn. Bạn viết bao nhiêu dòng trong ngày cũng được, có thể xem lại theo cuốn vở nhiều ngày.',
-      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (Công việc, Học tập, Công thức nấu ăn, Tài khoản cần nhớ...), hỗ trợ đính kèm cả ảnh & video gốc 100% HD lưu trên bộ nhớ điện thoại (0 tốn dung lượng Cloud).',
-      'Thư gửi Tương lai: Chọn ngày mở trong tương lai để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD được lưu riêng tư trên Cloud Firestore (dạng nhị phân Blob tối ưu, kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app sẽ báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
+      'Nhật ký mỗi ngày & Chỉnh sửa: Chọn 1 trong 10 biểu tượng cảm xúc, định dạng văn bản kiểu Word (Tiêu đề H1/H2, In đậm, In nghiêng, Gạch chân, Gạch ngang, Màu chữ, Danh sách chấm tròn, Danh sách số, Trích dẫn, Xem trước) rồi viết tới 15.000 ký tự/dòng. Chạm dòng nhật ký đã lưu để xem đẹp mắt và bấm "Chỉnh sửa" bất cứ lúc nào.',
+      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (dễ dàng đổi Phần ngay khi chỉnh sửa), mở rộng giới hạn tới 20.000 ký tự, có thêm ô "Nội dung bổ sung (tùy chọn)" tới 10.000 ký tự, tích hợp đầy đủ thanh định dạng kiểu Word cùng đính kèm ảnh & video gốc 100% HD lưu trên máy (0 tốn dung lượng Cloud).',
+      'Thư gửi Tương lai: Tích hợp thanh định dạng kiểu Word (tới 20.000 ký tự), chọn ngày mở để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD lưu riêng tư trên Cloud Firestore (binary Blob tối ưu kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
       'Mục tiêu Cuộc đời: Chia thành Của năm, 1–3 năm, Cả đời hoặc nhóm tự tạo, kèm danh sách chặng nhỏ (Checklist) tự tính % tiến độ.',
     ],
     dailyExamples: [
@@ -155,7 +155,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
       'Kính lúp trên thanh tiêu đề: Tìm kiếm không phân biệt dấu tiếng Việt xuyên suốt Nhật ký, Ghi chú, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
       'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (tự im khi máy ở chế độ Im lặng).',
       'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
-      '7 Font chữ offline & Cỡ chữ: Tùy chỉnh kiểu chữ (có JetBrains Mono) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
+      '7 Font chữ offline & Cỡ chữ: Mặc định dùng Quicksand bo tròn dễ chịu; tùy chỉnh sang 6 font khác (có JetBrains Mono, Nunito Sans, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
       'Phân tách lưu trữ HD (Máy vs Cloud): Nội dung chỉ của riêng bạn (Khoảnh khắc, ảnh/video Ghi chú vĩnh viễn, Avatar gốc HD) lưu trực tiếp 100% trên bộ nhớ điện thoại. Riêng ảnh/video Thư gửi Tương lai và dữ liệu có liên kết nhau (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin, Avatar công khai cho bạn bè) được lưu tối ưu dạng nhị phân Blob (giữ nguyên gốc HD, tự dọn trên Cloud khi xóa).',
       'Sao lưu JSON & Theo dõi dung lượng Cloud: Xuất toàn bộ dữ liệu + ảnh gốc HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào Downloads/LifeLog; app hiển thị thanh dung lượng Cloud ước tính (MB / 1.024 MB) trong Cài đặt & Kho Media và nhắc nhẹ sao lưu mỗi 30 ngày (có nút tạm ẩn 7 ngày).',
     ],

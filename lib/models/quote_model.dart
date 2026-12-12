@@ -8,6 +8,7 @@ class QuoteModel {
     this.author,
     this.explanation,
     this.isSystem = false,
+    this.isStarred = false,
     this.createdAt,
     this.deletedAt,
   });
@@ -17,6 +18,7 @@ class QuoteModel {
   final String? author;
   final String? explanation;
   final bool isSystem;
+  final bool isStarred;
   final DateTime? createdAt;
   final DateTime? deletedAt;
 
@@ -29,6 +31,7 @@ class QuoteModel {
     bool clearAuthor = false,
     String? explanation,
     bool clearExplanation = false,
+    bool? isStarred,
     DateTime? deletedAt,
     bool clearDeletedAt = false,
   }) {
@@ -38,6 +41,7 @@ class QuoteModel {
       author: clearAuthor ? null : (author ?? this.author),
       explanation: clearExplanation ? null : (explanation ?? this.explanation),
       isSystem: isSystem,
+      isStarred: isStarred ?? this.isStarred,
       createdAt: createdAt,
       deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
     );
@@ -56,6 +60,7 @@ class QuoteModel {
           ? null
           : rawExplanation,
       isSystem: false,
+      isStarred: data['isStarred'] == true,
       createdAt: ts is Timestamp ? ts.toDate() : null,
       deletedAt: deletedTs is Timestamp ? deletedTs.toDate() : null,
     );

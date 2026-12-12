@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -57,6 +58,7 @@ import 'package:lifelog_app/widgets/lifelog_wrapped_sheet.dart';
 import 'package:lifelog_app/widgets/on_this_day_card.dart';
 import 'package:lifelog_app/widgets/premium_ui.dart';
 import 'package:lifelog_app/widgets/quote_banner_card.dart';
+import 'package:lifelog_app/widgets/rich_text_editor.dart';
 import 'package:lifelog_app/widgets/today_todos_card.dart';
 import 'package:lifelog_app/widgets/xp_streak_card.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2365,9 +2367,10 @@ void main() {
   );
 
   testWidgets(
-    'Nunito Sans font, Aqua Splash 2027, 8-tier Purple Legendary Level frame & Duolingo Streak render cleanly',
+    'Quicksand default font, Aqua Splash 2027, 8-tier Purple Legendary Level frame & Duolingo Streak render cleanly',
     (tester) async {
-      expect(AppTheme.sansFontFamily, 'NunitoSans');
+      expect(AppTheme.sansFontFamily, 'Quicksand');
+      expect(ThemeController.availableFonts.first.family, 'Quicksand');
       expect(AppTheme.aquaSplash, const Color(0xFF85CED1));
 
       expect(RankTierVisual.forLevel(1).tierNumber, 1);
@@ -3968,7 +3971,7 @@ void main() {
       );
       final tc = ThemeController();
       await tc.load();
-      expect(tc.fontFamily, 'NunitoSans');
+      expect(tc.fontFamily, 'Quicksand');
 
       await tc.selectFont('JetBrainsMono');
       expect(tc.fontFamily, 'JetBrainsMono');
@@ -3991,9 +3994,9 @@ void main() {
       expect(tcReloaded.fontScale, 0.92);
 
       // Trả lại mặc định cho các test sau
-      await tcReloaded.selectFont('NunitoSans');
+      await tcReloaded.selectFont('Quicksand');
       await tcReloaded.setFontScale(1.0);
-      expect(AppTheme.activeFontFamily, 'NunitoSans');
+      expect(AppTheme.activeFontFamily, 'Quicksand');
     },
   );
 
@@ -5066,6 +5069,453 @@ void main() {
       expect(backupTapped, isTrue);
       await tester.tap(find.text('7 ngày nữa'));
       expect(snoozeTapped, isTrue);
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 Quote Vault: daily non-repeating cycle, accent-insensitive search, star toggle & TTS speaker',
+    (tester) async {
+      // 1. Kiểm tra xoay vòng mỗi ngày không trùng cho tới hết kho rồi mới lặp chu kỳ mới
+      final rng = math.Random(42);
+      const pool = ['q1', 'q2', 'q3', 'q4'];
+      var state = const DailyQuoteCycleState();
+      final cycle1 = <String>[];
+      for (int day = 1; day <= pool.length; day++) {
+        final iso = '2026-12-${day.toString().padLeft(2, '0')}';
+        state = state.syncForDate(dateIso: iso, poolIds: pool, random: rng);
+        expect(state.activeQuoteId, isNotNull);
+        cycle1.add(state.activeQuoteId!);
+        // Gọi lại cùng ngày phải giữ nguyên câu của ngày hôm đó
+        final sameDay =
+            state.syncForDate(dateIso: iso, poolIds: pool, random: rng);
+        expect(sameDay.activeQuoteId, state.activeQuoteId);
+      }
+      expect(cycle1.toSet(), pool.toSet());
+
+      // Sang chu kỳ 2 ngày đầu tiên không lặp liền kề câu cuối chu kỳ 1
+      final day5 = state.syncForDate(
+        dateIso: '2026-12-05',
+        poolIds: pool,
+        random: rng,
+      );
+      expect(day5.activeQuoteId, isNot(cycle1.last));
+      expect(
+        DailyQuoteCycleState.fromJsonString(day5.toJsonString()).activeQuoteId,
+        day5.activeQuoteId,
+      );
+
+      // 2. Widget test: Tìm kiếm không dấu, đánh dấu sao (All / Đánh sao) & nút Loa đọc TTS
+      SharedPreferences.setMockInitialValues({});
+      final spokenTexts = <String>[];
+      int stopCount = 0;
+      final starredEvents = <(String, bool)>[];
+      const qA = QuoteModel(
+        id: 'pq-star-1',
+        content: 'Kiên trì mỗi ngày tạo nên kỳ tích.',
+        author: 'Võ Văn Lợi',
+        explanation: 'Giải thích ẩn không bao giờ lộ ra ngoài danh sách.',
+      );
+      const qB = QuoteModel(
+        id: 'pq-star-2',
+        content: 'Học sâu hiểu kỹ từng bước nhỏ.',
+        author: 'Socrates',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: QuoteBannerCard(
+                selectedDate: '2026-12-12',
+                overrideTodayIso: '2026-12-12',
+                cycleScopeKey: 'test_v130_quote',
+                personalQuotes: const [qA, qB],
+                dismissedSystemQuoteIds: {
+                  for (final s in kSystemFallbackQuotes) s.id,
+                },
+                onAddQuote: (_, _) async {},
+                onDeleteQuote: (_) async {},
+                onToggleQuoteStarred: (quote, starred) async {
+                  starredEvents.add((quote.id, starred));
+                },
+                onSpeakText: (text) async {
+                  spokenTexts.add(text);
+                  return true;
+                },
+                onStopSpeaking: () async {
+                  stopCount += 1;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Bấm nút loa trên banner trang chủ -> gọi TTS, bấm lại -> dừng đọc
+      await tester.tap(find.byTooltip('Đọc to câu nói hôm nay'));
+      await tester.pump();
+      expect(spokenTexts.length, 1);
+      await tester.tap(find.byTooltip('Dừng đọc'));
+      await tester.pump();
+      expect(stopCount, 1);
+
+      // Mở Kho câu nói
+      await tester.tap(find.textContaining('Kho câu nói'));
+      await tester.pumpAndSettle();
+
+      // Lời giải thích vẫn ẩn tuyệt đối ngoài danh sách
+      expect(
+        find.textContaining('Giải thích ẩn không bao giờ lộ ra ngoài'),
+        findsNothing,
+      );
+
+      // Gắn dấu sao câu đầu tiên & lọc theo tab Đánh sao
+      await tester.tap(find.byTooltip('Đánh dấu sao').first);
+      await tester.pumpAndSettle();
+      expect(starredEvents.length, 1);
+      expect(starredEvents.first.$2, isTrue);
+      expect(find.text('Đánh sao (1)'), findsOneWidget);
+
+      await tester.tap(find.text('Đánh sao (1)'));
+      await tester.pumpAndSettle();
+      final vaultList = find.byType(ListView);
+      expect(
+        find.descendant(
+          of: vaultList,
+          matching: find.text('“Kiên trì mỗi ngày tạo nên kỳ tích.”'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: vaultList,
+          matching: find.text('“Học sâu hiểu kỹ từng bước nhỏ.”'),
+        ),
+        findsNothing,
+      );
+
+      // Quay về Tất cả & thử tìm kiếm tiếng Việt không dấu
+      await tester.tap(find.text('Tất cả (2)'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.decoration?.hintText == 'Tìm câu nói, tác giả hoặc ý nghĩa...',
+        ),
+        'socrates',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: vaultList,
+          matching: find.text('“Học sâu hiểu kỹ từng bước nhỏ.”'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: vaultList,
+          matching: find.text('“Kiên trì mỗi ngày tạo nên kỳ tích.”'),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 RichTextFormatter & RichTextEditorField support Word-style formatting & live preview',
+    (tester) async {
+      // 1. Unit test RichTextFormatter (H1, H2, Bold, Italic, Color, Bullet, Numbered, Strip)
+      var val = const TextEditingValue(
+        text: 'Xin chào LifeLog',
+        selection: TextSelection(baseOffset: 0, extentOffset: 8),
+      );
+      val = RichTextFormatter.toggleInlineWrap(val, '**', '**');
+      expect(val.text, '**Xin chào** LifeLog');
+
+      val = val.copyWith(
+        selection: const TextSelection(baseOffset: 13, extentOffset: 20),
+      );
+      val = RichTextFormatter.applyColorTag(val, '#E11D48');
+      expect(val.text, '**Xin chào** [color=#E11D48]LifeLog[/color]');
+      expect(RichTextFormatter.hasRichFormatting(val.text), isTrue);
+      expect(RichTextFormatter.stripFormatting(val.text), 'Xin chào LifeLog');
+
+      var listVal = const TextEditingValue(
+        text: 'Việc A\nViệc B',
+        selection: TextSelection(baseOffset: 0, extentOffset: 13),
+      );
+      listVal = RichTextFormatter.toggleNumberedList(listVal);
+      expect(listVal.text, '1. Việc A\n2. Việc B');
+      listVal = RichTextFormatter.toggleLinePrefix(listVal, '- ');
+      expect(listVal.text, '- Việc A\n- Việc B');
+      listVal = RichTextFormatter.toggleLinePrefix(listVal, '# ');
+      expect(listVal.text, '# Việc A\n# Việc B');
+
+      // 2. Widget test RichTextEditorField + Live Preview
+      final editorCtrl = TextEditingController(
+        text: '# Kế hoạch ngày mới\n**Tập trung** *sâu sắc*\n- Đọc sách\n1. Viết nhật ký',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: RichTextEditorField(
+                controller: editorCtrl,
+                accent: AppTheme.primaryDeep,
+                labelText: 'Nội dung mẫu',
+                hintText: 'Nhập nội dung...',
+                maxLength: 5000,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Mở bảng chọn màu & bật Xem trước trực tiếp
+      await tester.tap(find.byTooltip('Màu chữ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Xóa màu'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Xem trước định dạng'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FormattedRichTextView), findsOneWidget);
+      expect(find.text('Kế hoạch ngày mới'), findsOneWidget);
+
+      editorCtrl.dispose();
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 Journal edit, Permanent Note move-section + extraContent & Global Search indexing',
+    (tester) async {
+      // 1. Kiểm tra Tìm kiếm toàn app hỗ trợ bỏ cú pháp Rich Text & tìm trong Nội dung bổ sung
+      final hits = runGlobalAppSearch(
+        query: 'bi kip oop',
+        journalEntries: [
+          JournalEntryModel(
+            id: 'j-rich-1',
+            content: '**Hôm nay** học xong [color=#2563EB]Flutter[/color]',
+            entryDate: '2026-12-12',
+            writtenTime: '20:30',
+          ),
+        ],
+        permanentNotes: const [
+          PermanentNoteModel(
+            id: 'pn-extra-1',
+            title: 'Java cơ bản',
+            content: '# Ghi chú chính\n- Đóng gói và kế thừa',
+            extraContent: '**Bí kíp OOP** nằm ở tính đa hình',
+            colorHex: '#14B8A6',
+            sectionId: 'sec-1',
+          ),
+        ],
+        permanentNoteSections: const [
+          PermanentNoteSectionModel(
+            id: 'sec-1',
+            title: 'Lập trình',
+            colorHex: '#0EA5E9',
+          ),
+        ],
+        moments: const [],
+        lifeGoals: const [],
+        futureLetters: const [],
+        goals: const [],
+        todos: const [],
+        activities: const [],
+        counters: const [],
+        metrics: const [],
+        calendarEvents: const [],
+      );
+      expect(hits.length, 1);
+      expect(hits.first.id, 'note_pn-extra-1');
+
+      // 2. Widget test JournalTab: chỉnh sửa dòng nhật ký + đổi phần & thêm nội dung bổ sung Ghi chú
+      String? editedJournalId;
+      String? editedJournalContent;
+      JournalMood? editedJournalMood;
+
+      String? updatedNoteId;
+      String? updatedNoteSectionId;
+      String? updatedNoteExtra;
+
+      final today = AppDateUtils.todayIso();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: today,
+              journalEntries: [
+                JournalEntryModel(
+                  id: 'je-edit-1',
+                  content: 'Dòng nhật ký ban đầu',
+                  entryDate: today,
+                  writtenTime: '09:00',
+                  mood: JournalMood.happy,
+                ),
+              ],
+              futureLetters: const [],
+              permanentNoteSections: const [
+                PermanentNoteSectionModel(
+                  id: 'sec-a',
+                  title: 'Học tập',
+                  colorHex: '#0EA5E9',
+                ),
+                PermanentNoteSectionModel(
+                  id: 'sec-b',
+                  title: 'Công việc',
+                  colorHex: '#10B981',
+                ),
+              ],
+              permanentNotes: const [
+                PermanentNoteModel(
+                  id: 'pn-edit-1',
+                  title: 'Tài liệu Dart',
+                  content: 'Nội dung ghi chú chính',
+                  extraContent: 'Lưu ý bổ sung cũ',
+                  colorHex: '#0EA5E9',
+                  sectionId: null,
+                ),
+              ],
+              lifeGoals: const [],
+              onAddJournalEntry: ({required content, required entryDate}) async {},
+              onUpdateJournalEntry: ({
+                required entryId,
+                required content,
+                mood,
+                clearMood = false,
+              }) async {
+                editedJournalId = entryId;
+                editedJournalContent = content;
+                editedJournalMood = mood;
+              },
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const [],
+                mediaBytesToSave = const {},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const {},
+                removedMediaIds = const [],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onUpdatePermanentNote: ({
+                required noteId,
+                title,
+                required content,
+                extraContent,
+                required colorHex,
+                iconKey,
+                sectionId,
+                mediaItems,
+                mediaBytesToSave = const {},
+                removedMediaIds = const [],
+              }) async {
+                updatedNoteId = noteId;
+                updatedNoteSectionId = sectionId;
+                updatedNoteExtra = extraContent;
+              },
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.year,
+                sectionId,
+                steps = const [],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.year,
+                sectionId,
+                steps,
+              }) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Mở chi tiết dòng nhật ký -> bấm Chỉnh sửa -> sửa nội dung + cảm xúc
+      await tester.tap(find.text('Dòng nhật ký ban đầu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chỉnh sửa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chỉnh sửa dòng nhật ký'), findsOneWidget);
+      await tester.tap(find.text('Tự hào').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField && w.decoration?.labelText == 'Nội dung nhật ký',
+        ),
+        '**Đã hoàn thành** mọi mục tiêu!',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu thay đổi'));
+      await tester.pumpAndSettle();
+      expect(editedJournalId, 'je-edit-1');
+      expect(editedJournalContent, '**Đã hoàn thành** mọi mục tiêu!');
+      expect(editedJournalMood, JournalMood.proud);
+
+      // Cuộn xuống Ghi chú Vĩnh viễn -> mở chi tiết kiểm tra khối NỘI DUNG BỔ SUNG -> sửa chuyển Phần & ô bổ sung
+      await tester.scrollUntilVisible(
+        find.text('Tài liệu Dart'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tài liệu Dart'));
+      await tester.pumpAndSettle();
+      expect(find.text('NỘI DUNG BỔ SUNG'), findsOneWidget);
+      expect(find.text('Lưu ý bổ sung cũ'), findsOneWidget);
+
+      await tester.tap(find.text('Chỉnh sửa'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Thuộc phần (chạm để chuyển phần):'),
+        findsOneWidget,
+      );
+      // Chuyển sang phần "Công việc" và cập nhật ô nội dung bổ sung
+      await tester.tap(find.text('Công việc').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.decoration?.labelText == 'Nội dung bổ sung (tùy chọn)',
+        ),
+        '- Ví dụ bổ sung mới',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Lưu thay đổi'));
+      await tester.tap(find.text('Lưu thay đổi'));
+      await tester.pumpAndSettle();
+      expect(updatedNoteId, 'pn-edit-1');
+      expect(updatedNoteSectionId, 'sec-b');
+      expect(updatedNoteExtra, '- Ví dụ bổ sung mới');
     },
   );
 }

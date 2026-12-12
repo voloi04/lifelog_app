@@ -40,10 +40,17 @@ class ThemeController extends ChangeNotifier {
 
   static const List<AppFontOption> availableFonts = <AppFontOption>[
     AppFontOption(
+      id: 'Quicksand',
+      family: 'Quicksand',
+      name: 'Quicksand',
+      tagline: 'Bo tròn · Dễ thương · Mặc định',
+      sampleText: 'Mỗi khoảnh khắc đều đáng nhớ',
+    ),
+    AppFontOption(
       id: 'NunitoSans',
       family: 'NunitoSans',
       name: 'Nunito Sans',
-      tagline: 'Hiện đại · Mặc định',
+      tagline: 'Hiện đại · Sắc nét',
       sampleText: 'Kỷ luật mỗi ngày · 12.345 XP',
     ),
     AppFontOption(
@@ -59,13 +66,6 @@ class ThemeController extends ChangeNotifier {
       name: 'Plus Jakarta Sans',
       tagline: 'Tinh tế · Cao cấp',
       sampleText: 'Nhật ký cuộc sống & mục tiêu',
-    ),
-    AppFontOption(
-      id: 'Quicksand',
-      family: 'Quicksand',
-      name: 'Quicksand',
-      tagline: 'Bo tròn · Dễ thương',
-      sampleText: 'Mỗi khoảnh khắc đều đáng nhớ',
     ),
     AppFontOption(
       id: 'Lora',
@@ -85,7 +85,7 @@ class ThemeController extends ChangeNotifier {
       id: 'BeVietnamPro',
       family: 'BeVietnamPro',
       name: 'Be Vietnam Pro',
-      tagline: 'Chuẩn dấu · Sắc nét',
+      tagline: 'Chuẩn dấu · Thanh thoát',
       sampleText: 'Tiếng Việt tròn trịa, thanh thoát',
     ),
   ];

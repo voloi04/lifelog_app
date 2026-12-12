@@ -15,6 +15,7 @@ import '../models/metric_model.dart';
 import '../models/moment_model.dart';
 import '../models/permanent_note_model.dart';
 import 'premium_ui.dart';
+import 'rich_text_editor.dart';
 
 enum SearchResultCategory {
   all('Tất cả', Icons.search_rounded, AppTheme.aquaSplashDeep),
@@ -129,13 +130,18 @@ List<GlobalSearchHit> runGlobalAppSearch({
   // 1. Nhật ký (Tab 2)
   for (final j in journalEntries) {
     final vnDate = AppDateUtils.formatVn(j.entryDate);
-    final hay = '${j.content} $vnDate ${j.entryDate}';
+    final plain = RichTextFormatter.stripFormatting(j.content);
+    final hay = '$plain $vnDate ${j.entryDate}';
     if (matchesAll(hay)) {
+      final firstLine = plain
+          .split('\n')
+          .map((l) => l.trim())
+          .firstWhere((l) => l.isNotEmpty, orElse: () => 'Nhật ký $vnDate');
       hits.add(
         GlobalSearchHit(
           id: 'journal_${j.id}',
           category: SearchResultCategory.journal,
-          title: j.content.trim().split('\n').first,
+          title: firstLine,
           subtitle: 'Nhật ký · $vnDate',
           fullText: j.content,
           dateLabel: vnDate,
@@ -151,15 +157,21 @@ List<GlobalSearchHit> runGlobalAppSearch({
   // 2. Ghi chú Vĩnh viễn (Tab 2)
   for (final n in permanentNotes) {
     final secName = sectionNameById[n.sectionId ?? ''] ?? 'Ghi chú chung';
-    final hay = '${n.title} ${n.content} $secName';
+    final plainContent = RichTextFormatter.stripFormatting(n.content);
+    final plainExtra = RichTextFormatter.stripFormatting(n.trimmedExtraContent);
+    final hay = '${n.title} $plainContent $plainExtra $secName';
     if (matchesAll(hay)) {
+      final combinedFull = [
+        if (n.content.trim().isNotEmpty) n.content.trim(),
+        if (n.hasExtraContent) '## Nội dung bổ sung\n${n.trimmedExtraContent}',
+      ].join('\n\n');
       hits.add(
         GlobalSearchHit(
           id: 'note_${n.id}',
           category: SearchResultCategory.notes,
           title: n.title.trim().isNotEmpty ? n.title : 'Ghi chú không tiêu đề',
           subtitle: 'Ghi chú Vĩnh viễn · $secName',
-          fullText: n.content.isNotEmpty ? n.content : n.title,
+          fullText: combinedFull.isNotEmpty ? combinedFull : n.title,
           dateLabel: secName,
           icon: Icons.push_pin_rounded,
           accent: AppTheme.accentAmber,
@@ -254,8 +266,10 @@ List<GlobalSearchHit> runGlobalAppSearch({
   for (final l in futureLetters) {
     final delivered = l.isDelivered();
     final deliverVn = AppDateUtils.formatVn(l.deliverDate);
+    final plainLetter =
+        delivered ? RichTextFormatter.stripFormatting(l.content) : '';
     final hay = delivered
-        ? '${l.title} ${l.content} $deliverVn ${l.deliverDate}'
+        ? '${l.title} $plainLetter $deliverVn ${l.deliverDate}'
         : '${l.title} $deliverVn ${l.deliverDate}';
     if (matchesAll(hay)) {
       hits.add(
@@ -483,6 +497,9 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
       mainTitle: hit.title,
       bodySectionTitle: 'Nội dung chi tiết',
       bodyText: hit.fullText,
+      renderRichBody: hit.category == SearchResultCategory.journal ||
+          hit.category == SearchResultCategory.notes ||
+          hit.category == SearchResultCategory.letters,
       extraActionsBuilder: (detailCtx) => [
         FilledButton.icon(
           onPressed: () {

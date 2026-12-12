@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
+import 'rich_text_editor.dart';
 
 /// ============================================================================
 /// LIFELOG PREMIUM UI & MOTION SYSTEM (BABY BLUE EDITION — 60FPS GPU-FRIENDLY)
@@ -191,6 +192,7 @@ Future<void> showDetailInfoSheet(
       metaRows = const [],
   String? bodySectionTitle,
   String? bodyText,
+  bool renderRichBody = false,
   Widget? extraBodyWidget,
   List<Widget> Function(BuildContext sheetCtx)? extraActionsBuilder,
   List<Widget> extraActions = const [],
@@ -397,13 +399,19 @@ Future<void> showDetailInfoSheet(
                                 : AppTheme.lightBorder,
                           ),
                         ),
-                        child: SelectableText(
-                          bodyText.trim(),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            height: 1.58,
-                          ),
-                        ),
+                        child: renderRichBody
+                            ? FormattedRichTextView(
+                                text: bodyText.trim(),
+                                accent: accent,
+                                selectable: true,
+                              )
+                            : SelectableText(
+                                bodyText.trim(),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  height: 1.58,
+                                ),
+                              ),
                       ),
                     ],
                     if (extraBodyWidget != null) ...[

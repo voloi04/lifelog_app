@@ -27,10 +27,12 @@ class DashboardTab extends StatefulWidget {
     required this.selectedDate,
     required this.gamification,
     required this.personalQuotes,
+    this.quoteCycleScopeKey,
     this.deletedPersonalQuotes = const <QuoteModel>[],
     this.dismissedSystemQuoteIds = const <String>{},
     this.permanentlyDeletedSystemQuoteIds = const <String>{},
     this.systemQuoteExplanations = const <String, String>{},
+    this.starredSystemQuoteIds = const <String>{},
     required this.todosForDay,
     this.yesterdayPendingTodos = const <DailyTodoModel>[],
     this.recurringRules = const <RecurringTodoRuleModel>[],
@@ -50,6 +52,7 @@ class DashboardTab extends StatefulWidget {
     this.onAddQuoteWithExplanation,
     this.onUpdatePersonalQuote,
     this.onUpdateQuoteExplanation,
+    this.onToggleQuoteStarred,
     required this.onDeleteQuote,
     this.onRestorePersonalQuote,
     this.onPermanentlyDeletePersonalQuote,
@@ -85,10 +88,12 @@ class DashboardTab extends StatefulWidget {
   final String selectedDate;
   final GamificationSummary gamification;
   final List<QuoteModel> personalQuotes;
+  final String? quoteCycleScopeKey;
   final List<QuoteModel> deletedPersonalQuotes;
   final Set<String> dismissedSystemQuoteIds;
   final Set<String> permanentlyDeletedSystemQuoteIds;
   final Map<String, String> systemQuoteExplanations;
+  final Set<String> starredSystemQuoteIds;
   final List<DailyTodoModel> todosForDay;
   final List<DailyTodoModel> yesterdayPendingTodos;
   final List<RecurringTodoRuleModel> recurringRules;
@@ -122,6 +127,8 @@ class DashboardTab extends StatefulWidget {
     String? explanation, {
     bool resetToDefault,
   })? onUpdateQuoteExplanation;
+  final Future<void> Function(QuoteModel quote, bool starred)?
+      onToggleQuoteStarred;
   final Future<void> Function(String quoteId) onDeleteQuote;
   final Future<void> Function(String quoteId)? onRestorePersonalQuote;
   final Future<void> Function(String quoteId)? onPermanentlyDeletePersonalQuote;
@@ -258,18 +265,21 @@ class _DashboardTabState extends State<DashboardTab> {
                   index: 1,
                   child: QuoteBannerCard(
                     selectedDate: widget.selectedDate,
+                    cycleScopeKey: widget.quoteCycleScopeKey,
                     personalQuotes: widget.personalQuotes,
                     deletedPersonalQuotes: widget.deletedPersonalQuotes,
                     dismissedSystemQuoteIds: widget.dismissedSystemQuoteIds,
                     permanentlyDeletedSystemQuoteIds:
                         widget.permanentlyDeletedSystemQuoteIds,
                     systemQuoteExplanations: widget.systemQuoteExplanations,
+                    starredSystemQuoteIds: widget.starredSystemQuoteIds,
                     quotesStream: widget.quotesStream,
                     allQuotesStream: widget.allQuotesStream,
                     onAddQuote: widget.onAddQuote,
                     onAddQuoteWithExplanation: widget.onAddQuoteWithExplanation,
                     onUpdatePersonalQuote: widget.onUpdatePersonalQuote,
                     onUpdateQuoteExplanation: widget.onUpdateQuoteExplanation,
+                    onToggleQuoteStarred: widget.onToggleQuoteStarred,
                     onDeleteQuote: widget.onDeleteQuote,
                     onRestorePersonalQuote: widget.onRestorePersonalQuote,
                     onPermanentlyDeletePersonalQuote:

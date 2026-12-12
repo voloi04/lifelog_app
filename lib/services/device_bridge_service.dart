@@ -214,4 +214,35 @@ class DeviceBridgeService {
     } catch (_) {}
     return null;
   }
+
+  /// Đọc văn bản thành tiếng (Text-to-Speech tiếng Việt native trên Android — không cần plugin ngoài).
+  Future<bool> speakText(
+    String text, {
+    double speechRate = 0.92,
+  }) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return false;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final ok = await _channel.invokeMethod<bool>(
+          'speakText',
+          {
+            'text': clean,
+            'speechRate': speechRate,
+          },
+        );
+        return ok ?? false;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  /// Dừng phát giọng đọc TTS ngay lập tức.
+  Future<void> stopSpeaking() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _channel.invokeMethod<bool>('stopSpeaking');
+      } catch (_) {}
+    }
+  }
 }

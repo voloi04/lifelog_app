@@ -54,8 +54,8 @@ class AppTheme {
   static const Color lightBorder = Color(0xFFD7ECF9);
   static const Color darkBorder = Color(0xFF1F3040);
 
-  // Font toàn app: mặc định Nunito Sans, hỗ trợ chuyển đổi linh hoạt giữa 7 bộ font tiếng Việt (có JetBrains Mono)
-  static const String sansFontFamily = 'NunitoSans';
+  // Font toàn app: mặc định Quicksand, hỗ trợ chuyển đổi linh hoạt giữa 7 bộ font tiếng Việt (có JetBrains Mono)
+  static const String sansFontFamily = 'Quicksand';
   static String activeFontFamily = sansFontFamily;
   static const List<String> sansFontFallback = <String>[
     'BeVietnamPro',

@@ -11,6 +11,7 @@ import '../../widgets/color_picker_row.dart';
 import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
+import '../../widgets/rich_text_editor.dart';
 
 /// Mở trình soạn thảo viết mới hoặc chỉnh sửa (chỉ khi còn trong hạn sửa) Thư gửi Tương lai.
 /// Hỗ trợ đính kèm Ảnh / Chụp ảnh / Video (tùy chọn).
@@ -351,18 +352,16 @@ Future<void> showFutureLetterComposerSheet(
                           ),
                         ),
                         const SizedBox(height: 14),
-                        TextField(
+                        RichTextEditorField(
                           controller: contentCtrl,
-                          maxLength: 5000,
+                          accent: AppTheme.accentPink,
+                          maxLength: 20000,
                           minLines: 5,
-                          maxLines: 9,
-                          onChanged: (_) => setModalState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Nội dung gửi tương lai *',
-                            hintText:
-                                'Viết những tâm sự, lời hứa hoặc kỳ vọng cho chính mình trong tương lai...',
-                            alignLabelWithHint: true,
-                          ),
+                          maxLines: 10,
+                          labelText: 'Nội dung gửi tương lai *',
+                          hintText:
+                              'Viết những tâm sự, lời hứa hoặc kỳ vọng cho chính mình trong tương lai...',
+                          onChanged: () => setModalState(() {}),
                         ),
                         const SizedBox(height: 10),
                         MediaAttachmentPickerBar(
@@ -590,6 +589,7 @@ Future<void> showDeliveredLetterReaderSheet(
     ],
     bodySectionTitle: 'NỘI DUNG BỨC THƯ',
     bodyText: letter.content,
+    renderRichBody: true,
     extraBodyWidget: letter.hasMedia
         ? MediaAttachmentViewerSection(
             mediaItems: letter.mediaItems,

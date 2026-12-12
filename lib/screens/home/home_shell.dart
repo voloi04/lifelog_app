@@ -122,6 +122,7 @@ class _HomeShellState extends State<HomeShell>
   Set<String> _dismissedAnnouncementIds = const {};
   Set<String> _dismissedSystemQuoteIds = const {};
   Set<String> _permanentlyDeletedSystemQuoteIds = const {};
+  Set<String> _starredSystemQuoteIds = const {};
   Map<String, String> _systemQuoteExplanations = const {};
   BackupReminderStatus? _backupReminder;
   List<ManagedAccountModel> _managedAccounts = const [];
@@ -410,6 +411,11 @@ class _HomeShellState extends State<HomeShell>
     _subs.add(
       _repo.watchSystemQuoteExplanations().listen((overrides) {
         if (mounted) setState(() => _systemQuoteExplanations = overrides);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchStarredSystemQuoteIds().listen((ids) {
+        if (mounted) setState(() => _starredSystemQuoteIds = ids);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -1277,10 +1283,12 @@ class _HomeShellState extends State<HomeShell>
         onOpenBackupSettings: () => _openAccountSheet(gamification),
         onSnoozeBackupReminder: _snoozeBackupReminder,
         personalQuotes: _quotes,
+        quoteCycleScopeKey: widget.user.uid,
         deletedPersonalQuotes: _deletedQuotes,
         dismissedSystemQuoteIds: _dismissedSystemQuoteIds,
         permanentlyDeletedSystemQuoteIds: _permanentlyDeletedSystemQuoteIds,
         systemQuoteExplanations: _systemQuoteExplanations,
+        starredSystemQuoteIds: _starredSystemQuoteIds,
         todosForDay: todosForSelectedDay,
         yesterdayPendingTodos: yesterdayPendingTodos,
         recurringRules: _recurringTodoRules,
@@ -1366,6 +1374,35 @@ class _HomeShellState extends State<HomeShell>
             _showNotice(
               'Đã lưu lời giải thích câu nói',
               color: AppTheme.accentEmerald,
+            );
+          }
+        },
+        onToggleQuoteStarred: (quote, starred) async {
+          if (quote.isSystem) {
+            setState(() {
+              if (starred) {
+                _starredSystemQuoteIds = {..._starredSystemQuoteIds, quote.id};
+              } else {
+                _starredSystemQuoteIds = {
+                  for (final id in _starredSystemQuoteIds)
+                    if (id != quote.id) id,
+                };
+              }
+            });
+            await _repo.toggleSystemQuoteStarred(
+              quoteId: quote.id,
+              starred: starred,
+            );
+          } else {
+            setState(() {
+              QuoteModel applyStar(QuoteModel q) =>
+                  q.id == quote.id ? q.copyWith(isStarred: starred) : q;
+              _quotes = _quotes.map(applyStar).toList();
+              _deletedQuotes = _deletedQuotes.map(applyStar).toList();
+            });
+            await _repo.togglePersonalQuoteStarred(
+              quoteId: quote.id,
+              starred: starred,
             );
           }
         },
@@ -1755,6 +1792,23 @@ class _HomeShellState extends State<HomeShell>
             color: AppTheme.primaryDeep,
           );
         },
+        onUpdateJournalEntry: ({
+          required entryId,
+          required content,
+          mood,
+          clearMood = false,
+        }) async {
+          await _repo.updateJournalEntry(
+            entryId: entryId,
+            content: content,
+            mood: mood,
+            clearMood: clearMood,
+          );
+          _showNotice(
+            'Đã cập nhật dòng nhật ký!',
+            color: AppTheme.accentEmerald,
+          );
+        },
         onDeleteJournalEntry: _repo.deleteJournalEntry,
         onCreatePermanentNoteSection: ({
           required title,
@@ -1800,6 +1854,7 @@ class _HomeShellState extends State<HomeShell>
         onCreatePermanentNote: ({
           title,
           required content,
+          extraContent,
           required colorHex,
           iconKey,
           sectionId,
@@ -1809,6 +1864,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.createPermanentNote(
             title: title,
             content: content,
+            extraContent: extraContent,
             colorHex: colorHex,
             iconKey: iconKey,
             sectionId: sectionId,
@@ -1824,6 +1880,7 @@ class _HomeShellState extends State<HomeShell>
           required noteId,
           title,
           required content,
+          extraContent,
           required colorHex,
           iconKey,
           sectionId,
@@ -1835,6 +1892,7 @@ class _HomeShellState extends State<HomeShell>
             noteId: noteId,
             title: title,
             content: content,
+            extraContent: extraContent,
             colorHex: colorHex,
             iconKey: iconKey,
             sectionId: sectionId,

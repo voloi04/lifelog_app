@@ -112,6 +112,9 @@ class LifeLogRepository {
   CollectionReference<Map<String, dynamic>> get _systemQuoteExplanationsCol =>
       _userDoc.collection('system_quote_explanations');
 
+  CollectionReference<Map<String, dynamic>> get _starredSystemQuotesCol =>
+      _userDoc.collection('starred_system_quotes');
+
   CollectionReference<Map<String, dynamic>> get _userRolesCol =>
       _db.collection('user_roles');
 
@@ -635,6 +638,37 @@ class LifeLogRepository {
       'explanation': trimmed.isEmpty ? FieldValue.delete() : trimmed,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Đánh dấu hoặc bỏ dấu sao cho 1 câu nói cá nhân.
+  Future<void> togglePersonalQuoteStarred({
+    required String quoteId,
+    required bool starred,
+  }) async {
+    await _quotesCol.doc(quoteId).update({
+      'isStarred': starred,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Stream<Set<String>> watchStarredSystemQuoteIds() {
+    return _starredSystemQuotesCol
+        .snapshots()
+        .map((snap) => snap.docs.map((d) => d.id).toSet());
+  }
+
+  /// Đánh dấu hoặc bỏ dấu sao cho 1 câu nói mặc định hệ thống.
+  Future<void> toggleSystemQuoteStarred({
+    required String quoteId,
+    required bool starred,
+  }) async {
+    if (starred) {
+      await _starredSystemQuotesCol.doc(quoteId).set({
+        'starredAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      await _starredSystemQuotesCol.doc(quoteId).delete();
+    }
   }
 
   /// Xóa lần 1: đưa câu nói cá nhân vào mục Khôi phục (xóa mềm).
@@ -1556,6 +1590,25 @@ class LifeLogRepository {
     });
   }
 
+  /// Chỉnh sửa nội dung & cảm xúc của một dòng nhật ký đã lưu.
+  Future<void> updateJournalEntry({
+    required String entryId,
+    required String content,
+    JournalMood? mood,
+    bool clearMood = false,
+  }) async {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return;
+    await _journalEntriesCol.doc(entryId).update({
+      'content': trimmed,
+      if (clearMood)
+        'mood': FieldValue.delete()
+      else if (mood != null)
+        'mood': mood.value,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Future<void> deleteJournalEntry(String entryId) async {
     await _journalEntriesCol.doc(entryId).delete();
   }
@@ -2085,6 +2138,7 @@ class LifeLogRepository {
   Future<void> createPermanentNote({
     String? title,
     required String content,
+    String? extraContent,
     required String colorHex,
     String? iconKey,
     String? sectionId,
@@ -2101,10 +2155,12 @@ class LifeLogRepository {
     }
 
     final cleanSection = (sectionId ?? '').trim();
+    final cleanExtra = (extraContent ?? '').trim();
     final now = FieldValue.serverTimestamp();
     await _permanentNotesCol.add({
       'title': (title ?? '').trim(),
       'content': content.trim(),
+      if (cleanExtra.isNotEmpty) 'extraContent': cleanExtra,
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
       'sectionId': cleanSection.isEmpty ? null : cleanSection,
@@ -2118,6 +2174,7 @@ class LifeLogRepository {
     required String noteId,
     String? title,
     required String content,
+    String? extraContent,
     required String colorHex,
     String? iconKey,
     String? sectionId,
@@ -2143,9 +2200,13 @@ class LifeLogRepository {
     }
 
     final cleanSection = (sectionId ?? '').trim();
+    final cleanExtra = extraContent?.trim();
     await _permanentNotesCol.doc(noteId).update({
       'title': (title ?? '').trim(),
       'content': content.trim(),
+      if (cleanExtra != null)
+        'extraContent':
+            cleanExtra.isEmpty ? FieldValue.delete() : cleanExtra,
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
       'sectionId': cleanSection.isEmpty ? null : cleanSection,
@@ -2359,6 +2420,7 @@ class LifeLogRepository {
     'quotes',
     'dismissed_system_quotes',
     'system_quote_explanations',
+    'starred_system_quotes',
     'daily_todos',
     'recurring_todos',
     'activities',

@@ -24,8 +24,8 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 ### 2.2. Thư mục `lib/core/` — Theme, Hằng số & Tiện ích
 | File | Chức năng chính |
 | :--- | :--- |
-| `core/theme/app_theme.dart` | Bảng màu chủ đạo **Baby Blue** phối đa sắc, font offline **Be Vietnam Pro** + **JetBrains Mono**, cấu hình `lightTheme()` & `darkTheme()`. |
-| `core/theme/theme_controller.dart` | `ChangeNotifier` quản lý chế độ Sáng/Tối và lưu bền vào `SharedPreferences`. |
+| `core/theme/app_theme.dart` | Bảng màu chủ đạo **Baby Blue** phối đa sắc, font mặc định **Quicksand** + 6 font tiếng Việt offline (kèm **JetBrains Mono**), cấu hình `lightTheme()` & `darkTheme()`. |
+| `core/theme/theme_controller.dart` | `ChangeNotifier` quản lý chế độ Sáng/Tối, chọn 7 font chữ offline (mặc định `Quicksand`) và cỡ chữ (`0.80`–`1.20`), lưu bền vào `SharedPreferences`. |
 | `core/theme/wallpaper_controller.dart` | Quản lý **6 hình nền ứng dụng** dựng sẵn + chọn ảnh nền cá nhân từ thư viện, vẽ nền mờ qua `AppWallpaperBackdrop`. |
 | `core/constants/system_quotes.dart` | 28 câu truyền cảm hứng mặc định kèm lời giải thích tiếng Việt riêng (chỉ hiển thị khi mở mắt xem). |
 | `core/constants/visual_icons.dart` | Thư viện 24 biểu tượng gradient đa sắc (`VisualIcons`, `VisualIconBadge`, `VisualIconPicker`) dùng cho Hoạt động, Đếm ngày, Ghi chú, Mục tiêu & Nhóm Kỷ luật. |
@@ -36,7 +36,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | File | Lớp chính & Vai trò |
 | :--- | :--- |
 | `gamification_model.dart` | `GamificationSummary`: Tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng và chuỗi **Streak** từ 7 nguồn kỷ luật. |
-| `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân/hệ thống có trường `explanation` (lời giải thích ẩn) và `deletedAt` / `isDeleted` (xóa mềm lần 1). |
+| `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân/hệ thống có trường `explanation` (lời giải thích ẩn), `isStarred` (đánh dấu sao) và `deletedAt` / `isDeleted` (xóa mềm lần 1). |
 | `daily_todo_model.dart` | `DailyTodoModel`: Việc cần làm theo từng ngày `targetDate`. |
 | `activity_model.dart` | `ActivityModel`, `ActivityLogModel`, `ActivityWithStats`: Hoạt động `+1` và bộ đếm Tuần / Tháng / Năm / Tổng. |
 | `eisenhower_goal_model.dart` | `EisenhowerGoalModel`, `EisenhowerQuadrant`: Ma trận ưu tiên 4 ô Q1–Q4. |
@@ -45,7 +45,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `calendar_model.dart` | `CalendarEventModel`, `StarredDayModel`, `SystemHolidayOverrideModel`: Sự kiện cá nhân, ngày đánh dấu sao ⭐ và ghi đè ngày lễ hệ thống. |
 | `journal_entry_model.dart` | `JournalEntryModel`: Một dòng trong trang cuốn tập Nhật ký. |
 | `future_letter_model.dart` | `FutureLetterModel`: Thư gửi Tương lai kèm hàm kiểm tra quy tắc niêm phong (`canEdit`, `canRead`, `canDelete`, `isDelivered`, `remainingEditDays`). |
-| `permanent_note_model.dart` | `PermanentNoteSectionModel`, `NoteMediaAttachment`, `PermanentNoteModel`: Phần ghi chú tách biệt và tệp ảnh/video đính kèm. |
+| `permanent_note_model.dart` | `PermanentNoteSectionModel`, `NoteMediaAttachment`, `PermanentNoteModel`: Phần ghi chú tách biệt, trường nội dung bổ sung tùy chọn (`extraContent`) và tệp ảnh/video đính kèm. |
 | `life_goal_model.dart` | `LifeGoalSectionModel`, `LifeGoalCategory` (`year`, `shortTerm`, `lifetime`), `LifeGoalStep`, `LifeGoalModel`: Mục tiêu Cuộc đời có phần tùy chỉnh & checklist chặng thực hiện. |
 | `moment_model.dart` | `MomentModel`: Bài đăng Khoảnh khắc đa ảnh và bộ sắp xếp mới nhất / cũ nhất. |
 | `social_model.dart` | `UserRole` (3 cấp RBAC), `ManagedAccountModel`, `PublicProfileModel`, `FriendshipModel`, `FriendMessageModel` (hỗ trợ Thư hẹn ngày `deliverDate` + Gợi ý hoạt động), `DisciplineGroupModel` (Nhóm thử thách kỷ luật & tính Streak nhóm), `SystemAnnouncementModel` (Thông báo đỏ). |
@@ -79,10 +79,11 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 ### 2.6. Thư mục `lib/widgets/` — Thành phần UI Tái sử dụng
 | File | Chức năng chính |
 | :--- | :--- |
-| `premium_ui.dart` | Bộ design system chuẩn: `KeyboardDismissWrapper`, `LifeLogBrandLogo`, `DepthCard`, `StaggeredFadeSlide`, `BouncyTap`, `PlusOneBurstButton`, `AnimatedCheckToggle`, `AnimatedCountText`, `XpCelebrationOverlay`, `showDetailInfoSheet`. |
+| `premium_ui.dart` | Bộ design system chuẩn: `KeyboardDismissWrapper`, `LifeLogBrandLogo`, `DepthCard`, `StaggeredFadeSlide`, `BouncyTap`, `PlusOneBurstButton`, `AnimatedCheckToggle`, `AnimatedCountText`, `XpCelebrationOverlay`, `showDetailInfoSheet` (hỗ trợ `renderRichBody`). |
+| `rich_text_editor.dart` | Bộ định dạng & hiển thị văn bản kiểu Word (`RichTextFormatter`, `FormattedRichTextView`, `RichTextFormattingToolbar`, `RichTextEditorField`): hỗ trợ `H1`/`H2`, in đậm/nghiêng/gạch chân/gạch ngang, 8 màu chữ, danh sách chấm tròn/đánh số, trích dẫn & xem trước cho Nhật ký, Ghi chú Vĩnh viễn và Thư gửi Tương lai. |
 | `color_picker_row.dart` | `ColorPickerRow`, `showFullSpectrumColorPicker`: 18 màu chọn nhanh + hộp thoại chọn **16 triệu màu 2D HSV + thanh cầu vồng Hue 360° + ô nhập mã `#HEX`** tự vẽ bằng `CustomPainter`. |
 | `note_video_player_dialog.dart` & `note_video_controller_*.dart` | Trình phát video toàn màn hình (Play/Pause, tua thanh tiến độ, tắt tiếng) chạy được trên cả Android (`VideoPlayerController.file`) và Web (`VideoPlayerController.networkUrl` data URI). |
-| `xp_streak_card.dart`, `quote_banner_card.dart`, `today_todos_card.dart`, `activities_card.dart`, `day_counters_card.dart` | 5 thẻ chức năng chính của màn hình Tổng quan. |
+| `xp_streak_card.dart`, `quote_banner_card.dart`, `today_todos_card.dart`, `activities_card.dart`, `day_counters_card.dart` | 5 thẻ chức năng chính của màn hình Tổng quan (`quote_banner_card.dart` tích hợp `DailyQuoteCycleState` xoay vòng 1 câu/ngày, tìm kiếm không dấu, đánh dấu sao & đọc giọng nói Android TTS). |
 
 ---
 

@@ -72,6 +72,7 @@ class PermanentNoteModel {
     required this.id,
     required this.title,
     required this.content,
+    this.extraContent,
     required this.colorHex,
     this.iconKey,
     this.sectionId,
@@ -83,6 +84,7 @@ class PermanentNoteModel {
   final String id;
   final String title;
   final String content;
+  final String? extraContent;
   final String colorHex;
   final String? iconKey;
   final String? sectionId; // null hoặc rỗng = phần mặc định "Ghi chú chung"
@@ -91,6 +93,8 @@ class PermanentNoteModel {
   final DateTime? updatedAt;
 
   String get normalizedSectionId => (sectionId ?? '').trim();
+  String get trimmedExtraContent => (extraContent ?? '').trim();
+  bool get hasExtraContent => trimmedExtraContent.isNotEmpty;
   bool get hasMedia => mediaItems.isNotEmpty;
   int get imageCount => mediaItems.where((m) => m.isImage).length;
   int get videoCount => mediaItems.where((m) => m.isVideo).length;
@@ -114,10 +118,12 @@ class PermanentNoteModel {
       }
     }
     final rawSec = (data['sectionId'] as String? ?? '').trim();
+    final rawExtra = (data['extraContent'] as String? ?? '').trim();
     return PermanentNoteModel(
       id: doc.id,
       title: (data['title'] as String? ?? '').trim(),
       content: (data['content'] as String? ?? '').trim(),
+      extraContent: rawExtra.isEmpty ? null : rawExtra,
       colorHex: data['color'] as String? ?? '#F59E0B',
       iconKey: data['icon'] as String?,
       sectionId: rawSec.isEmpty ? null : rawSec,

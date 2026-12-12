@@ -152,10 +152,21 @@ lifelog_app/
     - **Media chia sẻ (`shared_media`):** chuyển từ `base64` (`450 KB/mảnh`) sang native binary `Blob` (`750 KB/mảnh`) — giữ 100% byte gốc HD, giảm ~25% dung lượng Firestore & ~40% số mảnh reads/writes (tương thích ngược đọc `base64` cũ). Gắn `participantUids` (đồng bộ quyền xóa trong `firestore.rules`) và **tự xóa hẳn** toàn bộ `chunks` + document cha khi **cả 2 bên xóa thư bạn bè** (xóa 1 bên chỉ dọn cache máy người xóa), khi gỡ minh chứng nhóm kỷ luật, khi xóa/rời nhóm cuối cùng hoặc khi xóa thư Admin.
     - **Avatar công khai:** bỏ lưu trùng `avatarBase64` trên `users/{uid}`, chỉ lưu 1 bản `avatarBlob` trên `public_profiles/{uid}` (giữ nguyên gốc HD nếu `<= 750 KB`).
 
+- [x] **Nhịp 17 — v1.3.0: Font mặc định Quicksand, Kho câu nói Search + Sao + Xoay vòng ngày + Giọng nói TTS, Sửa Nhật ký, Ghi chú đổi Phần + Ô bổ sung, & Trình định dạng kiểu Word (Done):**
+  - **Font mặc định `Quicksand`:** Đổi `AppTheme.sansFontFamily = 'Quicksand'` và đưa `Quicksand` lên vị trí đầu `ThemeController.availableFonts`.
+  - **Giọng nói tiếng Việt (Native Android TTS):** Tích hợp `android.speech.tts.TextToSpeech` trực tiếp trong `MainActivity.kt` (`speakText` / `stopSpeaking`, ưu tiên `Locale("vi", "VN")`) + cầu nối `DeviceBridgeService` (không phụ thuộc plugin bên thứ ba).
+  - **Kho Câu truyền cảm hứng (`QuoteBannerCard`):**
+    - `DailyQuoteCycleState` lưu `SharedPreferences` theo `uid`: tự xoay vòng **1 câu/ngày** đi hết 100% kho trước khi xáo trộn chu kỳ mới (chống lặp liền kề ngày hôm trước).
+    - **Tìm kiếm không dấu** (`foldVietnameseSearch`, khớp nội dung/tác giả/giải thích mà vẫn giữ giải thích ẩn hoàn toàn ngoài popup mắt xem), **đánh dấu sao (`⭐`)** cho cả câu cá nhân (`quotes.isStarred`) lẫn câu mặc định (`users/{uid}/starred_system_quotes`, đã thêm vào `backupCollectionNames`), bộ lọc **`Tất cả` / `Đánh sao`** và nút **loa đọc giọng nói** trên Dashboard banner, từng dòng Kho câu nói và popup chi tiết.
+  - **Trình định dạng văn bản kiểu Word (`lib/widgets/rich_text_editor.dart`):** `RichTextFormatter`, `FormattedRichTextView`, `RichTextFormattingToolbar`, `RichTextEditorField` hỗ trợ `H1`, `H2`, **In đậm**, *In nghiêng*, Gạch chân, Gạch ngang, 8 Màu chữ + Xóa màu, Danh sách chấm tròn, Danh sách số, Trích dẫn và Xem trước trực tiếp — tích hợp trọn vẹn vào **Thư gửi Tương lai**, **Nhật ký** và **Ghi chú Vĩnh viễn**, kèm `renderRichBody` trong `showDetailInfoSheet` & loại thẻ cú pháp trong `GlobalSearchSheet`.
+  - **Chỉnh sửa Nhật ký:** Bổ sung `LifeLogRepository.updateJournalEntry` + nút **Chỉnh sửa** trong chi tiết dòng nhật ký (`_openJournalEditorSheet`) cho sửa cả 10 cảm xúc lẫn nội dung Rich Text (`15.000` ký tự).
+  - **Ghi chú Vĩnh viễn:** Nâng cấp bộ chọn **Thuộc phần** dạng `Wrap` dễ chuyển phần khi chỉnh sửa, nâng giới hạn ký tự (`5.000` nhanh / `20.000` chính), thêm ô **`extraContent` (`10.000` ký tự, tùy chọn)** hiển thị thành khối `NỘI DUNG BỔ SUNG` trong chi tiết & lập chỉ mục Tìm kiếm toàn app.
+  - **Nâng phiên bản `1.3.0+4` (`v1.3.0`):** Cập nhật đồng bộ `pubspec.yaml`, `SettingsScreen`, `AppGuideSheet`, `README.md`, `CODE_GUIDE.md` và `AI_CONTEXT.md`.
+
 ## 6. Bảng giới hạn ký tự đầu vào (`maxLength` — 100% ô nhập)
 - **Khoảnh khắc:** Câu chuyện `2000` | tối đa `10` ảnh gốc HD/khoảnh khắc
-- **Ghi chú Vĩnh viễn:** Tên phần `40` | Tiêu đề `100` | Nội dung `3000` | tối đa `12` ảnh/video đính kèm
-- **Nhật ký:** `3000` / dòng | **Thư tương lai:** Tiêu đề `120`, Nội dung `5000`
+- **Ghi chú Vĩnh viễn:** Tên phần `40` | Tiêu đề `150` | Nhập nhanh `5000` | Nội dung chính `20000` | Nội dung bổ sung `10000` | tối đa `12` ảnh/video đính kèm
+- **Nhật ký:** `15000` / dòng | **Thư tương lai:** Tiêu đề `120`, Nội dung `20000`
 - **Mục tiêu Cuộc đời:** Tên `160` | Cột mốc `32` | Tên chặng `100` | Tầm nhìn/Ghi chú `1000`
 - **Tên hoạt động:** `30` | **Ghi chú hoạt động (+1):** `200`
 - **Tên cột mốc Đếm ngày:** `80`

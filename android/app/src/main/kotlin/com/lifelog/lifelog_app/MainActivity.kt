@@ -14,6 +14,8 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.max
@@ -34,6 +36,11 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val DEVICE_CHANNEL = "lifelog/device_bridge"
     }
+
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsReady: Boolean = false
+    private var pendingSpeechText: String? = null
+    private var pendingSpeechRate: Float = 0.92f
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -185,6 +192,26 @@ class MainActivity : FlutterFragmentActivity() {
                         } catch (_: Exception) {
                             result.success(null)
                         }
+                    }
+
+                    "speakText" -> {
+                        val text = (call.argument<String>("text") ?: "").trim()
+                        val rate = (call.argument<Double>("speechRate") ?: 0.92).toFloat()
+                            .coerceIn(0.5f, 1.5f)
+                        if (text.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        speakTextNative(text, rate)
+                        result.success(true)
+                    }
+
+                    "stopSpeaking" -> {
+                        pendingSpeechText = null
+                        try {
+                            textToSpeech?.stop()
+                        } catch (_: Exception) {}
+                        result.success(true)
                     }
 
                     else -> result.notImplemented()
@@ -489,5 +516,69 @@ class MainActivity : FlutterFragmentActivity() {
             offset += count
         }
         return out
+    }
+
+    private fun speakTextNative(text: String, rate: Float) {
+        runOnUiThread {
+            if (textToSpeech == null) {
+                pendingSpeechText = text
+                pendingSpeechRate = rate
+                textToSpeech = TextToSpeech(applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        val tts = textToSpeech ?: return@TextToSpeech
+                        val viLocale = Locale("vi", "VN")
+                        val langRes = tts.setLanguage(viLocale)
+                        if (langRes == TextToSpeech.LANG_MISSING_DATA ||
+                            langRes == TextToSpeech.LANG_NOT_SUPPORTED
+                        ) {
+                            tts.setLanguage(Locale.getDefault())
+                        }
+                        val queued = pendingSpeechText
+                        pendingSpeechText = null
+                        if (!queued.isNullOrBlank()) {
+                            tts.setSpeechRate(pendingSpeechRate)
+                            tts.speak(
+                                queued,
+                                TextToSpeech.QUEUE_FLUSH,
+                                null,
+                                "lifelog_tts_${System.currentTimeMillis()}"
+                            )
+                        }
+                    } else {
+                        ttsReady = false
+                        pendingSpeechText = null
+                    }
+                }
+                return@runOnUiThread
+            }
+
+            if (!ttsReady) {
+                pendingSpeechText = text
+                pendingSpeechRate = rate
+                return@runOnUiThread
+            }
+
+            try {
+                textToSpeech?.setSpeechRate(rate)
+                textToSpeech?.speak(
+                    text,
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "lifelog_tts_${System.currentTimeMillis()}"
+                )
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onDestroy() {
+        pendingSpeechText = null
+        try {
+            textToSpeech?.stop()
+            textToSpeech?.shutdown()
+        } catch (_: Exception) {}
+        textToSpeech = null
+        ttsReady = false
+        super.onDestroy()
     }
 }
