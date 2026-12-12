@@ -2216,6 +2216,16 @@ class LifeLogRepository {
     });
   }
 
+  /// Đánh dấu hoặc bỏ dấu sao cho 1 Ghi chú Vĩnh viễn.
+  Future<void> togglePermanentNoteStarred({
+    required String noteId,
+    required bool starred,
+  }) async {
+    await _permanentNotesCol.doc(noteId).update({
+      'isStarred': starred,
+    });
+  }
+
   Future<void> deletePermanentNote(
     String noteId, {
     List<String> mediaIds = const <String>[],

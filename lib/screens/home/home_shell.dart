@@ -1905,6 +1905,19 @@ class _HomeShellState extends State<HomeShell>
             color: AppTheme.accentTeal,
           );
         },
+        onTogglePermanentNoteStarred: (noteId, starred) async {
+          setState(() {
+            _permanentNotes = _permanentNotes
+                .map(
+                  (n) => n.id == noteId ? n.copyWith(isStarred: starred) : n,
+                )
+                .toList();
+          });
+          await _repo.togglePermanentNoteStarred(
+            noteId: noteId,
+            starred: starred,
+          );
+        },
         onDeletePermanentNote: (note) async {
           await _repo.deletePermanentNote(
             note.id,

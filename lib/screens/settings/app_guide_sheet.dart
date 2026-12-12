@@ -45,7 +45,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Trung tâm thao tác nhanh đầu ngày, trong ngày và khép ngày.',
     howToUse: [
       'Nghi thức 30 giây: Buổi sáng (khi chưa có việc nào) gợi ý bạn nhập 1 ưu tiên số 1; buổi tối từ 17:00 (khi chưa viết nhật ký) gợi ý chạm nhanh 1 biểu tượng cảm xúc & ghi 1 câu khép ngày.',
-      'Kho Câu truyền cảm hứng: Tự động xoay vòng 1 câu mỗi ngày cho đến hết trọn bộ kho rồi mới lặp lại chu kỳ mới (không lặp liền ngày hôm trước). Hỗ trợ tìm kiếm không dấu, đánh dấu sao yêu thích (lọc Tất cả / Đánh sao), nút loa đọc giọng nói tiếng Việt ngay trên trang chủ & trong kho, chạm biểu tượng con mắt để xem/sửa giải thích (và sửa nội dung, tác giả câu cá nhân), cùng cơ chế xóa 2 lần vào mục Khôi phục.',
+      'Kho Câu truyền cảm hứng: Tự động xoay vòng 1 câu mỗi ngày cho đến hết trọn bộ kho rồi mới lặp lại chu kỳ mới (không lặp liền ngày hôm trước). Nút loa đọc giọng nói tiếng Việt đặt gọn ở góc trên kế bên nhãn Hệ thống/Cá nhân (nghe rõ cả ở chế độ Rung), ngôi sao đánh dấu yêu thích nằm ở hàng dưới (lọc Tất cả / Đánh sao), hỗ trợ tìm kiếm chính xác theo cụm từ, chạm biểu tượng con mắt để xem/sửa giải thích và xóa 2 lần vào mục Khôi phục.',
       'Thói quen lặp tự động (Recurring Todos): Khi thêm Việc cần làm, bạn có thể đặt lặp Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần / Hằng tháng để app tự sinh việc vào đúng ngày.',
       'Chuyển việc chưa xong hôm qua: Nếu hôm qua còn việc chưa tick, 1 thanh gợi ý sẽ hiện ngay trong thẻ Việc cần làm để bạn bấm 1 chạm chuyển sang hôm nay.',
       'Ngày này năm xưa: Tự khơi gợi lại Nhật ký hoặc Khoảnh khắc của đúng ngày này các năm trước (hoặc 1 tháng trước) để bạn nhìn lại hành trình trưởng thành.',
@@ -81,9 +81,9 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     title: '4. Nhật ký Cảm xúc, Ghi chú Vĩnh viễn, Thư Tương lai & Mục tiêu',
     summary: 'Lưu giữ nội tâm, kho kiến thức dài hạn và ước mơ cuộc đời.',
     howToUse: [
-      'Nhật ký mỗi ngày & Chỉnh sửa: Chọn 1 trong 10 biểu tượng cảm xúc, định dạng văn bản kiểu Word (Tiêu đề H1/H2, In đậm, In nghiêng, Gạch chân, Gạch ngang, Màu chữ, Danh sách chấm tròn, Danh sách số, Trích dẫn, Xem trước) rồi viết tới 15.000 ký tự/dòng. Chạm dòng nhật ký đã lưu để xem đẹp mắt và bấm "Chỉnh sửa" bất cứ lúc nào.',
-      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (dễ dàng đổi Phần ngay khi chỉnh sửa), mở rộng giới hạn tới 20.000 ký tự, có thêm ô "Nội dung bổ sung (tùy chọn)" tới 10.000 ký tự, tích hợp đầy đủ thanh định dạng kiểu Word cùng đính kèm ảnh & video gốc 100% HD lưu trên máy (0 tốn dung lượng Cloud).',
-      'Thư gửi Tương lai: Tích hợp thanh định dạng kiểu Word (tới 20.000 ký tự), chọn ngày mở để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD lưu riêng tư trên Cloud Firestore (binary Blob tối ưu kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
+      'Nhật ký mỗi ngày & Chỉnh sửa: Chọn 1 trong 10 biểu tượng cảm xúc, định dạng văn bản WYSIWYG trực tiếp kiểu Word (thấy ngay kết quả không hiện ký tự lạ: H1/H2, In đậm, In nghiêng, Gạch chân, Gạch ngang, 8 Màu chữ, 3 kiểu danh sách • / ◦ / 1., Trích dẫn) rồi viết tới 15.000 ký tự/dòng. Chạm dòng nhật ký để xem đồng bộ màu tím Nhật ký và bấm "Chỉnh sửa" bất cứ lúc nào.',
+      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (dễ dàng đổi Phần ngay khi chỉnh sửa), hỗ trợ tìm kiếm theo cụm chính xác, sắp xếp (Mới cập nhật / Cũ nhất / Tên A → Z / Sao ưu tiên), đánh dấu sao & lọc (Tất cả / Đánh sao / Ảnh-Video / Có bổ sung / Mọi phần). Định dạng WYSIWYG áp dụng cho mọi ô nhập kể cả Tiêu đề, Nội dung chính (20.000 ký tự) & ô Nội dung bổ sung tùy chọn (10.000 ký tự), kèm ảnh/video gốc 100% HD lưu trên máy.',
+      'Thư gửi Tương lai: Trình soạn thảo WYSIWYG trực tiếp cho cả Tiêu đề & Nội dung bức thư (tới 20.000 ký tự), chọn ngày mở để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD lưu riêng tư trên Cloud Firestore (binary Blob tối ưu kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
       'Mục tiêu Cuộc đời: Chia thành Của năm, 1–3 năm, Cả đời hoặc nhóm tự tạo, kèm danh sách chặng nhỏ (Checklist) tự tính % tiến độ.',
     ],
     dailyExamples: [
@@ -152,8 +152,8 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     title: '9. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
     summary: 'Tìm mọi dữ liệu trong 1 giây & bảo vệ trọn vẹn ký ức khi đổi máy.',
     howToUse: [
-      'Kính lúp trên thanh tiêu đề: Tìm kiếm không phân biệt dấu tiếng Việt xuyên suốt Nhật ký, Ghi chú, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
-      'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (tự im khi máy ở chế độ Im lặng).',
+      'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
+      'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (phát qua kênh Media nên chế độ Rung vẫn nghe rõ bình thường, chỉ tự im khi máy ở chế độ Im lặng hoàn toàn).',
       'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
       '7 Font chữ offline & Cỡ chữ: Mặc định dùng Quicksand bo tròn dễ chịu; tùy chỉnh sang 6 font khác (có JetBrains Mono, Nunito Sans, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
       'Phân tách lưu trữ HD (Máy vs Cloud): Nội dung chỉ của riêng bạn (Khoảnh khắc, ảnh/video Ghi chú vĩnh viễn, Avatar gốc HD) lưu trực tiếp 100% trên bộ nhớ điện thoại. Riêng ảnh/video Thư gửi Tương lai và dữ liệu có liên kết nhau (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin, Avatar công khai cho bạn bè) được lưu tối ưu dạng nhị phân Blob (giữ nguyên gốc HD, tự dọn trên Cloud khi xóa).',

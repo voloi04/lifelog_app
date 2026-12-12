@@ -446,7 +446,7 @@ class MainActivity : FlutterFragmentActivity() {
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     )
@@ -527,7 +527,13 @@ class MainActivity : FlutterFragmentActivity() {
                     if (status == TextToSpeech.SUCCESS) {
                         ttsReady = true
                         val tts = textToSpeech ?: return@TextToSpeech
-                        val viLocale = Locale("vi", "VN")
+                        tts.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        val viLocale = Locale.forLanguageTag("vi-VN")
                         val langRes = tts.setLanguage(viLocale)
                         if (langRes == TextToSpeech.LANG_MISSING_DATA ||
                             langRes == TextToSpeech.LANG_NOT_SUPPORTED

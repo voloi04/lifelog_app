@@ -188,6 +188,7 @@ Future<void> showDetailInfoSheet(
   required Color accent,
   String? badgeText,
   required String mainTitle,
+  bool renderRichMainTitle = false,
   List<({IconData icon, String label, String value, Color? valueColor})>
       metaRows = const [],
   String? bodySectionTitle,
@@ -306,14 +307,25 @@ Future<void> showDetailInfoSheet(
                               : AppTheme.lightBorder,
                         ),
                       ),
-                      child: SelectableText(
-                        mainTitle,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                          height: 1.45,
-                        ),
-                      ),
+                      child: renderRichMainTitle
+                          ? FormattedRichTextView(
+                              text: mainTitle,
+                              accent: accent,
+                              selectable: true,
+                              baseStyle: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                height: 1.45,
+                              ),
+                            )
+                          : SelectableText(
+                              mainTitle,
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                height: 1.45,
+                              ),
+                            ),
                     ),
                     if (metaRows.isNotEmpty) ...[
                       const SizedBox(height: 12),

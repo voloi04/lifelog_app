@@ -92,6 +92,34 @@ String foldVietnameseSearch(String input) {
   return sb.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
+String _normalizeSearchPhrase(String input) =>
+    input.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Khớp CHÍNH XÁC theo đúng cụm từ liên tiếp người dùng nhập (không tách rời từng chữ đơn lẻ).
+/// - Nếu từ khóa có dấu tiếng Việt (VD: "sự đơn giản") -> khớp đúng cụm có dấu (không phân biệt hoa/thường).
+/// - Nếu từ khóa không dấu (VD: "su don gian") -> khớp đúng cụm liên tiếp sau khi bỏ dấu tiếng Việt.
+bool matchesExactSearchPhrase(Iterable<String> fields, String query) {
+  final normalizedRaw = _normalizeSearchPhrase(query);
+  if (normalizedRaw.isEmpty) return true;
+  final foldedQuery = foldVietnameseSearch(normalizedRaw);
+  if (foldedQuery.isEmpty) return true;
+  final hasVietnameseAccents = normalizedRaw != foldedQuery;
+
+  for (final field in fields) {
+    if (field.isEmpty) continue;
+    if (hasVietnameseAccents) {
+      if (_normalizeSearchPhrase(field).contains(normalizedRaw)) {
+        return true;
+      }
+    } else {
+      if (foldVietnameseSearch(field).contains(foldedQuery)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /// Công cụ tìm kiếm toàn app (dùng chung cho UI & kiểm thử unit test).
 List<GlobalSearchHit> runGlobalAppSearch({
   required String query,
@@ -108,19 +136,10 @@ List<GlobalSearchHit> runGlobalAppSearch({
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
 }) {
-  final foldedQuery = foldVietnameseSearch(query);
-  if (foldedQuery.isEmpty) return const <GlobalSearchHit>[];
-  final tokens =
-      foldedQuery.split(' ').where((t) => t.trim().isNotEmpty).toList();
-  if (tokens.isEmpty) return const <GlobalSearchHit>[];
+  if (_normalizeSearchPhrase(query).isEmpty) return const <GlobalSearchHit>[];
 
-  bool matchesAll(String haystack) {
-    final folded = foldVietnameseSearch(haystack);
-    for (final t in tokens) {
-      if (!folded.contains(t)) return false;
-    }
-    return true;
-  }
+  bool matchesPhrase(Iterable<String> fields) =>
+      matchesExactSearchPhrase(fields, query);
 
   final sectionNameById = <String, String>{
     for (final s in permanentNoteSections) s.id: s.title,
@@ -131,8 +150,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   for (final j in journalEntries) {
     final vnDate = AppDateUtils.formatVn(j.entryDate);
     final plain = RichTextFormatter.stripFormatting(j.content);
-    final hay = '$plain $vnDate ${j.entryDate}';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([plain, vnDate, j.entryDate])) {
       final firstLine = plain
           .split('\n')
           .map((l) => l.trim())
@@ -157,10 +175,10 @@ List<GlobalSearchHit> runGlobalAppSearch({
   // 2. Ghi chú Vĩnh viễn (Tab 2)
   for (final n in permanentNotes) {
     final secName = sectionNameById[n.sectionId ?? ''] ?? 'Ghi chú chung';
+    final plainTitle = RichTextFormatter.stripFormatting(n.title);
     final plainContent = RichTextFormatter.stripFormatting(n.content);
     final plainExtra = RichTextFormatter.stripFormatting(n.trimmedExtraContent);
-    final hay = '${n.title} $plainContent $plainExtra $secName';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([plainTitle, plainContent, plainExtra, secName])) {
       final combinedFull = [
         if (n.content.trim().isNotEmpty) n.content.trim(),
         if (n.hasExtraContent) '## Nội dung bổ sung\n${n.trimmedExtraContent}',
@@ -169,7 +187,8 @@ List<GlobalSearchHit> runGlobalAppSearch({
         GlobalSearchHit(
           id: 'note_${n.id}',
           category: SearchResultCategory.notes,
-          title: n.title.trim().isNotEmpty ? n.title : 'Ghi chú không tiêu đề',
+          title:
+              plainTitle.isNotEmpty ? plainTitle : 'Ghi chú không tiêu đề',
           subtitle: 'Ghi chú Vĩnh viễn · $secName',
           fullText: combinedFull.isNotEmpty ? combinedFull : n.title,
           dateLabel: secName,
@@ -184,8 +203,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   // 3. Khoảnh khắc (Tab 4)
   for (final m in moments) {
     final vnDate = AppDateUtils.formatVn(m.momentDate);
-    final hay = '${m.caption} $vnDate ${m.momentDate}';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([m.caption, vnDate, m.momentDate])) {
       final mediaCount = m.effectiveMediaItems.length;
       hits.add(
         GlobalSearchHit(
@@ -210,10 +228,12 @@ List<GlobalSearchHit> runGlobalAppSearch({
 
   // 4. Mục tiêu Cuộc đời (Tab 2)
   for (final lg in lifeGoals) {
-    final stepsText = lg.steps.map((s) => s.title).join(' ');
-    final hay =
-        '${lg.title} ${lg.note ?? ''} ${lg.targetMilestone ?? ''} $stepsText';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([
+      lg.title,
+      lg.note ?? '',
+      lg.targetMilestone ?? '',
+      ...lg.steps.map((s) => s.title),
+    ])) {
       final doneSteps = lg.steps.where((s) => s.isDone).length;
       final stepNote = lg.steps.isNotEmpty
           ? ' · $doneSteps/${lg.steps.length} bước'
@@ -242,9 +262,13 @@ List<GlobalSearchHit> runGlobalAppSearch({
   for (final g in goals) {
     final dueLabel =
         g.dueDate != null ? AppDateUtils.formatDateTimeVn(g.dueDate!) : '';
-    final hay =
-        '${g.title} ${g.note ?? ''} $dueLabel ${g.quadrant.title} ${g.quadrant.code}';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([
+      g.title,
+      g.note ?? '',
+      dueLabel,
+      g.quadrant.title,
+      g.quadrant.code,
+    ])) {
       hits.add(
         GlobalSearchHit(
           id: 'matrix_${g.id}',
@@ -266,17 +290,18 @@ List<GlobalSearchHit> runGlobalAppSearch({
   for (final l in futureLetters) {
     final delivered = l.isDelivered();
     final deliverVn = AppDateUtils.formatVn(l.deliverDate);
+    final plainTitle = RichTextFormatter.stripFormatting(l.title);
     final plainLetter =
         delivered ? RichTextFormatter.stripFormatting(l.content) : '';
-    final hay = delivered
-        ? '${l.title} $plainLetter $deliverVn ${l.deliverDate}'
-        : '${l.title} $deliverVn ${l.deliverDate}';
-    if (matchesAll(hay)) {
+    final fields = delivered
+        ? [plainTitle, plainLetter, deliverVn, l.deliverDate]
+        : [plainTitle, deliverVn, l.deliverDate];
+    if (matchesPhrase(fields)) {
       hits.add(
         GlobalSearchHit(
           id: 'letter_${l.id}',
           category: SearchResultCategory.letters,
-          title: l.title,
+          title: plainTitle.isNotEmpty ? plainTitle : l.title,
           subtitle: delivered
               ? 'Thư Tương lai · Đã mở ($deliverVn)'
               : 'Thư Tương lai · Đang niêm phong tới $deliverVn',
@@ -296,8 +321,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   // 7. Việc cần làm (Tab 0)
   for (final t in todos) {
     final vnDate = AppDateUtils.formatVn(t.targetDate);
-    final hay = '${t.title} $vnDate ${t.targetDate}';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([t.title, vnDate, t.targetDate])) {
       hits.add(
         GlobalSearchHit(
           id: 'todo_${t.id}',
@@ -318,7 +342,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
 
   // 8. Hoạt động (+1) & Đếm ngày & Chỉ số
   for (final a in activities) {
-    if (matchesAll(a.name)) {
+    if (matchesPhrase([a.name])) {
       hits.add(
         GlobalSearchHit(
           id: 'act_${a.id}',
@@ -337,7 +361,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
 
   for (final c in counters) {
     final vnDate = AppDateUtils.formatVn(c.referenceDate);
-    if (matchesAll('${c.title} $vnDate ${c.referenceDate}')) {
+    if (matchesPhrase([c.title, vnDate, c.referenceDate])) {
       hits.add(
         GlobalSearchHit(
           id: 'counter_${c.id}',
@@ -355,7 +379,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   }
 
   for (final mt in metrics) {
-    if (matchesAll('${mt.name} ${mt.unit}')) {
+    if (matchesPhrase([mt.name, mt.unit])) {
       hits.add(
         GlobalSearchHit(
           id: 'metric_${mt.id}',
@@ -375,8 +399,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   // 9. Sự kiện Lịch (Tab 5)
   for (final ev in calendarEvents) {
     final vnDate = AppDateUtils.formatVn(ev.eventDate);
-    final hay = '${ev.title} ${ev.note ?? ''} $vnDate ${ev.eventDate}';
-    if (matchesAll(hay)) {
+    if (matchesPhrase([ev.title, ev.note ?? '', vnDate, ev.eventDate])) {
       hits.add(
         GlobalSearchHit(
           id: 'cal_${ev.id}',

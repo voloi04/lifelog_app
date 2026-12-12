@@ -45,11 +45,10 @@ Future<String?> _showSearchableBioOptionPicker(
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setPickerState) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        final folded = foldVietnameseSearch(query);
-        final filtered = folded.isEmpty
+        final filtered = query.isEmpty
             ? options
             : options
-                .where((o) => foldVietnameseSearch(o).contains(folded))
+                .where((o) => matchesExactSearchPhrase([o], query))
                 .toList();
         final trimmedCurrent = currentValue.trim().toLowerCase();
 

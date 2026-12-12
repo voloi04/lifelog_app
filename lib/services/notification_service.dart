@@ -16,6 +16,7 @@ import '../models/eisenhower_goal_model.dart';
 import '../models/future_letter_model.dart';
 import '../models/gamification_model.dart';
 import '../models/social_model.dart';
+import '../widgets/rich_text_editor.dart';
 
 /// Mô tả một lịch thông báo cần đặt trên hệ thống (dùng cho cả Android, Web & kiểm thử đơn vị).
 class ScheduledReminderPlan {
@@ -632,7 +633,7 @@ class NotificationService {
             scheduledAt: fireAt,
             title: '💌 Thư gửi tương lai đã tới!',
             body:
-                'Bức thư "${l.title}" gửi từ ${AppDateUtils.formatVn(l.writtenDate)} đã tới ngày mở đọc.',
+                'Bức thư "${RichTextFormatter.stripFormatting(l.title)}" gửi từ ${AppDateUtils.formatVn(l.writtenDate)} đã tới ngày mở đọc.',
             channelId: _channelSocialId,
             channelName: _channelSocialName,
             payload: '$payloadFutureLetterPrefix${l.id}',
@@ -1000,7 +1001,7 @@ class NotificationService {
           notifBase: 550000,
           title: '💌 Thư từ quá khứ đã tới!',
           body:
-              '"${l.title}" — gửi từ ngày ${AppDateUtils.formatVn(l.writtenDate)}. Chạm để mở đọc ngay!',
+              '"${RichTextFormatter.stripFormatting(l.title)}" — gửi từ ngày ${AppDateUtils.formatVn(l.writtenDate)}. Chạm để mở đọc ngay!',
           channelId: _channelSocialId,
           channelName: _channelSocialName,
           payload: '$payloadFutureLetterPrefix${l.id}',

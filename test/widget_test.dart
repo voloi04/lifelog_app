@@ -2580,7 +2580,50 @@ void main() {
       expect(decoded.notePhotosBase64['n1'], 'BBBB');
       expect(decoded.futureLetterPhotosBase64['f1'], 'CCCC');
 
-      // 2. Global Quick Search không dấu + KHÔNG rò rỉ nội dung thư đang niêm phong
+      // 2. Global Quick Search theo cụm chính xác + KHÔNG rò rỉ nội dung thư đang niêm phong
+      final phraseHits = runGlobalAppSearch(
+        query: 'chay bo',
+        journalEntries: const [
+          JournalEntryModel(
+            id: 'j1',
+            entryDate: '2026-05-12',
+            writtenTime: '07:30',
+            content: 'Sáng nay chạy bộ 5km rất sảng khoái',
+          ),
+        ],
+        permanentNotes: const [
+          PermanentNoteModel(
+            id: 'n1',
+            title: 'Kế hoạch chạy bộ 2026',
+            content: 'Tập đều 4 buổi mỗi tuần',
+            colorHex: '#F59E0B',
+          ),
+        ],
+        permanentNoteSections: const [],
+        moments: const [],
+        lifeGoals: const [],
+        futureLetters: const [
+          FutureLetterModel(
+            id: 'fl_sealed',
+            title: 'Thư bí mật',
+            content: 'Bí mật chạy bộ 2026 không được lộ trước ngày mở',
+            writtenDate: '2026-01-01',
+            writtenTime: '20:00',
+            deliverDate: '2099-12-31',
+          ),
+        ],
+        goals: const [],
+        todos: const [],
+        activities: const [],
+        counters: const [],
+        metrics: const [],
+        calendarEvents: const [],
+      );
+      expect(phraseHits.any((h) => h.id == 'journal_j1'), isTrue);
+      expect(phraseHits.any((h) => h.id == 'note_n1'), isTrue);
+      expect(phraseHits.any((h) => h.id == 'letter_fl_sealed'), isFalse);
+
+      // Nhập cả cụm "chay bo 2026" -> CHỈ khớp ghi chú chứa đúng cụm liên tiếp, không khớp lẻ
       final hits = runGlobalAppSearch(
         query: 'chay bo 2026',
         journalEntries: const [
@@ -2619,7 +2662,7 @@ void main() {
         metrics: const [],
         calendarEvents: const [],
       );
-      expect(hits.any((h) => h.id == 'journal_j1'), isTrue);
+      expect(hits.any((h) => h.id == 'journal_j1'), isFalse);
       expect(hits.any((h) => h.id == 'note_n1'), isTrue);
       // Thư tương lai chưa tới ngày mở tuyệt đối không khớp qua nội dung niêm phong
       expect(hits.any((h) => h.id == 'letter_fl_sealed'), isFalse);
@@ -5196,14 +5239,39 @@ void main() {
         findsNothing,
       );
 
-      // Quay về Tất cả & thử tìm kiếm tiếng Việt không dấu
+      // Quay về Tất cả & thử tìm kiếm chính xác theo cụm
+      expect(
+        kSystemFallbackQuotes
+            .where((q) => matchesExactSearchPhrase([q.content, q.author ?? ''], 'sự đơn giản'))
+            .length,
+        1,
+      );
+      expect(
+        kSystemFallbackQuotes
+            .where((q) => matchesExactSearchPhrase([q.content, q.author ?? ''], 'sự thật'))
+            .length,
+        2,
+      );
+      expect(
+        kSystemFallbackQuotes
+            .where((q) => matchesExactSearchPhrase([q.content, q.author ?? ''], 'thất bại'))
+            .length,
+        2,
+      );
+      expect(
+        kSystemFallbackQuotes
+            .where((q) => matchesExactSearchPhrase([q.content, q.author ?? ''], 'đơn sự'))
+            .length,
+        0,
+      );
+
       await tester.tap(find.text('Tất cả (2)'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byWidgetPredicate(
           (w) =>
               w is TextField &&
-              w.decoration?.hintText == 'Tìm câu nói, tác giả hoặc ý nghĩa...',
+              w.decoration?.hintText == 'Tìm chính xác cụm câu nói hoặc tác giả...',
         ),
         'socrates',
       );
@@ -5226,51 +5294,87 @@ void main() {
   );
 
   testWidgets(
-    'v1.3.0 RichTextFormatter & RichTextEditorField support Word-style formatting & live preview',
+    'v1.3.0 WYSIWYG Word Editor: live inline/block styles, 3 bullets (dot/circle/numbered), zero raw markup & keeps keyboard focus',
     (tester) async {
-      // 1. Unit test RichTextFormatter (H1, H2, Bold, Italic, Color, Bullet, Numbered, Strip)
-      var val = const TextEditingValue(
-        text: 'Xin chào LifeLog',
-        selection: TextSelection(baseOffset: 0, extentOffset: 8),
-      );
-      val = RichTextFormatter.toggleInlineWrap(val, '**', '**');
-      expect(val.text, '**Xin chào** LifeLog');
+      // 1. Unit test WysiwygRichTextController: tuyệt đối không sinh ký tự lạ trong .text
+      final ctrl = WysiwygRichTextController(richText: 'Xin chào LifeLog');
+      expect(ctrl.text, 'Xin chào LifeLog');
+      ctrl.selection = const TextSelection(baseOffset: 0, extentOffset: 8);
+      ctrl.toggleBold();
+      expect(ctrl.text, 'Xin chào LifeLog'); // KHÔNG có ** hay [b]
+      expect(ctrl.isBoldActive, isTrue);
 
-      val = val.copyWith(
-        selection: const TextSelection(baseOffset: 13, extentOffset: 20),
-      );
-      val = RichTextFormatter.applyColorTag(val, '#E11D48');
-      expect(val.text, '**Xin chào** [color=#E11D48]LifeLog[/color]');
-      expect(RichTextFormatter.hasRichFormatting(val.text), isTrue);
-      expect(RichTextFormatter.stripFormatting(val.text), 'Xin chào LifeLog');
+      ctrl.selection = const TextSelection(baseOffset: 9, extentOffset: 16);
+      ctrl.applyColor('#E11D48');
+      expect(ctrl.text, 'Xin chào LifeLog'); // KHÔNG có [color=...]
+      expect(ctrl.activeColorHex, '#E11D48');
 
-      var listVal = const TextEditingValue(
-        text: 'Việc A\nViệc B',
-        selection: TextSelection(baseOffset: 0, extentOffset: 13),
-      );
-      listVal = RichTextFormatter.toggleNumberedList(listVal);
-      expect(listVal.text, '1. Việc A\n2. Việc B');
-      listVal = RichTextFormatter.toggleLinePrefix(listVal, '- ');
-      expect(listVal.text, '- Việc A\n- Việc B');
-      listVal = RichTextFormatter.toggleLinePrefix(listVal, '# ');
-      expect(listVal.text, '# Việc A\n# Việc B');
+      ctrl.toggleBlockType(RichBlockType.h1);
+      expect(ctrl.text, 'Xin chào LifeLog'); // KHÔNG có # 
+      expect(ctrl.activeBlockType, RichBlockType.h1);
 
-      // 2. Widget test RichTextEditorField + Live Preview
-      final editorCtrl = TextEditingController(
-        text: '# Kế hoạch ngày mới\n**Tập trung** *sâu sắc*\n- Đọc sách\n1. Viết nhật ký',
+      final saved = ctrl.toRichText();
+      expect(saved, '# [b]Xin chào[/b] [c=#E11D48]LifeLog[/c]');
+      expect(RichTextFormatter.stripFormatting(saved), 'Xin chào LifeLog');
+
+      // Nạp lại vào controller -> giữ nguyên 100% style & văn bản thuần
+      final reloaded = WysiwygRichTextController(richText: saved);
+      expect(reloaded.text, 'Xin chào LifeLog');
+      expect(reloaded.activeBlockType, RichBlockType.h1);
+      reloaded.selection = const TextSelection(baseOffset: 0, extentOffset: 8);
+      expect(reloaded.isBoldActive, isTrue);
+      reloaded.selection = const TextSelection(baseOffset: 9, extentOffset: 16);
+      expect(reloaded.activeColorHex, '#E11D48');
+
+      // Kiểm tra 3 kiểu danh sách: Dot bullet (•), Circle bullet (◦), Numbered list (1. 2.) + tự nối tiếp Enter
+      final listCtrl = WysiwygRichTextController(richText: 'Việc A\nViệc B');
+      listCtrl.selection =
+          TextSelection(baseOffset: 0, extentOffset: listCtrl.text.length);
+      listCtrl.toggleBullet('• ');
+      expect(listCtrl.text, '• Việc A\n• Việc B');
+      listCtrl.toggleBullet('◦ ');
+      expect(listCtrl.text, '◦ Việc A\n◦ Việc B');
+      listCtrl.toggleNumberedList();
+      expect(listCtrl.text, '1. Việc A\n2. Việc B');
+      // Nhấn Enter cuối dòng "2. Việc B" -> tự sinh "3. "
+      listCtrl.value = TextEditingValue(
+        text: '${listCtrl.text}\n',
+        selection: TextSelection.collapsed(offset: listCtrl.text.length + 1),
       );
+      expect(listCtrl.text, '1. Việc A\n2. Việc B\n3. ');
+
+      // Bấm chọn màu trước khi gõ + bàn phím gửi lại selection trùng -> vẫn giữ nguyên màu khi gõ
+      final preColorCtrl = WysiwygRichTextController();
+      preColorCtrl.applyColor('#E11D48');
+      preColorCtrl.value = const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+      preColorCtrl.value = const TextEditingValue(
+        text: 'Đỏ',
+        selection: TextSelection.collapsed(offset: 2),
+      );
+      expect(preColorCtrl.toRichText(), '[c=#E11D48]Đỏ[/c]');
+      preColorCtrl.dispose();
+
+      // 2. Widget test bên trong KeyboardDismissWrapper: bấm B / Màu / Dot bullet KHÔNG làm mất focus hay mất bôi đen
+      final editorCtrl = WysiwygRichTextController(richText: 'Tiêu đề nổi bật');
+      final focusNode = FocusNode();
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.lightTheme(),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: RichTextEditorField(
-                controller: editorCtrl,
-                accent: AppTheme.primaryDeep,
-                labelText: 'Nội dung mẫu',
-                hintText: 'Nhập nội dung...',
-                maxLength: 5000,
+        KeyboardDismissWrapper(
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: WysiwygRichTextField(
+                  controller: editorCtrl,
+                  focusNode: focusNode,
+                  accent: AppTheme.primaryDeep,
+                  labelText: 'Nội dung mẫu',
+                  hintText: 'Nhập nội dung...',
+                  maxLength: 5000,
+                ),
               ),
             ),
           ),
@@ -5278,17 +5382,30 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Mở bảng chọn màu & bật Xem trước trực tiếp
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+
+      editorCtrl.selection = const TextSelection(baseOffset: 0, extentOffset: 7);
+      await tester.tap(find.byTooltip('In đậm (Bold)'));
+      await tester.pump();
+      expect(focusNode.hasFocus, isTrue);
+      expect(editorCtrl.isBoldActive, isTrue);
+      expect(editorCtrl.text, 'Tiêu đề nổi bật');
+
+      await tester.tap(find.byTooltip('Danh sách chấm tròn (•)'));
+      await tester.pump();
+      expect(editorCtrl.text, '• Tiêu đề nổi bật');
+
       await tester.tap(find.byTooltip('Màu chữ'));
       await tester.pumpAndSettle();
       expect(find.text('Xóa màu'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Xem trước định dạng'));
-      await tester.pumpAndSettle();
-      expect(find.byType(FormattedRichTextView), findsOneWidget);
-      expect(find.text('Kế hoạch ngày mới'), findsOneWidget);
-
+      ctrl.dispose();
+      reloaded.dispose();
+      listCtrl.dispose();
       editorCtrl.dispose();
+      focusNode.dispose();
     },
   );
 
@@ -5507,7 +5624,7 @@ void main() {
               w is TextField &&
               w.decoration?.labelText == 'Nội dung bổ sung (tùy chọn)',
         ),
-        '- Ví dụ bổ sung mới',
+        '• Ví dụ bổ sung mới',
       );
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Lưu thay đổi'));
@@ -5515,7 +5632,147 @@ void main() {
       await tester.pumpAndSettle();
       expect(updatedNoteId, 'pn-edit-1');
       expect(updatedNoteSectionId, 'sec-b');
-      expect(updatedNoteExtra, '- Ví dụ bổ sung mới');
+      expect(updatedNoteExtra, '• Ví dụ bổ sung mới');
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 Permanent Notes support search, sort, star toggle, filters & Future Letter rich title',
+    (tester) async {
+      final starredCalls = <(String, bool)>[];
+      final today = AppDateUtils.todayIso();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: today,
+              journalEntries: const [],
+              futureLetters: const [],
+              permanentNoteSections: const [
+                PermanentNoteSectionModel(
+                  id: 'sec-eng',
+                  title: 'Tiếng Anh',
+                  colorHex: '#0EA5E9',
+                ),
+              ],
+              permanentNotes: [
+                PermanentNoteModel(
+                  id: 'n-z',
+                  title: '[b]Zebra Checklist[/b]',
+                  content: 'Nội dung ghi chú Z',
+                  colorHex: '#14B8A6',
+                  updatedAt: DateTime(2026, 12, 10),
+                ),
+                PermanentNoteModel(
+                  id: 'n-a',
+                  title: 'Alpha Bí kíp',
+                  content: 'Ghi chú quan trọng về Flutter',
+                  extraContent: 'Chi tiết mở rộng bổ sung',
+                  colorHex: '#F59E0B',
+                  updatedAt: DateTime(2026, 12, 12),
+                ),
+                PermanentNoteModel(
+                  id: 'n-sec',
+                  title: 'Từ vựng IELTS',
+                  content: 'Resilient: kiên cường',
+                  colorHex: '#0EA5E9',
+                  sectionId: 'sec-eng',
+                  isStarred: true,
+                  updatedAt: DateTime(2026, 12, 11),
+                ),
+              ],
+              lifeGoals: const [],
+              onAddJournalEntry: ({required content, required entryDate}) async {},
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const [],
+                mediaBytesToSave = const {},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const {},
+                removedMediaIds = const [],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onTogglePermanentNoteStarred: (id, starred) async {
+                starredCalls.add((id, starred));
+              },
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.year,
+                sectionId,
+                steps = const [],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.year,
+                sectionId,
+                steps,
+              }) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Cuộn tới khu Ghi chú Vĩnh viễn
+      await tester.scrollUntilVisible(
+        find.text('Alpha Bí kíp'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      // Tiêu đề có thẻ [b]...[/b] hiển thị sạch KHÔNG lộ thẻ
+      expect(find.text('Zebra Checklist'), findsOneWidget);
+      expect(find.textContaining('[b]'), findsNothing);
+
+      // Bấm sao trên ghi chú đầu tiên (Alpha Bí kíp) -> lọc "Đánh sao (1)"
+      await tester.tap(find.byTooltip('Đánh dấu sao ghi chú').first);
+      await tester.pumpAndSettle();
+      expect(starredCalls.length, 1);
+      expect(starredCalls.first, ('n-a', true));
+
+      await tester.tap(find.text('Đánh sao (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha Bí kíp'), findsOneWidget);
+      expect(find.text('Zebra Checklist'), findsNothing);
+
+      // Bật "Mọi phần" -> hiện thêm ghi chú đã sao bên phần Tiếng Anh
+      await tester.tap(find.text('Mọi phần'));
+      await tester.pumpAndSettle();
+      expect(find.text('Từ vựng IELTS'), findsOneWidget);
+
+      // Tìm kiếm không dấu trong Ghi chú Vĩnh viễn
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.decoration?.hintText == 'Tìm ghi chú theo tiêu đề, nội dung...',
+        ),
+        'ielts',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Từ vựng IELTS'), findsOneWidget);
+      expect(find.text('Alpha Bí kíp'), findsNothing);
     },
   );
 }

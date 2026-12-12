@@ -6,14 +6,15 @@
 
 ## Điểm nổi bật trên phiên bản v1.3.0
 
-- **Kho Câu truyền cảm hứng v1.3.0 (Tìm kiếm, Đánh dấu sao, Xoay vòng mỗi ngày & Giọng nói TTS)**:
+- **Kho Câu truyền cảm hứng v1.3.0 (Tìm kiếm cụm chính xác, Đánh dấu sao, Xoay vòng mỗi ngày & Giọng nói TTS)**:
   - **Xoay vòng 1 câu mỗi ngày không trùng lặp**: Tự động rút 1 câu mới mỗi ngày cho tới khi xuất hiện đủ toàn bộ kho rồi mới xáo trộn chu kỳ tiếp theo (không lặp liền ngày hôm trước).
-  - **Giọng nói tiếng Việt (Android Text-to-Speech)**: Bấm biểu tượng **loa** ngay trên thẻ trang chủ, trong từng dòng Kho câu nói hoặc trong popup chi tiết để nghe đọc to (bấm lại để dừng ngay).
-  - **Tìm kiếm không dấu & Đánh dấu sao (`⭐`)**: Tìm nhanh theo nội dung, tác giả hoặc lời giải thích; gắn sao cho cả câu cá nhân lẫn câu mặc định và lọc nhanh **`Tất cả` / `Đánh sao`**.
+  - **Giọng nói tiếng Việt (Android Text-to-Speech)**: Nút **loa** đặt gọn ở góc trên kế bên nhãn `Hệ thống / Cá nhân` (và trong từng dòng Kho câu nói / popup chi tiết), phát qua kênh `USAGE_MEDIA` nên nghe rõ cả khi máy bật chế độ Rung (bấm lại để dừng ngay).
+  - **Tìm kiếm cụm chính xác & Đánh dấu sao (`⭐`)**: Tìm chính xác theo đúng cụm từ liên tiếp (không tách chữ đơn lẻ, đồng bộ toàn bộ ô tìm kiếm trong app); gắn sao ngay hàng dưới thẻ trang chủ & trong kho, lọc nhanh **`Tất cả` / `Đánh sao`**.
   - Vẫn giữ trọn **28 lời giải thích ẩn trong nút mắt xem**, sửa nội dung/tác giả/giải thích câu cá nhân và **xóa 2 lần** với mục **Khôi phục**.
-- **Trình soạn thảo Định dạng kiểu Word (Nhật ký, Ghi chú Vĩnh viễn & Thư gửi Tương lai)**: Hỗ trợ **Tiêu đề H1 / H2**, **In đậm**, *In nghiêng*, Gạch chân, Gạch ngang, **8 Màu chữ + Xóa màu**, **Danh sách chấm tròn (`•`)**, **Danh sách đánh số (`1. 2. 3.`)**, **Trích dẫn (`>`)** và nút **Xem trước trực tiếp**; tự động hiển thị gọn gàng ngoài thẻ và loại bỏ thẻ cú pháp khi Tìm kiếm toàn app.
-- **Chỉnh sửa Nhật ký trực tiếp**: Bấm nút **Chỉnh sửa** trong chi tiết dòng nhật ký để cập nhật lại nội dung (tối đa `15.000` ký tự, hỗ trợ định dạng Word) và cảm xúc bất cứ lúc nào.
-- **Nâng cấp Ghi chú Vĩnh viễn**: Dễ dàng **đổi Phần/Thư mục** ngay trong màn hình chỉnh sửa, mở rộng giới hạn nhập lên **`20.000` ký tự** (nhập nhanh `5.000` ký tự), và bổ sung thêm **ô Nội dung bổ sung (tùy chọn — `10.000` ký tự)** hiển thị thành khối riêng khi xem chi tiết & được lập chỉ mục Tìm kiếm toàn app.
+- **Trình soạn thảo WYSIWYG chuẩn Word (Hiển thị tức thì, 0 ký tự lạ — áp dụng cho MỌI ô nhập kể cả Tiêu đề)**: Hỗ trợ **Tiêu đề H1 / H2**, **In đậm**, *In nghiêng*, Gạch chân, Gạch ngang, **8 Màu chữ + Xóa màu**, **3 kiểu danh sách (`•` dot bullet, `◦` circle bullet, `1. 2. 3.` đánh số tự động nối tiếp Enter)** và **Trích dẫn (`>`)** ngay trực tiếp trong ô nhập cho **Nhật ký**, **Ghi chú Vĩnh viễn** (nhập nhanh, tiêu đề, nội dung chính & nội dung bổ sung) và **Thư gửi Tương lai** (tiêu đề & nội dung).
+- **Chỉnh sửa Nhật ký trực tiếp**: Bấm nút **Chỉnh sửa** trong chi tiết dòng nhật ký để cập nhật lại nội dung (tối đa `15.000` ký tự, WYSIWYG chuẩn màu tím Nhật ký) và cảm xúc bất cứ lúc nào.
+- **Nâng cấp Ghi chú Vĩnh viễn (Tìm kiếm, Sắp xếp, Đánh dấu sao, Lọc & Ô bổ sung)**: Dễ dàng **đổi Phần/Thư mục** ngay khi chỉnh sửa, **tìm kiếm cụm chính xác**, **sắp xếp** (`Mới cập nhật / Cũ nhất / Tên A → Z / Sao ưu tiên`), **đánh dấu sao (`⭐`)** & **lọc** (`Tất cả / Đánh sao / Ảnh-Video / Có bổ sung / Mọi phần`), mở rộng giới hạn nhập lên **`20.000` ký tự** (nhập nhanh `5.000`) và thêm **ô Nội dung bổ sung (tùy chọn — `10.000` ký tự)**.
+- **Âm thanh phản hồi nghe rõ ở chế độ Rung**: Chuyển `AudioTrack` & `TextToSpeech` sang kênh `USAGE_MEDIA` — máy ở chế độ Rung vẫn nghe rõ âm phản hồi, chỉ tự im khi máy ở chế độ Im lặng hoàn toàn (`RINGER_MODE_SILENT`).
 - **Font mặc định mới `Quicksand` + 7 Font offline & Cỡ chữ (80% – 120%)**: Giao diện bo tròn thân thiện mặc định với **Quicksand**, hỗ trợ chuyển nhanh 7 bộ font offline (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*).
 
 - **Thói quen lặp tự động (Recurring Todos)**: Tạo việc cần làm lặp theo **Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần (T2–CN) / Hằng tháng (ngày 1–31)** để app tự sinh việc đúng ngày, kèm popup bật/tạm dừng/xóa quy tắc.

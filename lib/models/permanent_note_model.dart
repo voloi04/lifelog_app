@@ -76,6 +76,7 @@ class PermanentNoteModel {
     required this.colorHex,
     this.iconKey,
     this.sectionId,
+    this.isStarred = false,
     this.mediaItems = const <NoteMediaAttachment>[],
     this.createdAt,
     this.updatedAt,
@@ -88,6 +89,7 @@ class PermanentNoteModel {
   final String colorHex;
   final String? iconKey;
   final String? sectionId; // null hoặc rỗng = phần mặc định "Ghi chú chung"
+  final bool isStarred;
   final List<NoteMediaAttachment> mediaItems;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -101,6 +103,22 @@ class PermanentNoteModel {
 
   String get displayHeadline =>
       title.trim().isNotEmpty ? title.trim() : content.trim();
+
+  PermanentNoteModel copyWith({bool? isStarred}) {
+    return PermanentNoteModel(
+      id: id,
+      title: title,
+      content: content,
+      extraContent: extraContent,
+      colorHex: colorHex,
+      iconKey: iconKey,
+      sectionId: sectionId,
+      isStarred: isStarred ?? this.isStarred,
+      mediaItems: mediaItems,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    );
+  }
 
   factory PermanentNoteModel.fromDoc(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -127,6 +145,7 @@ class PermanentNoteModel {
       colorHex: data['color'] as String? ?? '#F59E0B',
       iconKey: data['icon'] as String?,
       sectionId: rawSec.isEmpty ? null : rawSec,
+      isStarred: data['isStarred'] == true,
       mediaItems: parsedMedia,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),

@@ -12,10 +12,24 @@ import '../../models/life_goal_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/cute_date_time_picker.dart';
+import '../../widgets/global_search_sheet.dart'
+    show foldVietnameseSearch, matchesExactSearchPhrase;
 import '../../widgets/note_video_player_dialog.dart';
 import '../../widgets/premium_ui.dart';
 import '../../widgets/rich_text_editor.dart';
 import 'future_mailbox_sheet.dart';
+
+enum _PermNoteFilter { all, starred, hasMedia, hasExtra }
+
+enum _PermNoteSort {
+  updatedDesc('Mới cập nhật'),
+  oldestAsc('Cũ nhất'),
+  titleAsc('Tên A → Z'),
+  starredFirst('Sao ưu tiên');
+
+  const _PermNoteSort(this.label);
+  final String label;
+}
 
 const List<({String title, String color, String icon})> _kSectionSuggestions = [
   (title: 'Tiếng Anh', color: '#0EA5E9', icon: 'book'),
@@ -67,6 +81,7 @@ class JournalTab extends StatefulWidget {
     this.loadNoteMediaBytes,
     this.onCreatePermanentNote,
     this.onUpdatePermanentNote,
+    this.onTogglePermanentNoteStarred,
     this.onDeletePermanentNote,
     this.onCreateLifeGoalSection,
     this.onUpdateLifeGoalSection,
@@ -163,6 +178,8 @@ class JournalTab extends StatefulWidget {
     Map<String, Uint8List> mediaBytesToSave,
     List<String> removedMediaIds,
   })? onUpdatePermanentNote;
+  final Future<void> Function(String noteId, bool starred)?
+      onTogglePermanentNoteStarred;
   final Future<void> Function(PermanentNoteModel note)? onDeletePermanentNote;
 
   final Future<String?> Function({
@@ -216,19 +233,24 @@ class _EditableNoteMedia {
 }
 
 class _JournalTabState extends State<JournalTab> {
-  final _journalCtrl = TextEditingController();
-  final _permNoteCtrl = TextEditingController();
+  final _journalCtrl =
+      WysiwygRichTextController(accent: AppTheme.accentLavender);
+  final _permNoteCtrl = WysiwygRichTextController(accent: AppTheme.accentTeal);
+  final _permNoteSearchCtrl = TextEditingController();
   final _lifeGoalCtrl = TextEditingController();
   JournalMood? _selectedMood;
   final _picker = ImagePicker();
 
   late String _viewingJournalDate;
   String? _selectedSectionId; // null = "Ghi chú chung"
+  _PermNoteFilter _permNoteFilter = _PermNoteFilter.all;
+  _PermNoteSort _permNoteSort = _PermNoteSort.updatedDesc;
+  bool _searchAllNoteSections = false;
+  final Map<String, bool> _localNoteStarOverrides = <String, bool>{};
   LifeGoalCategory? _selectedLifeGoalCategory; // null = "Tất cả"
   String? _selectedLifeGoalSectionId; // null = không lọc theo phần tùy chỉnh
 
   bool _savingJournal = false;
-  bool _previewJournalDraft = false;
   bool _savingPermNote = false;
   bool _savingLifeGoal = false;
 
@@ -253,14 +275,35 @@ class _JournalTabState extends State<JournalTab> {
             .any((s) => s.id == _selectedLifeGoalSectionId)) {
       _selectedLifeGoalSectionId = null;
     }
+    if (_localNoteStarOverrides.isNotEmpty) {
+      final byId = <String, PermanentNoteModel>{
+        for (final n in widget.permanentNotes) n.id: n,
+      };
+      _localNoteStarOverrides.removeWhere((id, localStar) {
+        final remote = byId[id];
+        return remote == null || remote.isStarred == localStar;
+      });
+    }
   }
 
   @override
   void dispose() {
     _journalCtrl.dispose();
     _permNoteCtrl.dispose();
+    _permNoteSearchCtrl.dispose();
     _lifeGoalCtrl.dispose();
     super.dispose();
+  }
+
+  bool _isNoteStarred(PermanentNoteModel note) {
+    return _localNoteStarOverrides[note.id] ?? note.isStarred;
+  }
+
+  Future<void> _handleToggleNoteStarred(PermanentNoteModel note) async {
+    HapticFeedback.selectionClick();
+    final next = !_isNoteStarred(note);
+    setState(() => _localNoteStarOverrides[note.id] = next);
+    await widget.onTogglePermanentNoteStarred?.call(note.id, next);
   }
 
   PermanentNoteSectionModel? _findSectionById(String? sectionId) {
@@ -277,7 +320,7 @@ class _JournalTabState extends State<JournalTab> {
   // ===========================================================================
 
   Future<void> _submitJournalLine() async {
-    final text = _journalCtrl.text.trim();
+    final text = _journalCtrl.toRichText();
     if (text.isEmpty || _savingJournal) return;
     FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.lightImpact();
@@ -296,10 +339,7 @@ class _JournalTabState extends State<JournalTab> {
         );
       }
       _journalCtrl.clear();
-      setState(() {
-        _selectedMood = null;
-        _previewJournalDraft = false;
-      });
+      setState(() => _selectedMood = null);
     } finally {
       if (mounted) setState(() => _savingJournal = false);
     }
@@ -365,7 +405,7 @@ class _JournalTabState extends State<JournalTab> {
       context,
       headerTitle: 'Chi tiết dòng nhật ký',
       headerIcon: Icons.menu_book_rounded,
-      accent: AppTheme.primaryDeep,
+      accent: AppTheme.accentLavender,
       badgeText: entry.mood != null
           ? '${entry.mood!.emoji} ${entry.mood!.label} · ${AppDateUtils.formatVn(entry.entryDate)}'
           : AppDateUtils.formatVn(entry.entryDate),
@@ -377,7 +417,7 @@ class _JournalTabState extends State<JournalTab> {
           icon: Icons.access_time_rounded,
           label: 'Thời gian viết (đăng)',
           value: entry.displayPostedAt,
-          valueColor: AppTheme.primaryDeep,
+          valueColor: AppTheme.accentLavender,
         ),
         (
           icon: Icons.calendar_today_rounded,
@@ -397,7 +437,7 @@ class _JournalTabState extends State<JournalTab> {
               _openJournalEditorSheet(entry);
             },
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.primaryDeep,
+              backgroundColor: AppTheme.accentLavender,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(15),
@@ -441,7 +481,10 @@ class _JournalTabState extends State<JournalTab> {
 
   void _openJournalEditorSheet(JournalEntryModel entry) {
     FocusManager.instance.primaryFocus?.unfocus();
-    final contentCtrl = TextEditingController(text: entry.content);
+    final contentCtrl = WysiwygRichTextController(
+      richText: entry.content,
+      accent: AppTheme.accentLavender,
+    );
     JournalMood? editedMood = entry.mood;
     bool saving = false;
 
@@ -613,7 +656,7 @@ class _JournalTabState extends State<JournalTab> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      RichTextEditorField(
+                      WysiwygRichTextField(
                         controller: contentCtrl,
                         accent: AppTheme.accentLavender,
                         labelText: 'Nội dung nhật ký',
@@ -628,7 +671,7 @@ class _JournalTabState extends State<JournalTab> {
                         onPressed: !canSave
                             ? null
                             : () async {
-                                final text = contentCtrl.text.trim();
+                                final text = contentCtrl.toRichText();
                                 if (text.isEmpty) return;
                                 FocusManager.instance.primaryFocus?.unfocus();
                                 setModalState(() => saving = true);
@@ -697,7 +740,7 @@ class _JournalTabState extends State<JournalTab> {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final now = DateTime.now();
           final todayOnly = DateTime(now.year, now.month, now.day);
-          final q = searchCtrl.text.trim().toLowerCase();
+          final q = searchCtrl.text.trim();
 
           final visibleDates = sortedDates.where((iso) {
             if (rangeFilter != 'all') {
@@ -708,9 +751,14 @@ class _JournalTabState extends State<JournalTab> {
             }
             if (q.isNotEmpty) {
               final entries = grouped[iso] ?? const [];
-              final dateStr = AppDateUtils.formatVn(iso).toLowerCase();
-              if (dateStr.contains(q)) return true;
-              return entries.any((e) => e.content.toLowerCase().contains(q));
+              final dateStr = AppDateUtils.formatVn(iso);
+              if (matchesExactSearchPhrase([dateStr, iso], q)) return true;
+              return entries.any(
+                (e) => matchesExactSearchPhrase(
+                  [RichTextFormatter.stripFormatting(e.content)],
+                  q,
+                ),
+              );
             }
             return true;
           }).toList();
@@ -849,12 +897,20 @@ class _JournalTabState extends State<JournalTab> {
                           itemBuilder: (ctx, idx) {
                             final dateIso = visibleDates[idx];
                             final items = (grouped[dateIso] ?? const [])
-                                .where((e) =>
-                                    q.isEmpty ||
-                                    e.content.toLowerCase().contains(q) ||
-                                    AppDateUtils.formatVn(dateIso)
-                                        .toLowerCase()
-                                        .contains(q))
+                                .where(
+                                  (e) =>
+                                      q.isEmpty ||
+                                      matchesExactSearchPhrase(
+                                        [
+                                          RichTextFormatter.stripFormatting(
+                                            e.content,
+                                          ),
+                                          AppDateUtils.formatVn(dateIso),
+                                          dateIso,
+                                        ],
+                                        q,
+                                      ),
+                                )
                                 .toList();
                             final isToday = dateIso == AppDateUtils.todayIso();
 
@@ -1237,7 +1293,7 @@ class _JournalTabState extends State<JournalTab> {
   }
 
   Future<void> _submitQuickPermanentNote() async {
-    final text = _permNoteCtrl.text.trim();
+    final text = _permNoteCtrl.toRichText();
     if (text.isEmpty || _savingPermNote || widget.onCreatePermanentNote == null) {
       return;
     }
@@ -1264,17 +1320,29 @@ class _JournalTabState extends State<JournalTab> {
   void _openPermanentNoteEditorSheet({PermanentNoteModel? existing}) {
     FocusManager.instance.primaryFocus?.unfocus();
     final isEdit = existing != null;
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final contentCtrl = TextEditingController(text: existing?.content ?? '');
-    final extraContentCtrl =
-        TextEditingController(text: existing?.extraContent ?? '');
-    bool showExtraContent = existing?.hasExtraContent ?? false;
     String? sectionId = isEdit ? existing.sectionId : _selectedSectionId;
     final initialSec = _findSectionById(sectionId);
     String colorHex = existing?.colorHex ?? initialSec?.colorHex ?? '#14B8A6';
+    final initialAccent = colorFromHex(colorHex);
+    final titleCtrl = WysiwygRichTextController(
+      richText: existing?.title,
+      accent: initialAccent,
+    );
+    final contentCtrl = WysiwygRichTextController(
+      richText: existing?.content,
+      accent: initialAccent,
+    );
+    final extraContentCtrl = WysiwygRichTextController(
+      richText: existing?.extraContent,
+      accent: initialAccent,
+    );
+    int activeEditorField = 1; // 0 = Tiêu đề, 1 = Nội dung, 2 = Bổ sung
+    bool showExtraContent = existing?.hasExtraContent ?? false;
     String iconKey = VisualIcons.resolve(
       iconKey: existing?.iconKey ?? initialSec?.iconKey,
-      fallbackText: existing?.displayHeadline,
+      fallbackText: existing != null
+          ? RichTextFormatter.stripFormatting(existing.displayHeadline)
+          : null,
       defaultKey: 'pin',
     ).key;
 
@@ -1474,41 +1542,50 @@ class _JournalTabState extends State<JournalTab> {
           );
           final canSave = !saving &&
               !pickingMedia &&
-              (contentCtrl.text.trim().isNotEmpty ||
+              (titleCtrl.text.trim().isNotEmpty ||
+                  contentCtrl.text.trim().isNotEmpty ||
                   extraContentCtrl.text.trim().isNotEmpty ||
                   mediaList.isNotEmpty);
+
+          final activeController = activeEditorField == 0
+              ? titleCtrl
+              : (activeEditorField == 2 ? extraContentCtrl : contentCtrl);
+          final activeFieldLabel = activeEditorField == 0
+              ? 'Tiêu đề ghi chú'
+              : (activeEditorField == 2
+                  ? 'Nội dung bổ sung'
+                  : 'Nội dung ghi chú');
 
           return Padding(
             padding:
                 EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
             child: Container(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(ctx).size.height * 0.90,
+                maxHeight: MediaQuery.of(ctx).size.height * 0.92,
               ),
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               decoration: BoxDecoration(
                 color: Theme.of(ctx).colorScheme.surface,
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(28)),
               ),
-              // unslop-anything-ignore unvirtualized-list (form tạo/sửa ghi chú & mục tiêu với ít chip chọn cố định)
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade400.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade400.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Row(
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                    child: Row(
                       children: [
                         VisualIconBadge(
                           preset: iconPreset,
@@ -1533,8 +1610,25 @@ class _JournalTabState extends State<JournalTab> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                    child: WysiwygFormattingToolbar(
+                      controller: activeController,
+                      accent: accent,
+                      activeFieldLabel: activeFieldLabel,
+                      onFormatApplied: () => setModalState(() {}),
+                    ),
+                  ),
+                  Flexible(
+                    // unslop-anything-ignore unvirtualized-list (form tạo/sửa ghi chú & mục tiêu với ít chip chọn cố định)
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                     // Chọn / đổi Phần (Section) cho ghi chú (hiển thị đủ mọi phần để dễ đổi khi chỉnh sửa)
                     Row(
                       children: [
@@ -1585,23 +1679,42 @@ class _JournalTabState extends State<JournalTab> {
                     TextField(
                       controller: titleCtrl,
                       maxLength: 150,
-                      textInputAction: TextInputAction.next,
+                      minLines: 1,
+                      maxLines: 3,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      onTap: () {
+                        if (activeEditorField != 0) {
+                          setModalState(() => activeEditorField = 0);
+                        }
+                      },
+                      onChanged: (_) => setModalState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Tiêu đề ngắn (tùy chọn)',
                         hintText: 'VD: OOP cơ bản, Nguyên tắc sống...',
+                        alignLabelWithHint: true,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    RichTextEditorField(
+                    TextField(
                       controller: contentCtrl,
-                      accent: accent,
                       maxLength: 20000,
                       minLines: 4,
                       maxLines: 9,
-                      labelText: 'Nội dung ghi chú',
-                      hintText:
-                          'Ghi chú này sẽ luôn hiển thị trong phần đã chọn cho tới khi bạn xóa...',
-                      onChanged: () => setModalState(() {}),
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      onTap: () {
+                        if (activeEditorField != 1) {
+                          setModalState(() => activeEditorField = 1);
+                        }
+                      },
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Nội dung ghi chú',
+                        hintText:
+                            'Ghi chú này sẽ luôn hiển thị trong phần đã chọn cho tới khi bạn xóa...',
+                        alignLabelWithHint: true,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Align(
@@ -1609,9 +1722,14 @@ class _JournalTabState extends State<JournalTab> {
                       child: InkWell(
                         onTap: () {
                           HapticFeedback.selectionClick();
-                          setModalState(
-                            () => showExtraContent = !showExtraContent,
-                          );
+                          setModalState(() {
+                            showExtraContent = !showExtraContent;
+                            if (showExtraContent) {
+                              activeEditorField = 2;
+                            } else if (activeEditorField == 2) {
+                              activeEditorField = 1;
+                            }
+                          });
                         },
                         borderRadius: BorderRadius.circular(10),
                         child: Padding(
@@ -1652,16 +1770,25 @@ class _JournalTabState extends State<JournalTab> {
                       child: showExtraContent
                           ? Padding(
                               padding: const EdgeInsets.only(top: 8),
-                              child: RichTextEditorField(
+                              child: TextField(
                                 controller: extraContentCtrl,
-                                accent: accent,
                                 maxLength: 10000,
                                 minLines: 3,
                                 maxLines: 7,
-                                labelText: 'Nội dung bổ sung (tùy chọn)',
-                                hintText:
-                                    'Nhập ghi chú mở rộng, ví dụ, đường link hoặc lưu ý phụ...',
-                                onChanged: () => setModalState(() {}),
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: TextInputAction.newline,
+                                onTap: () {
+                                  if (activeEditorField != 2) {
+                                    setModalState(() => activeEditorField = 2);
+                                  }
+                                },
+                                onChanged: (_) => setModalState(() {}),
+                                decoration: const InputDecoration(
+                                  labelText: 'Nội dung bổ sung (tùy chọn)',
+                                  hintText:
+                                      'Nhập ghi chú mở rộng, ví dụ, đường link hoặc lưu ý phụ...',
+                                  alignLabelWithHint: true,
+                                ),
                               ),
                             )
                           : const SizedBox.shrink(),
@@ -1909,18 +2036,19 @@ class _JournalTabState extends State<JournalTab> {
                                       e.newBytes!.isNotEmpty)
                                     e.attachment.id: e.newBytes!,
                               };
-                              final safeContent =
-                                  contentCtrl.text.trim().isNotEmpty
-                                      ? contentCtrl.text.trim()
-                                      : (titleCtrl.text.trim().isNotEmpty
-                                          ? titleCtrl.text.trim()
-                                          : 'Ghi chú kèm tệp đính kèm');
-                              final trimmedExtra = extraContentCtrl.text.trim();
+                              final richTitle = titleCtrl.toRichText();
+                              final richContent = contentCtrl.toRichText();
+                              final safeContent = richContent.isNotEmpty
+                                  ? richContent
+                                  : (richTitle.isNotEmpty
+                                      ? richTitle
+                                      : 'Ghi chú kèm tệp đính kèm');
+                              final trimmedExtra = extraContentCtrl.toRichText();
                               try {
                                 if (isEdit) {
                                   await widget.onUpdatePermanentNote?.call(
                                     noteId: existing.id,
-                                    title: titleCtrl.text.trim(),
+                                    title: richTitle,
                                     content: safeContent,
                                     extraContent: trimmedExtra,
                                     colorHex: colorHex,
@@ -1932,7 +2060,7 @@ class _JournalTabState extends State<JournalTab> {
                                   );
                                 } else {
                                   await widget.onCreatePermanentNote?.call(
-                                    title: titleCtrl.text.trim(),
+                                    title: richTitle,
                                     content: safeContent,
                                     extraContent: trimmedExtra.isEmpty
                                         ? null
@@ -1977,8 +2105,11 @@ class _JournalTabState extends State<JournalTab> {
                         ),
                       ),
                     ),
-                  ],
-                ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           );
@@ -1997,7 +2128,7 @@ class _JournalTabState extends State<JournalTab> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
         ),
         content: Text(
-          'Ghi chú "${note.displayHeadline}" sẽ bị xóa khỏi danh sách ghi chú vĩnh viễn.',
+          'Ghi chú "${RichTextFormatter.stripFormatting(note.displayHeadline)}" sẽ bị xóa khỏi danh sách ghi chú vĩnh viễn.',
           style: const TextStyle(fontSize: 13.5, height: 1.45),
         ),
         actions: [
@@ -2108,107 +2239,129 @@ class _JournalTabState extends State<JournalTab> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.88,
-          ),
-          decoration: BoxDecoration(
-            color: Theme.of(ctx).colorScheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade400.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(99),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final starred = _isNoteStarred(note);
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
-                child: Row(
-                  children: [
-                    VisualIconBadge(
-                      preset: iconPreset,
-                      size: 38,
-                      overrideColor: accent,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Ghi chú Vĩnh viễn',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            section != null
-                                ? 'Phần: ${section.title}'
-                                : 'Ghi chú chung',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: accent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Flexible(
-                // unslop-anything-ignore unvirtualized-list (popup xem chi tiết ghi chú tối đa vài tệp đính kèm)
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                  child: Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppTheme.darkSubtleSurface
-                              : AppTheme.lightSubtleSurface,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: isDark
-                                ? AppTheme.darkBorder
-                                : AppTheme.lightBorder,
-                          ),
-                        ),
-                        child: hasSeparateTitle
-                            ? SelectableText(
-                                note.title,
-                                style: const TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.45,
-                                ),
-                              )
-                            : FormattedRichTextView(
-                                text: note.content,
-                                accent: accent,
-                                selectable: true,
-                              ),
+                      VisualIconBadge(
+                        preset: iconPreset,
+                        size: 38,
+                        overrideColor: accent,
                       ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Ghi chú Vĩnh viễn',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              section != null
+                                  ? 'Phần: ${section.title}'
+                                  : 'Ghi chú chung',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: starred
+                            ? 'Bỏ dấu sao ghi chú'
+                            : 'Đánh dấu sao ghi chú',
+                        onPressed: () async {
+                          await _handleToggleNoteStarred(note);
+                          setSheetState(() {});
+                        },
+                        icon: Icon(
+                          starred
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: starred
+                              ? AppTheme.accentWarm
+                              : Colors.grey.shade400,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  // unslop-anything-ignore unvirtualized-list (popup xem chi tiết ghi chú tối đa vài tệp đính kèm)
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppTheme.darkSubtleSurface
+                                : AppTheme.lightSubtleSurface,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: isDark
+                                  ? AppTheme.darkBorder
+                                  : AppTheme.lightBorder,
+                            ),
+                          ),
+                          child: hasSeparateTitle
+                              ? FormattedRichTextView(
+                                  text: note.title,
+                                  accent: accent,
+                                  selectable: true,
+                                  baseStyle: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.45,
+                                  ),
+                                )
+                              : FormattedRichTextView(
+                                  text: note.content,
+                                  accent: accent,
+                                  selectable: true,
+                                ),
+                        ),
                       if (hasSeparateTitle) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -2481,6 +2634,7 @@ class _JournalTabState extends State<JournalTab> {
           ),
         );
       },
+      ),
     );
   }
 
@@ -4017,14 +4171,18 @@ class _JournalTabState extends State<JournalTab> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          letter.title,
+                                        Text.rich(
+                                          RichTextFormatter.buildCompactPreviewSpan(
+                                            letter.title,
+                                            baseStyle: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                            isDark: isDark,
+                                            accent: AppTheme.accentWarm,
+                                          ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                          ),
                                         ),
                                         Text(
                                           'Nhận ${AppDateUtils.formatVn(letter.deliverDate)}',
@@ -4271,15 +4429,79 @@ class _JournalTabState extends State<JournalTab> {
       ..sort((a, b) => a.deliverDate.compareTo(b.deliverDate));
     final visibleLetters = [...receivedLetters, ...sealedLetters];
 
-    // 3. Ghi chú Vĩnh viễn — lọc chặt theo Phần đang mở
+    // 3. Ghi chú Vĩnh viễn — hỗ trợ tìm kiếm không dấu, lọc sao/ảnh/bổ sung, lọc mọi phần & sắp xếp
     final activeSection = _findSectionById(_selectedSectionId);
     final activeSectionKey = activeSection?.id ?? '';
     final generalNotesCount = widget.permanentNotes
         .where((n) => n.normalizedSectionId.isEmpty)
         .length;
-    final visiblePermanentNotes = widget.permanentNotes
-        .where((n) => n.normalizedSectionId == activeSectionKey)
-        .toList();
+    final sectionScopedNotes = _searchAllNoteSections
+        ? widget.permanentNotes
+        : widget.permanentNotes
+            .where((n) => n.normalizedSectionId == activeSectionKey)
+            .toList();
+    final starredNotesInScope =
+        sectionScopedNotes.where(_isNoteStarred).length;
+    final rawNoteQuery = _permNoteSearchCtrl.text.trim();
+
+    final visiblePermanentNotes = sectionScopedNotes.where((n) {
+      switch (_permNoteFilter) {
+        case _PermNoteFilter.all:
+          break;
+        case _PermNoteFilter.starred:
+          if (!_isNoteStarred(n)) return false;
+          break;
+        case _PermNoteFilter.hasMedia:
+          if (!n.hasMedia) return false;
+          break;
+        case _PermNoteFilter.hasExtra:
+          if (!n.hasExtraContent) return false;
+          break;
+      }
+      if (rawNoteQuery.isEmpty) return true;
+      final secName = _findSectionById(n.sectionId)?.title ?? 'Ghi chú chung';
+      return matchesExactSearchPhrase(
+        [
+          RichTextFormatter.stripFormatting(n.title),
+          RichTextFormatter.stripFormatting(n.content),
+          RichTextFormatter.stripFormatting(n.trimmedExtraContent),
+          secName,
+        ],
+        rawNoteQuery,
+      );
+    }).toList();
+
+    DateTime noteTimestamp(PermanentNoteModel n) =>
+        n.updatedAt ?? n.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    switch (_permNoteSort) {
+      case _PermNoteSort.updatedDesc:
+        visiblePermanentNotes
+            .sort((a, b) => noteTimestamp(b).compareTo(noteTimestamp(a)));
+        break;
+      case _PermNoteSort.oldestAsc:
+        visiblePermanentNotes
+            .sort((a, b) => noteTimestamp(a).compareTo(noteTimestamp(b)));
+        break;
+      case _PermNoteSort.titleAsc:
+        visiblePermanentNotes.sort((a, b) {
+          final aName = foldVietnameseSearch(
+            RichTextFormatter.stripFormatting(a.displayHeadline),
+          );
+          final bName = foldVietnameseSearch(
+            RichTextFormatter.stripFormatting(b.displayHeadline),
+          );
+          return aName.compareTo(bName);
+        });
+        break;
+      case _PermNoteSort.starredFirst:
+        visiblePermanentNotes.sort((a, b) {
+          final sa = _isNoteStarred(a);
+          final sb = _isNoteStarred(b);
+          if (sa != sb) return sa ? -1 : 1;
+          return noteTimestamp(b).compareTo(noteTimestamp(a));
+        });
+        break;
+    }
 
     // 4. Mục tiêu Cuộc đời — tách biệt hoàn toàn Phần tùy chỉnh & các phần mặc định + hỗ trợ Lưu trữ
     final activeLifeGoals =
@@ -4306,6 +4528,7 @@ class _JournalTabState extends State<JournalTab> {
     final lifeRatio =
         totalLifeCount > 0 ? completedLifeCount / totalLifeCount : 0.0;
 
+    // unslop-anything-ignore unvirtualized-list (4 thẻ phân khu cố định, danh sách dữ liệu bên trong dùng ListView.separated)
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 26),
@@ -4569,68 +4792,33 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const SizedBox(height: 9),
 
-                RichTextFormattingToolbar(
+                WysiwygFormattingToolbar(
                   controller: _journalCtrl,
                   accent: AppTheme.accentLavender,
-                  isPreview: _previewJournalDraft,
-                  onTogglePreview: () => setState(
-                    () => _previewJournalDraft = !_previewJournalDraft,
-                  ),
-                  onChanged: () => setState(() {}),
                 ),
                 const SizedBox(height: 7),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: _previewJournalDraft
-                          ? Container(
-                              constraints: const BoxConstraints(minHeight: 54),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppTheme.darkSubtleSurface
-                                    : AppTheme.lightSubtleSurface,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: AppTheme.accentLavender
-                                      .withValues(alpha: 0.45),
-                                ),
-                              ),
-                              child: _journalCtrl.text.trim().isEmpty
-                                  ? Text(
-                                      'Chưa có nội dung để xem trước...',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: Colors.grey.shade500,
-                                      ),
-                                    )
-                                  : FormattedRichTextView(
-                                      text: _journalCtrl.text,
-                                      accent: AppTheme.accentLavender,
-                                      selectable: false,
-                                    ),
-                            )
-                          : TextField(
-                              controller: _journalCtrl,
-                              maxLength: 15000,
-                              minLines: 1,
-                              maxLines: 6,
-                              textInputAction: TextInputAction.newline,
-                              decoration: InputDecoration(
-                                hintText: isViewingToday
-                                    ? 'Viết điều bạn muốn ghi lại hôm nay...'
-                                    : 'Viết thêm dòng cho ngày ${AppDateUtils.formatVn(_viewingJournalDate)}...',
-                                counterText: '',
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                              ),
-                            ),
+                      child: TextField(
+                        controller: _journalCtrl,
+                        maxLength: 15000,
+                        minLines: 1,
+                        maxLines: 6,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: isViewingToday
+                              ? 'Viết điều bạn muốn ghi lại hôm nay...'
+                              : 'Viết thêm dòng cho ngày ${AppDateUtils.formatVn(_viewingJournalDate)}...',
+                          counterText: '',
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     BouncyTap(
@@ -4944,14 +5132,19 @@ class _JournalTabState extends State<JournalTab> {
                                       Row(
                                         children: [
                                           Expanded(
-                                            child: Text(
-                                              letter.title,
+                                            child: Text.rich(
+                                              RichTextFormatter
+                                                  .buildCompactPreviewSpan(
+                                                letter.title,
+                                                baseStyle: const TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                                isDark: isDark,
+                                                accent: accent,
+                                              ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w800,
-                                              ),
                                             ),
                                           ),
                                           if (delivered && !letter.isRead)
@@ -5216,15 +5409,27 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const SizedBox(height: 11),
 
+                // Thanh định dạng kiểu Word cho ô ghi chú nhanh
+                WysiwygFormattingToolbar(
+                  controller: _permNoteCtrl,
+                  accent: activeSection != null
+                      ? colorFromHex(activeSection.colorHex)
+                      : AppTheme.accentTeal,
+                ),
+                const SizedBox(height: 7),
+
                 // Nhập nhanh ghi chú vào Phần đang chọn
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
                       child: TextField(
                         controller: _permNoteCtrl,
                         maxLength: 5000,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => _submitQuickPermanentNote(),
+                        minLines: 1,
+                        maxLines: 5,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
                         decoration: InputDecoration(
                           hintText: activeSection != null
                               ? 'Ghi chú nhanh vào "${activeSection.title}"...'
@@ -5288,7 +5493,187 @@ class _JournalTabState extends State<JournalTab> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
+
+                // Thanh Tìm kiếm + Sắp xếp + Lọc Ghi chú Vĩnh viễn
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _permNoteSearchCtrl,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Tìm ghi chú theo tiêu đề, nội dung...',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 34,
+                            minHeight: 34,
+                          ),
+                          suffixIcon: rawNoteQuery.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Xóa từ khóa tìm ghi chú',
+                                  onPressed: () {
+                                    _permNoteSearchCtrl.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                  ),
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    PopupMenuButton<_PermNoteSort>(
+                      tooltip: 'Sắp xếp ghi chú',
+                      initialValue: _permNoteSort,
+                      onSelected: (next) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _permNoteSort = next);
+                      },
+                      itemBuilder: (_) => [
+                        for (final mode in _PermNoteSort.values)
+                          PopupMenuItem<_PermNoteSort>(
+                            value: mode,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  mode == _permNoteSort
+                                      ? Icons.check_rounded
+                                      : Icons.sort_rounded,
+                                  size: 16,
+                                  color: mode == _permNoteSort
+                                      ? AppTheme.accentAmber
+                                      : Colors.grey.shade500,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  mode.label,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: mode == _permNoteSort
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : AppTheme.lightSubtleSurface,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: _permNoteSort != _PermNoteSort.updatedDesc
+                                ? AppTheme.accentAmber.withValues(alpha: 0.7)
+                                : (isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.swap_vert_rounded,
+                              size: 15,
+                              color: AppTheme.accentAmber,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _permNoteSort.label,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _MiniFilterPill(
+                        label: 'Tất cả (${sectionScopedNotes.length})',
+                        active: _permNoteFilter == _PermNoteFilter.all,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _permNoteFilter = _PermNoteFilter.all);
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Đánh sao ($starredNotesInScope)',
+                        active: _permNoteFilter == _PermNoteFilter.starred,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _permNoteFilter = _PermNoteFilter.starred,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Ảnh/Video',
+                        active: _permNoteFilter == _PermNoteFilter.hasMedia,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _permNoteFilter = _PermNoteFilter.hasMedia,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Có bổ sung',
+                        active: _permNoteFilter == _PermNoteFilter.hasExtra,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _permNoteFilter = _PermNoteFilter.hasExtra,
+                          );
+                        },
+                      ),
+                      if (widget.permanentNoteSections.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        _MiniFilterPill(
+                          label: 'Mọi phần',
+                          active: _searchAllNoteSections,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(
+                              () => _searchAllNoteSections =
+                                  !_searchAllNoteSections,
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
 
                 if (visiblePermanentNotes.isEmpty)
                   Container(
@@ -5306,21 +5691,48 @@ class _JournalTabState extends State<JournalTab> {
                             isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
                       ),
                     ),
-                    child: Text(
-                      activeSection != null
-                          ? 'Phần "${activeSection.title}" chưa có ghi chú nào.\nNhập nhanh ở trên hoặc bấm "Chi tiết" để đính kèm ảnh & video!'
-                          : 'Tạo các phần riêng (VD: Học tập, Tiếng Anh...) để phân loại ghi chú gọn gàng — hỗ trợ cả ảnh & video!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.45,
-                        color: Colors.grey.shade500,
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          rawNoteQuery.isNotEmpty ||
+                                  _permNoteFilter != _PermNoteFilter.all
+                              ? 'Không có ghi chú nào khớp bộ lọc / từ khóa hiện tại.'
+                              : (activeSection != null
+                                  ? 'Phần "${activeSection.title}" chưa có ghi chú nào.\nNhập nhanh ở trên hoặc bấm "Chi tiết" để đính kèm ảnh & video!'
+                                  : 'Tạo các phần riêng (VD: Học tập, Tiếng Anh...) để phân loại ghi chú gọn gàng — hỗ trợ cả ảnh & video!'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.45,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                        if (rawNoteQuery.isNotEmpty ||
+                            _permNoteFilter != _PermNoteFilter.all) ...[
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: () {
+                              _permNoteSearchCtrl.clear();
+                              setState(
+                                () => _permNoteFilter = _PermNoteFilter.all,
+                              );
+                            },
+                            child: const Text(
+                              'Xóa bộ lọc ghi chú',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   )
                 else
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 280),
+                    constraints: const BoxConstraints(maxHeight: 300),
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: visiblePermanentNotes.length,
@@ -5328,9 +5740,13 @@ class _JournalTabState extends State<JournalTab> {
                       itemBuilder: (context, idx) {
                         final note = visiblePermanentNotes[idx];
                         final accent = colorFromHex(note.colorHex);
+                        final starred = _isNoteStarred(note);
+                        final noteSec = _findSectionById(note.sectionId);
                         final iconPreset = VisualIcons.resolve(
                           iconKey: note.iconKey,
-                          fallbackText: note.displayHeadline,
+                          fallbackText: RichTextFormatter.stripFormatting(
+                            note.displayHeadline,
+                          ),
                           defaultKey: 'pin',
                         );
 
@@ -5338,10 +5754,7 @@ class _JournalTabState extends State<JournalTab> {
                           borderRadius: BorderRadius.circular(16),
                           onTap: () => _openPermanentNoteDetail(note),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 11,
-                            ),
+                            padding: const EdgeInsets.fromLTRB(12, 11, 6, 11),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(16),
                               gradient: LinearGradient(
@@ -5377,19 +5790,25 @@ class _JournalTabState extends State<JournalTab> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       if (note.title.isNotEmpty) ...[
-                                        Text(
-                                          note.title,
+                                        Text.rich(
+                                          RichTextFormatter
+                                              .buildCompactPreviewSpan(
+                                            note.title,
+                                            baseStyle: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                            isDark: isDark,
+                                            accent: accent,
+                                          ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                          ),
                                         ),
                                         const SizedBox(height: 2),
                                       ],
                                       Text.rich(
-                                        RichTextFormatter.buildCompactPreviewSpan(
+                                        RichTextFormatter
+                                            .buildCompactPreviewSpan(
                                           note.content,
                                           baseStyle: TextStyle(
                                             fontSize: note.title.isNotEmpty
@@ -5406,17 +5825,30 @@ class _JournalTabState extends State<JournalTab> {
                                                 : null,
                                           ),
                                           isDark: isDark,
+                                          accent: accent,
                                         ),
                                         maxLines: note.title.isNotEmpty ? 2 : 3,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       if (note.hasMedia ||
-                                          note.hasExtraContent) ...[
+                                          note.hasExtraContent ||
+                                          _searchAllNoteSections) ...[
                                         const SizedBox(height: 5),
                                         Wrap(
                                           spacing: 6,
                                           runSpacing: 4,
                                           children: [
+                                            if (_searchAllNoteSections)
+                                              _LifeGoalChip(
+                                                icon: Icons.folder_outlined,
+                                                label: noteSec?.title ??
+                                                    'Ghi chú chung',
+                                                color: noteSec != null
+                                                    ? colorFromHex(
+                                                        noteSec.colorHex,
+                                                      )
+                                                    : AppTheme.accentTeal,
+                                              ),
                                             if (note.hasExtraContent)
                                               _LifeGoalChip(
                                                 icon: Icons.post_add_rounded,
@@ -5440,6 +5872,27 @@ class _JournalTabState extends State<JournalTab> {
                                         ),
                                       ],
                                     ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: starred
+                                      ? 'Bỏ dấu sao ghi chú'
+                                      : 'Đánh dấu sao ghi chú',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 34,
+                                    minHeight: 34,
+                                  ),
+                                  onPressed: () =>
+                                      _handleToggleNoteStarred(note),
+                                  icon: Icon(
+                                    starred
+                                        ? Icons.star_rounded
+                                        : Icons.star_outline_rounded,
+                                    size: 19,
+                                    color: starred
+                                        ? AppTheme.accentWarm
+                                        : Colors.grey.shade400,
                                   ),
                                 ),
                               ],
@@ -6363,6 +6816,7 @@ class _RuledNotebookPage extends StatelessWidget {
                                         height: 1.45,
                                       ),
                                       isDark: isDark,
+                                      accent: AppTheme.accentLavender,
                                     ),
                                     maxLines: compact ? 2 : 3,
                                     overflow: TextOverflow.ellipsis,

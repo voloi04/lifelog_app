@@ -1471,11 +1471,12 @@ class _MomentsTabState extends State<MomentsTab> {
       if (activeYear != null && !m.momentDate.startsWith('$activeYear-')) {
         return false;
       }
-      if (foldedQuery.isNotEmpty) {
-        final haystack = foldVietnameseSearch(
-          '${m.caption} ${m.momentDate} ${AppDateUtils.formatVn(m.momentDate)}',
+      if (_searchQuery.trim().isNotEmpty) {
+        final matched = matchesExactSearchPhrase(
+          [m.caption, m.momentDate, AppDateUtils.formatVn(m.momentDate)],
+          _searchQuery,
         );
-        if (!haystack.contains(foldedQuery)) return false;
+        if (!matched) return false;
       }
       return true;
     }).toList();

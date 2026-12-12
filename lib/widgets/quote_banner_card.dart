@@ -1384,6 +1384,49 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                           ),
                         ),
                       ),
+                      if (quote != null) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: _speakingQuoteId == quote.id
+                              ? 'Dừng đọc'
+                              : 'Đọc to câu nói hôm nay',
+                          child: BouncyTap(
+                            onTap: () => _handleToggleSpeakQuote(quote),
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _speakingQuoteId == quote.id
+                                    ? AppTheme.accentCoral
+                                        .withValues(alpha: isDark ? 0.26 : 0.16)
+                                    : (isDark
+                                        ? AppTheme.primaryBrand
+                                            .withValues(alpha: 0.20)
+                                        : Colors.white.withValues(alpha: 0.9)),
+                                border: Border.all(
+                                  color: _speakingQuoteId == quote.id
+                                      ? AppTheme.accentCoral
+                                          .withValues(alpha: 0.7)
+                                      : AppTheme.primaryBrand
+                                          .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Icon(
+                                _speakingQuoteId == quote.id
+                                    ? Icons.stop_circle_rounded
+                                    : Icons.volume_up_rounded,
+                                size: 16,
+                                color: _speakingQuoteId == quote.id
+                                    ? AppTheme.accentCoral
+                                    : (isDark
+                                        ? AppTheme.babyBlueMid
+                                        : AppTheme.primaryDeep),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 15),
@@ -1564,47 +1607,7 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                           ),
                         ),
                       ),
-                      if (quote != null) ...[
-                        Tooltip(
-                          message: _speakingQuoteId == quote.id
-                              ? 'Dừng đọc'
-                              : 'Đọc to câu nói hôm nay',
-                          child: BouncyTap(
-                            onTap: () => _handleToggleSpeakQuote(quote),
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: _speakingQuoteId == quote.id
-                                    ? AppTheme.accentCoral
-                                        .withValues(alpha: isDark ? 0.24 : 0.14)
-                                    : (isDark
-                                        ? AppTheme.primaryBrand
-                                            .withValues(alpha: 0.16)
-                                        : Colors.white.withValues(alpha: 0.9)),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: _speakingQuoteId == quote.id
-                                      ? AppTheme.accentCoral
-                                          .withValues(alpha: 0.65)
-                                      : AppTheme.primaryBrand
-                                          .withValues(alpha: 0.4),
-                                ),
-                              ),
-                              child: Icon(
-                                _speakingQuoteId == quote.id
-                                    ? Icons.stop_circle_rounded
-                                    : Icons.volume_up_rounded,
-                                size: 18,
-                                color: _speakingQuoteId == quote.id
-                                    ? AppTheme.accentCoral
-                                    : (isDark
-                                        ? AppTheme.babyBlueMid
-                                        : AppTheme.primaryDeep),
-                              ),
-                            ),
-                          ),
-                        ),
+                      if (quote != null)
                         Tooltip(
                           message: _isQuoteStarred(quote)
                               ? 'Bỏ dấu sao'
@@ -1642,7 +1645,6 @@ class _QuoteBannerCardState extends State<QuoteBannerCard> {
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ],
@@ -1849,21 +1851,13 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
         final starredCount =
             combined.where((q) => widget.isQuoteStarred(q)).length;
         final rawQuery = _searchCtrl.text.trim();
-        final foldedQuery = foldVietnameseSearch(rawQuery);
-        final queryTokens = foldedQuery
-            .split(' ')
-            .where((t) => t.trim().isNotEmpty)
-            .toList();
         final filteredQuotes = combined.where((q) {
           if (_starredOnly && !widget.isQuoteStarred(q)) return false;
-          if (queryTokens.isEmpty) return true;
-          final hay = foldVietnameseSearch(
-            '${q.content} ${q.author ?? ''} ${widget.resolveExplanation(q)}',
+          if (rawQuery.isEmpty) return true;
+          return matchesExactSearchPhrase(
+            [q.content, q.author ?? ''],
+            rawQuery,
           );
-          for (final token in queryTokens) {
-            if (!hay.contains(token)) return false;
-          }
-          return true;
         }).toList();
         final collapseAddForm = _searchFocus.hasFocus || rawQuery.isNotEmpty;
 
@@ -2133,7 +2127,7 @@ class _QuoteVaultSheetState extends State<_QuoteVaultSheet> {
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'Tìm câu nói, tác giả hoặc ý nghĩa...',
+                      hintText: 'Tìm chính xác cụm câu nói hoặc tác giả...',
                       prefixIcon: const Icon(Icons.search_rounded, size: 18),
                       prefixIconConstraints: const BoxConstraints(
                         minWidth: 36,

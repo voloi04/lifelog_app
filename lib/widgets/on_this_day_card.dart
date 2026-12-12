@@ -6,6 +6,7 @@ import '../core/utils/date_utils.dart';
 import '../models/journal_entry_model.dart';
 import '../models/moment_model.dart';
 import 'premium_ui.dart';
+import 'rich_text_editor.dart';
 
 /// Một kỷ niệm được khơi gợi lại theo "Ngày này năm xưa" hoặc "1 tháng trước".
 class OnThisDayMemory {
@@ -84,13 +85,17 @@ List<OnThisDayMemory> findOnThisDayMemories({
     if (j.entryDate.length < 10) continue;
     final dt = AppDateUtils.parseIsoDate(j.entryDate);
     final yearsDiff = ref.year - dt.year;
+    final plainFirst = RichTextFormatter.stripFormatting(j.content)
+        .split('\n')
+        .map((l) => l.trim())
+        .firstWhere((l) => l.isNotEmpty, orElse: () => 'Nhật ký');
     if (yearsDiff >= 1 && dt.month == ref.month && dt.day == ref.day) {
       yearMemories.add(
         OnThisDayMemory(
           id: 'j_${j.id}',
           isoDate: j.entryDate,
           timeAgoLabel: '$yearsDiff năm trước',
-          title: j.content.trim().split('\n').first,
+          title: plainFirst,
           body: j.content.trim(),
           isMoment: false,
           mood: j.mood,
@@ -102,7 +107,7 @@ List<OnThisDayMemory> findOnThisDayMemories({
           id: 'j_${j.id}',
           isoDate: j.entryDate,
           timeAgoLabel: '1 tháng trước',
-          title: j.content.trim().split('\n').first,
+          title: plainFirst,
           body: j.content.trim(),
           isMoment: false,
           mood: j.mood,
@@ -145,6 +150,7 @@ class OnThisDayCard extends StatelessWidget {
       mainTitle: mem.title,
       bodySectionTitle: mem.isMoment ? 'Khoảnh khắc kỷ niệm' : 'Dòng Nhật ký',
       bodyText: mem.body,
+      renderRichBody: !mem.isMoment,
       metaRows: [
         (
           icon: Icons.history_rounded,

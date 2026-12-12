@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/social_model.dart';
+import '../../widgets/global_search_sheet.dart' show matchesExactSearchPhrase;
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
 
@@ -335,13 +336,14 @@ class _AdminTabState extends State<AdminTab> {
     final userCount =
         widget.accounts.where((a) => a.effectiveRole == UserRole.user).length;
 
-    final q = _searchCtrl.text.trim().toLowerCase();
+    final q = _searchCtrl.text.trim();
     final filteredAccounts = widget.accounts.where((acc) {
       if (_roleFilter != null && acc.effectiveRole != _roleFilter) return false;
       if (q.isNotEmpty) {
-        return acc.displayName.toLowerCase().contains(q) ||
-            acc.email.toLowerCase().contains(q) ||
-            (acc.username ?? '').toLowerCase().contains(q);
+        return matchesExactSearchPhrase(
+          [acc.displayName, acc.email, acc.username ?? ''],
+          q,
+        );
       }
       return true;
     }).toList();

@@ -50,8 +50,17 @@ Future<void> showFutureLetterComposerSheet(
       ? defaultDeliver
       : minDeliver;
 
-  final titleCtrl = TextEditingController(text: existing?.title ?? '');
-  final contentCtrl = TextEditingController(text: existing?.content ?? '');
+  final titleCtrl = WysiwygRichTextController(
+    richText: existing?.title,
+    accent: AppTheme.accentPink,
+  );
+  final contentCtrl = WysiwygRichTextController(
+    richText: existing?.content,
+    accent: AppTheme.accentPink,
+  );
+  final titleFocus = FocusNode();
+  final contentFocus = FocusNode();
+  bool editingTitle = true;
   DateTime deliverDt = defaultDeliver.isBefore(effectiveMinDeliver)
       ? effectiveMinDeliver
       : defaultDeliver;
@@ -188,20 +197,41 @@ Future<void> showFutureLetterComposerSheet(
                   ),
                 ),
                 const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                  child: WysiwygFormattingToolbar(
+                    controller: editingTitle ? titleCtrl : contentCtrl,
+                    accent: AppTheme.accentPink,
+                    activeFieldLabel:
+                        editingTitle ? 'Tiêu đề bức thư' : 'Nội dung bức thư',
+                    onFormatApplied: () => setModalState(() {}),
+                  ),
+                ),
                 Flexible(
                   // unslop-anything-ignore unvirtualized-list (form soạn thư tương lai với 6 mốc ngày cố định)
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         TextField(
                           controller: titleCtrl,
-                          maxLength: 120,
+                          focusNode: titleFocus,
+                          maxLength: 150,
+                          minLines: 1,
+                          maxLines: 3,
+                          keyboardType: TextInputType.multiline,
+                          textInputAction: TextInputAction.newline,
+                          onTap: () {
+                            if (!editingTitle) {
+                              setModalState(() => editingTitle = true);
+                            }
+                          },
                           onChanged: (_) => setModalState(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Tiêu đề bức thư *',
                             hintText: 'VD: Gửi chính mình tuổi 25...',
+                            alignLabelWithHint: true,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -352,16 +382,26 @@ Future<void> showFutureLetterComposerSheet(
                           ),
                         ),
                         const SizedBox(height: 14),
-                        RichTextEditorField(
+                        TextField(
                           controller: contentCtrl,
-                          accent: AppTheme.accentPink,
+                          focusNode: contentFocus,
                           maxLength: 20000,
                           minLines: 5,
                           maxLines: 10,
-                          labelText: 'Nội dung gửi tương lai *',
-                          hintText:
-                              'Viết những tâm sự, lời hứa hoặc kỳ vọng cho chính mình trong tương lai...',
-                          onChanged: () => setModalState(() {}),
+                          keyboardType: TextInputType.multiline,
+                          textInputAction: TextInputAction.newline,
+                          onTap: () {
+                            if (editingTitle) {
+                              setModalState(() => editingTitle = false);
+                            }
+                          },
+                          onChanged: (_) => setModalState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Nội dung gửi tương lai *',
+                            hintText:
+                                'Viết những tâm sự, lời hứa hoặc kỳ vọng cho chính mình trong tương lai...',
+                            alignLabelWithHint: true,
+                          ),
                         ),
                         const SizedBox(height: 10),
                         MediaAttachmentPickerBar(
@@ -383,11 +423,14 @@ Future<void> showFutureLetterComposerSheet(
                                   try {
                                     final isoDeliver =
                                         AppDateUtils.toIsoDate(deliverDt);
+                                    final richTitle = titleCtrl.toRichText();
+                                    final richContent =
+                                        contentCtrl.toRichText();
                                     if (isEdit) {
                                       await onUpdateLetter(
                                         existing: existing,
-                                        title: titleCtrl.text.trim(),
-                                        content: contentCtrl.text.trim(),
+                                        title: richTitle,
+                                        content: richContent,
                                         deliverDate: isoDeliver,
                                         mediaItems: List<NoteMediaAttachment>.from(
                                           mediaItems,
@@ -401,8 +444,8 @@ Future<void> showFutureLetterComposerSheet(
                                       );
                                     } else {
                                       await onCreateLetter(
-                                        title: titleCtrl.text.trim(),
-                                        content: contentCtrl.text.trim(),
+                                        title: richTitle,
+                                        content: richContent,
                                         deliverDate: isoDeliver,
                                         mediaItems: List<NoteMediaAttachment>.from(
                                           mediaItems,
@@ -478,6 +521,7 @@ Future<void> showSealedLetterInfoSheet(
         ? 'Còn ${letter.remainingEditDays()} ngày được chỉnh sửa'
         : 'Đã niêm phong tuyệt đối',
     mainTitle: letter.title,
+    renderRichMainTitle: true,
     metaRows: [
       (
         icon: Icons.edit_calendar_rounded,
@@ -571,6 +615,7 @@ Future<void> showDeliveredLetterReaderSheet(
         ? 'Đã lưu trữ · Nhận ngày ${AppDateUtils.formatVn(letter.deliverDate)}'
         : 'Đã đến ngày nhận thư',
     mainTitle: letter.title,
+    renderRichMainTitle: true,
     metaRows: [
       (
         icon: Icons.edit_calendar_rounded,
@@ -595,7 +640,7 @@ Future<void> showDeliveredLetterReaderSheet(
             mediaItems: letter.mediaItems,
             loader: loadLetterMediaBytes,
             titlePrefix: 'TRONG THƯ',
-            fallbackTitle: letter.title,
+            fallbackTitle: RichTextFormatter.stripFormatting(letter.title),
           )
         : null,
     extraActionsBuilder: (sheetCtx) => [
@@ -1012,7 +1057,7 @@ Future<void> confirmDeleteFutureLetter(
         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
       ),
       content: Text(
-        'Bức thư "${letter.title}" sẽ bị xóa vĩnh viễn và không thể khôi phục.',
+        'Bức thư "${RichTextFormatter.stripFormatting(letter.title)}" sẽ bị xóa vĩnh viễn và không thể khôi phục.',
         style: const TextStyle(fontSize: 13.5, height: 1.45),
       ),
       actions: [
@@ -2006,17 +2051,21 @@ void showFutureMailboxSheet(
                                   ],
                                 ),
                                 const SizedBox(height: 5),
-                                Text(
-                                  letter.title,
+                                Text.rich(
+                                  RichTextFormatter.buildCompactPreviewSpan(
+                                    letter.title,
+                                    baseStyle: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: unread
+                                          ? FontWeight.w800
+                                          : FontWeight.w700,
+                                      height: 1.3,
+                                    ),
+                                    isDark: isDark,
+                                    accent: AppTheme.accentPink,
+                                  ),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: unread
-                                        ? FontWeight.w800
-                                        : FontWeight.w700,
-                                    height: 1.3,
-                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
