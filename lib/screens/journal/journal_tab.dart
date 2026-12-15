@@ -34,7 +34,7 @@ enum _PermNoteSort {
 enum _LifeGoalFilter { all, starred, inProgress, completed, hasSteps }
 
 enum _LifeGoalSort {
-  oldestAsc('Cũ nhất'),
+  defaultOrder('Mặc định'),
   newestDesc('Mới nhất'),
   starredFirst('Sao ưu tiên'),
   progressDesc('Tiến độ cao'),
@@ -44,9 +44,9 @@ enum _LifeGoalSort {
   final String label;
 }
 
-/// Vật lý cuộn ngang đầm tay cho thanh Phần Ghi chú & Mục tiêu:
-/// - Kéo nhẹ / lướt chậm sẽ giảm tốc mượt mà, dễ chọn và không trôi lố.
-/// - Lướt mạnh / vuốt nhanh mới tăng dần lên tốc độ tối đa.
+/// Vật lý cuộn ngang đầm tay nhưng linh hoạt cho thanh Phần Ghi chú & Mục tiêu:
+/// - Kéo nhẹ / lướt chậm di chuyển êm và dễ căn.
+/// - Lướt mạnh / vuốt nhanh tăng tốc mượt lên tối đa.
 class _ProgressiveDragScrollPhysics extends ClampingScrollPhysics {
   const _ProgressiveDragScrollPhysics({super.parent});
 
@@ -56,19 +56,19 @@ class _ProgressiveDragScrollPhysics extends ClampingScrollPhysics {
   }
 
   @override
-  double get dragStartDistanceMotionThreshold => 6.0;
+  double get dragStartDistanceMotionThreshold => 5.0;
 
   @override
   double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
     final absOffset = offset.abs();
     double scale;
     if (absOffset <= 8.0) {
-      scale = 0.62;
-    } else if (absOffset >= 24.0) {
+      scale = 0.78;
+    } else if (absOffset >= 20.0) {
       scale = 1.0;
     } else {
-      final t = (absOffset - 8.0) / 16.0;
-      scale = 0.62 + 0.38 * t;
+      final t = (absOffset - 8.0) / 12.0;
+      scale = 0.78 + 0.22 * t;
     }
     return super.applyPhysicsToUserOffset(position, offset * scale);
   }
@@ -84,12 +84,12 @@ class _ProgressiveDragScrollPhysics extends ClampingScrollPhysics {
     }
     double factor;
     if (speed < 900.0) {
-      factor = 0.28;
-    } else if (speed >= 2200.0) {
-      factor = 0.95;
+      factor = 0.42;
+    } else if (speed >= 2000.0) {
+      factor = 1.0;
     } else {
-      final t = (speed - 900.0) / 1300.0;
-      factor = 0.28 + 0.67 * (t * t);
+      final t = (speed - 900.0) / 1100.0;
+      factor = 0.42 + 0.58 * (t * t);
     }
     return super.createBallisticSimulation(position, velocity * factor);
   }
@@ -329,7 +329,7 @@ class _JournalTabState extends State<JournalTab> {
   LifeGoalCategory? _selectedLifeGoalCategory; // null = "Tất cả"
   String? _selectedLifeGoalSectionId; // null = không lọc theo phần tùy chỉnh
   _LifeGoalFilter _lifeGoalFilter = _LifeGoalFilter.all;
-  _LifeGoalSort _lifeGoalSort = _LifeGoalSort.oldestAsc;
+  _LifeGoalSort _lifeGoalSort = _LifeGoalSort.defaultOrder;
   final Map<String, bool> _localLifeGoalStarOverrides = <String, bool>{};
   List<String>? _localLifeSectionOrderIds;
 
@@ -3179,7 +3179,7 @@ class _JournalTabState extends State<JournalTab> {
         content: Text(
           sectionGoalCount > 0
               ? 'Phần "${section.title}" cùng toàn bộ $sectionGoalCount mục tiêu thuộc phần này sẽ bị xóa vĩnh viễn và không thể khôi phục.'
-              : 'Phần "${section.title}" sẽ bị xóa khỏi danh sách Mục tiêu cuộc đời.',
+              : 'Phần "${section.title}" sẽ bị xóa khỏi danh sách Mục tiêu.',
           style: const TextStyle(fontSize: 13.5, height: 1.45),
         ),
         actions: [
@@ -3335,8 +3335,8 @@ class _JournalTabState extends State<JournalTab> {
                         Expanded(
                           child: Text(
                             isEdit
-                                ? 'Chỉnh sửa Mục tiêu Cuộc đời'
-                                : 'Thêm Mục tiêu Cuộc đời',
+                                ? 'Chỉnh sửa Mục tiêu'
+                                : 'Thêm Mục tiêu',
                             style: const TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800,
@@ -3716,7 +3716,7 @@ class _JournalTabState extends State<JournalTab> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text(
-          'Xóa Mục tiêu Cuộc đời?',
+          'Xóa Mục tiêu?',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
         ),
         content: Text(
@@ -3814,7 +3814,7 @@ class _JournalTabState extends State<JournalTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Mục tiêu Cuộc đời',
+                              'Mục tiêu',
                               style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
@@ -4588,7 +4588,7 @@ class _JournalTabState extends State<JournalTab> {
                           horizontal: 24,
                         ),
                         child: Text(
-                          'Chưa có mục tiêu nào được lưu trữ.\nSau khi chinh phục một mục tiêu cuộc đời, mở chi tiết và chọn "Lưu trữ" để cất gọn vào bảo tàng thành tựu.',
+                          'Chưa có mục tiêu nào được lưu trữ.\nSau khi chinh phục một mục tiêu, mở chi tiết và chọn "Lưu trữ" để cất gọn vào bảo tàng thành tựu.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12.5,
@@ -4847,19 +4847,31 @@ class _JournalTabState extends State<JournalTab> {
 
     DateTime goalTimestamp(LifeGoalModel g) =>
         g.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    // Luôn ưu tiên mục chưa hoàn thành lên trên, mục đã xong đẩy xuống dưới cùng
+    int compareCompletionFirst(LifeGoalModel a, LifeGoalModel b) {
+      if (a.isCompleted == b.isCompleted) return 0;
+      return a.isCompleted ? 1 : -1;
+    }
+
     switch (_lifeGoalSort) {
-      case _LifeGoalSort.oldestAsc:
-        filteredLifeGoals.sort(
-          (a, b) => goalTimestamp(a).compareTo(goalTimestamp(b)),
-        );
+      case _LifeGoalSort.defaultOrder:
+        filteredLifeGoals.sort((a, b) {
+          final doneCmp = compareCompletionFirst(a, b);
+          if (doneCmp != 0) return doneCmp;
+          return goalTimestamp(a).compareTo(goalTimestamp(b));
+        });
         break;
       case _LifeGoalSort.newestDesc:
-        filteredLifeGoals.sort(
-          (a, b) => goalTimestamp(b).compareTo(goalTimestamp(a)),
-        );
+        filteredLifeGoals.sort((a, b) {
+          final doneCmp = compareCompletionFirst(a, b);
+          if (doneCmp != 0) return doneCmp;
+          return goalTimestamp(b).compareTo(goalTimestamp(a));
+        });
         break;
       case _LifeGoalSort.starredFirst:
         filteredLifeGoals.sort((a, b) {
+          final doneCmp = compareCompletionFirst(a, b);
+          if (doneCmp != 0) return doneCmp;
           final sa = _isLifeGoalStarred(a);
           final sb = _isLifeGoalStarred(b);
           if (sa != sb) return sa ? -1 : 1;
@@ -4868,6 +4880,8 @@ class _JournalTabState extends State<JournalTab> {
         break;
       case _LifeGoalSort.progressDesc:
         filteredLifeGoals.sort((a, b) {
+          final doneCmp = compareCompletionFirst(a, b);
+          if (doneCmp != 0) return doneCmp;
           final cmp = b.stepProgress.compareTo(a.stepProgress);
           if (cmp != 0) return cmp;
           final sa = _isLifeGoalStarred(a);
@@ -4877,11 +4891,13 @@ class _JournalTabState extends State<JournalTab> {
         });
         break;
       case _LifeGoalSort.titleAsc:
-        filteredLifeGoals.sort(
-          (a, b) => foldVietnameseSearch(a.title).compareTo(
+        filteredLifeGoals.sort((a, b) {
+          final doneCmp = compareCompletionFirst(a, b);
+          if (doneCmp != 0) return doneCmp;
+          return foldVietnameseSearch(a.title).compareTo(
             foldVietnameseSearch(b.title),
-          ),
-        );
+          );
+        });
         break;
     }
     final completedLifeCount =
@@ -5686,7 +5702,7 @@ class _JournalTabState extends State<JournalTab> {
                   child: ReorderableListView.builder(
                     scrollDirection: Axis.horizontal,
                     physics: const _ProgressiveDragScrollPhysics(),
-                    autoScrollerVelocityScalar: 1.6,
+                    autoScrollerVelocityScalar: 2.8,
                     buildDefaultDragHandles: false,
                     proxyDecorator: _buildSectionDragProxy,
                     footer: Center(
@@ -6377,7 +6393,7 @@ class _JournalTabState extends State<JournalTab> {
                           const SizedBox(width: 11),
                           const Expanded(
                             child: Text(
-                              'Mục tiêu Cuộc đời',
+                              'Mục tiêu',
                               style: TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
@@ -6496,7 +6512,7 @@ class _JournalTabState extends State<JournalTab> {
                   child: ReorderableListView.builder(
                     scrollDirection: Axis.horizontal,
                     physics: const _ProgressiveDragScrollPhysics(),
-                    autoScrollerVelocityScalar: 1.6,
+                    autoScrollerVelocityScalar: 2.8,
                     buildDefaultDragHandles: false,
                     proxyDecorator: _buildSectionDragProxy,
                     footer: Center(
@@ -6669,7 +6685,7 @@ class _JournalTabState extends State<JournalTab> {
                               ? 'Thêm mục tiêu vào phần "${activeLifeSection.title}"...'
                               : (_selectedLifeGoalCategory != null
                                   ? 'Thêm nhanh ${_selectedLifeGoalCategory!.label.toLowerCase()}...'
-                                  : 'Thêm nhanh một mục tiêu lớn của cuộc đời...'),
+                                  : 'Thêm nhanh một mục tiêu mới...'),
                           hintMaxLines: 1,
                           counterText: '',
                           contentPadding: const EdgeInsets.symmetric(
@@ -6809,7 +6825,7 @@ class _JournalTabState extends State<JournalTab> {
                               : AppTheme.lightSubtleSurface,
                           borderRadius: BorderRadius.circular(13),
                           border: Border.all(
-                            color: _lifeGoalSort != _LifeGoalSort.oldestAsc
+                            color: _lifeGoalSort != _LifeGoalSort.defaultOrder
                                 ? AppTheme.accentAmber.withValues(alpha: 0.7)
                                 : (isDark
                                     ? AppTheme.darkBorder

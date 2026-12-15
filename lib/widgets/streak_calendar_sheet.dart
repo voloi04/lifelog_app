@@ -271,7 +271,7 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                         Expanded(
                           child: _HeroMiniPill(
                             icon: Icons.event_available_rounded,
-                            label: 'Tổng tích cực',
+                            label: 'Tổng hoạt động',
                             value: '${summary.activeDates.length} ngày',
                           ),
                         ),
@@ -506,7 +506,7 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                         const _StreakLegendChip(
                           icon: Icons.local_fire_department_rounded,
                           color: AppTheme.streakDuoRedOrange,
-                          label: 'Ngày streak',
+                          label: 'Có hoạt động',
                         ),
                         const _StreakLegendChip(
                           icon: Icons.ac_unit_rounded,
@@ -534,10 +534,10 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                       children: [
                         Expanded(
                           child: _MonthCountTile(
-                            icon: Icons.local_fire_department_rounded,
+                            icon: Icons.event_available_rounded,
                             color: AppTheme.streakDuoRedOrange,
                             count: monthActive,
-                            label: 'Ngày streak',
+                            label: 'Ngày hoạt động',
                             isDark: isDark,
                           ),
                         ),

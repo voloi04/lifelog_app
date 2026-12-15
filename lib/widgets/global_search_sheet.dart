@@ -243,7 +243,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
           id: 'lifegoal_${lg.id}',
           category: SearchResultCategory.goals,
           title: lg.title,
-          subtitle: 'Mục tiêu Cuộc đời$stepNote',
+          subtitle: 'Mục tiêu$stepNote',
           fullText: [
             if ((lg.note ?? '').trim().isNotEmpty) lg.note!.trim(),
             if (lg.steps.isNotEmpty)

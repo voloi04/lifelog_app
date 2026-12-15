@@ -508,7 +508,7 @@ void main() {
 
       await tester.drag(find.byType(ListView).first, const Offset(0, -520));
       await tester.pumpAndSettle();
-      expect(find.text('Mục tiêu Cuộc đời'), findsOneWidget);
+      expect(find.text('Mục tiêu'), findsOneWidget);
       expect(find.textContaining('Tầm nhìn lớn'), findsNothing);
       expect(find.text('Tự do tài chính trước 35 tuổi'), findsOneWidget);
       expect(find.text('2035'), findsNothing);
@@ -6142,19 +6142,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ReorderableListView), findsWidgets);
 
-      // 3. Mặc định sắp xếp là "Cũ nhất" (viết trước hiện trước -> g-done 01/11 đứng đầu!)
-      expect(find.text('Cũ nhất'), findsOneWidget);
+      // 3. Mặc định: ưu tiên mục chưa xong (viết trước hiện trước -> g-zeta 10/12 đứng đầu, g-alpha 12/12 thứ 2, g-done đã xong xuống dưới cùng!)
+      expect(find.text('Mặc định'), findsOneWidget);
+      final zetaTop = tester.getTopLeft(find.text('Zeta Chạy marathon 42km')).dy;
+      final alphaTop =
+          tester.getTopLeft(find.text('Alpha Đọc 30 cuốn sách kinh điển')).dy;
+      final doneTop =
+          tester.getTopLeft(find.text('Hoàn thành bằng lái xe B2')).dy;
+      expect(zetaTop, lessThan(alphaTop));
+      expect(alphaTop, lessThan(doneTop));
+
       await tester.tap(find.byTooltip('Đánh dấu sao mục tiêu').first);
       await tester.pumpAndSettle();
       expect(starredLifeCalls.length, 1);
-      expect(starredLifeCalls.first, ('g-done', true));
+      expect(starredLifeCalls.first, ('g-zeta', true));
 
       await tester.ensureVisible(find.text('Đánh sao (1)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Đánh sao (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('Hoàn thành bằng lái xe B2'), findsOneWidget);
-      expect(find.text('Zeta Chạy marathon 42km'), findsNothing);
+      expect(find.text('Zeta Chạy marathon 42km'), findsOneWidget);
+      expect(find.text('Alpha Đọc 30 cuốn sách kinh điển'), findsNothing);
 
       // 4. Lọc "Có lộ trình" -> chỉ hiện Zeta Chạy marathon 42km
       await tester.tap(find.text('Có lộ trình'));
@@ -6303,9 +6311,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('5 ngày Streak'), findsOneWidget);
+      expect(find.text('Ngày hoạt động'), findsOneWidget);
       expect(find.text('Đóng băng'), findsWidgets);
       expect(find.text('Bỏ lỡ'), findsWidgets);
-      expect(find.text('Tổng tích cực'), findsOneWidget);
+      expect(find.text('Tổng hoạt động'), findsOneWidget);
       expect(find.text('13 ngày'), findsOneWidget);
     },
   );

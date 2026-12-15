@@ -2305,7 +2305,7 @@ class _HomeShellState extends State<HomeShell>
             steps: steps,
           );
           _showNotice(
-            'Đã thêm Mục tiêu Cuộc đời mới!',
+            'Đã thêm Mục tiêu mới!',
             color: AppTheme.accentWarm,
           );
         },
@@ -2331,7 +2331,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.updateLifeGoalSteps(goalId, steps);
           if (steps.isNotEmpty && steps.every((s) => s.isDone)) {
             _showNotice(
-              'Đã hoàn thành toàn bộ lộ trình Mục tiêu Cuộc đời!',
+              'Đã hoàn thành toàn bộ lộ trình Mục tiêu!',
               color: AppTheme.accentEmerald,
             );
           }
@@ -2340,8 +2340,8 @@ class _HomeShellState extends State<HomeShell>
           await _repo.setLifeGoalArchived(goalId, archived);
           _showNotice(
             archived
-                ? 'Đã lưu trữ Mục tiêu Cuộc đời hoàn thành'
-                : 'Đã khôi phục Mục tiêu Cuộc đời',
+                ? 'Đã lưu trữ Mục tiêu hoàn thành'
+                : 'Đã khôi phục Mục tiêu',
             color: AppTheme.accentWarm,
           );
         },
@@ -2351,7 +2351,7 @@ class _HomeShellState extends State<HomeShell>
           if (becomingDone) {
             SoundFeedbackService.instance.playTing();
             _showNotice(
-              'Chúc mừng chinh phục Mục tiêu Cuộc đời!',
+              'Chúc mừng chinh phục Mục tiêu!',
               color: AppTheme.accentEmerald,
             );
           }

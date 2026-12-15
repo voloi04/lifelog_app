@@ -1589,7 +1589,7 @@ class _StatsTabState extends State<StatsTab> {
                         onTap: () => _showStatInfoPopup(
                           icon: Icons.emoji_events_rounded,
                           color: AppTheme.accentWarm,
-                          title: 'Mục tiêu Cuộc đời',
+                          title: 'Mục tiêu',
                           value:
                               '$completedLifeGoalsCount / ${widget.allLifeGoals.length} đã chinh phục',
                           details: [
@@ -1653,7 +1653,7 @@ class _StatsTabState extends State<StatsTab> {
                         onTap: () => _showStatInfoPopup(
                           icon: Icons.checklist_rounded,
                           color: AppTheme.accentEmerald,
-                          title: 'Lộ trình Mục tiêu Cuộc đời',
+                          title: 'Lộ trình Mục tiêu',
                           value: '$doneLifeSteps / $totalLifeSteps bước xong',
                           details: [
                             'Số bước còn lại: ${totalLifeSteps - doneLifeSteps} bước',
