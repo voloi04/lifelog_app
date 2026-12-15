@@ -29,6 +29,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Tự động tích XP từ 7 nguồn kỷ luật, 44 huy hiệu sưu tầm & Khiên băng cứu chuỗi.',
     howToUse: [
       'Mỗi khi bạn tick Việc cần làm (+10 XP), bấm +1 Hoạt động (+8 XP), hoàn thành Ma Trận (+15 XP), cập nhật Chỉ số (+5 XP), viết Nhật ký (+12 XP), đăng Khoảnh khắc (+20 XP) hoặc chinh phục Mục tiêu Cuộc đời (+50 XP), điểm XP & Cấp độ sẽ tăng tức thì.',
+      'Bảo toàn XP vĩnh viễn khi xóa: Khi bạn xóa các mục tiêu, việc cần làm, nhật ký, hoạt động hay khoảnh khắc đã kiếm XP, app tự động bảo lưu toàn bộ XP đã đạt vào quỹ tài khoản — Cấp độ chỉ tăng chứ không bao giờ bị tụt về cấp thấp hơn (trừ khi bạn chủ động chọn Đặt lại toàn bộ dữ liệu).',
       'Có 100 Cấp độ chia thành 8 Bậc Danh hiệu (từ Tân binh Khởi hành tới Huyền thoại Kỷ luật màu Tím Hoàng Gia ở LV.90 và Đấng Sáng Tạo Kỷ Nguyên ở LV.100). Chạm vào khung Level để xem trọn bộ 8 bậc.',
       'Kho 44 Huy hiệu (10 Huy hiệu Ẩn hiếm): Bấm biểu tượng Ổ khóa cạnh thẻ Level để khám phá cách mở khóa và gắn 1 huy hiệu đã sở hữu lên khung Level kèm hiệu ứng tia sáng & sao lấp lánh.',
       'Khiên băng bảo vệ: Cứ đạt mỗi 7 ngày liên tiếp hoạt động, app tự tặng +1 Khiên băng (giữ tối đa 2 khiên). Nếu 1 ngày bạn quá bận lỡ quên, Khiên băng sẽ tự kích hoạt để giữ nguyên chuỗi Streak không bị đứt.',
@@ -49,7 +50,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
       'Thói quen lặp tự động (Recurring Todos): Khi thêm Việc cần làm, bạn có thể đặt lặp Mỗi ngày / Thứ 2–6 / Cuối tuần / Hằng tuần / Hằng tháng để app tự sinh việc vào đúng ngày.',
       'Chuyển việc chưa xong hôm qua: Nếu hôm qua còn việc chưa tick, 1 thanh gợi ý sẽ hiện ngay trong thẻ Việc cần làm để bạn bấm 1 chạm chuyển sang hôm nay.',
       'Ngày này năm xưa: Tự khơi gợi lại Nhật ký hoặc Khoảnh khắc của đúng ngày này các năm trước (hoặc 1 tháng trước) để bạn nhìn lại hành trình trưởng thành.',
-      'Hoạt động (+1): Bấm nút +1 để ghi nhận thói quen tức thì; chạm vào tên hoạt động để xem thống kê Tuần / Tháng / Năm / Tổng & lịch sử từng lần.',
+      'Hoạt động (+1) & Chống spam: Bấm nút +1 để ghi nhận thói quen tức thì; chạm vào tên hoạt động để xem thống kê Tuần / Tháng / Năm / Tổng & lịch sử từng lần. App tích hợp chống spam: giãn cách 60 giây giữa 2 lần +1 cùng hoạt động, tối đa 10 lần/ngày/hoạt động và trần cộng XP là 3 lần/hoạt động/ngày (tối đa 12 lần hoạt động/ngày toàn app; các lần thêm vẫn được đếm lịch sử bình thường).',
       'Đếm ngày: Theo dõi số ngày đã sống, ngày yêu nhau, hoặc đếm ngược tới kỳ thi / chuyến đi quan trọng.',
     ],
     dailyExamples: [
@@ -82,9 +83,9 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Lưu giữ nội tâm, kho kiến thức dài hạn và ước mơ cuộc đời.',
     howToUse: [
       'Nhật ký mỗi ngày & Chỉnh sửa: Chọn 1 trong 10 biểu tượng cảm xúc, định dạng văn bản WYSIWYG trực tiếp kiểu Word (thấy ngay kết quả không hiện ký tự lạ: H1/H2, In đậm, In nghiêng, Gạch chân, Gạch ngang, 8 Màu chữ, 3 kiểu danh sách • / ◦ / 1., Trích dẫn) rồi viết tới 15.000 ký tự/dòng. Chạm dòng nhật ký để xem đồng bộ màu tím Nhật ký và bấm "Chỉnh sửa" bất cứ lúc nào.',
-      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (dễ dàng đổi Phần ngay khi chỉnh sửa), hỗ trợ tìm kiếm theo cụm chính xác, sắp xếp (Mới cập nhật / Cũ nhất / Tên A → Z / Sao ưu tiên), đánh dấu sao & lọc (Tất cả / Đánh sao / Ảnh-Video / Có bổ sung / Mọi phần). Định dạng WYSIWYG áp dụng cho mọi ô nhập kể cả Tiêu đề, Nội dung chính (20.000 ký tự) & ô Nội dung bổ sung tùy chọn (10.000 ký tự), kèm ảnh/video gốc 100% HD lưu trên máy.',
+      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (phần mới tạo tự hiện lên đầu, giữ & kéo để đổi vị trí phần, tên phần dài tự rút gọn "..."; dễ dàng đổi Phần ngay khi chỉnh sửa), hỗ trợ tìm kiếm theo cụm chính xác, sắp xếp (Mới cập nhật / Cũ nhất / Tên A → Z / Sao ưu tiên), đánh dấu sao & lọc (Tất cả / Đánh sao / Ảnh-Video / Có bổ sung / Mọi phần). Định dạng WYSIWYG áp dụng cho mọi ô nhập kể cả Tiêu đề, Nội dung chính (20.000 ký tự) & ô Nội dung bổ sung tùy chọn (10.000 ký tự), kèm ảnh/video gốc 100% HD lưu trên máy.',
       'Thư gửi Tương lai: Trình soạn thảo WYSIWYG trực tiếp cho cả Tiêu đề & Nội dung bức thư (tới 20.000 ký tự), chọn ngày mở để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD lưu riêng tư trên Cloud Firestore (binary Blob tối ưu kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
-      'Mục tiêu Cuộc đời: Chia thành Của năm, 1–3 năm, Cả đời hoặc nhóm tự tạo, kèm danh sách chặng nhỏ (Checklist) tự tính % tiến độ.',
+      'Mục tiêu Cuộc đời: Chia thành Trong năm, 1–3 năm, Cả đời hoặc các Phần tùy chỉnh (phần mới tạo hiện đầu, giữ & kéo đổi vị trí, tên dài tự rút gọn "..."), kèm thanh Tìm kiếm cụm chính xác, Sắp xếp (Mặc định / Sao ưu tiên / Tiến độ cao / Tên A → Z / Mới nhất), Đánh dấu sao, Lọc (Tất cả / Đánh sao / Đang làm / Đã xong / Có lộ trình) và Checklist chặng tự tính % tiến độ.',
     ],
     dailyExamples: [
       'Nhật ký: "Hôm nay chốt được hợp đồng mới, hơi mệt nhưng cực kỳ tự hào. Tối ăn cơm nhà rất ấm áp." (chọn cảm xúc Tự hào hoặc Biết ơn).',

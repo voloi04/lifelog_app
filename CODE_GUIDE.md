@@ -35,7 +35,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 ### 2.3. Thư mục `lib/models/` — Mô hình Dữ liệu
 | File | Lớp chính & Vai trò |
 | :--- | :--- |
-| `gamification_model.dart` | `GamificationSummary`: Tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng và chuỗi **Streak** từ 7 nguồn kỷ luật. |
+| `gamification_model.dart` | `GamificationSummary`, `ActivityAntiSpamGuard`: Tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng, chuỗi **Streak** + Khiên băng, bảo toàn XP khi xóa (`computeLiveXp`, `computeDeletedXpDelta` + `bankedXp`) và bộ lọc chống spam Hoạt động `+1` (cooldown 60s, giới hạn 10 lần/ngày, trần XP 3/hoạt động/ngày & 12/ngày toàn app). |
 | `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân/hệ thống có trường `explanation` (lời giải thích ẩn), `isStarred` (đánh dấu sao) và `deletedAt` / `isDeleted` (xóa mềm lần 1). |
 | `daily_todo_model.dart` | `DailyTodoModel`: Việc cần làm theo từng ngày `targetDate`. |
 | `activity_model.dart` | `ActivityModel`, `ActivityLogModel`, `ActivityWithStats`: Hoạt động `+1` và bộ đếm Tuần / Tháng / Năm / Tổng. |
@@ -45,8 +45,8 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `calendar_model.dart` | `CalendarEventModel`, `StarredDayModel`, `SystemHolidayOverrideModel`: Sự kiện cá nhân, ngày đánh dấu sao ⭐ và ghi đè ngày lễ hệ thống. |
 | `journal_entry_model.dart` | `JournalEntryModel`: Một dòng trong trang cuốn tập Nhật ký. |
 | `future_letter_model.dart` | `FutureLetterModel`: Thư gửi Tương lai kèm hàm kiểm tra quy tắc niêm phong (`canEdit`, `canRead`, `canDelete`, `isDelivered`, `remainingEditDays`). |
-| `permanent_note_model.dart` | `PermanentNoteSectionModel`, `NoteMediaAttachment`, `PermanentNoteModel`: Phần ghi chú tách biệt, trường nội dung bổ sung tùy chọn (`extraContent`) và tệp ảnh/video đính kèm. |
-| `life_goal_model.dart` | `LifeGoalSectionModel`, `LifeGoalCategory` (`year`, `shortTerm`, `lifetime`), `LifeGoalStep`, `LifeGoalModel`: Mục tiêu Cuộc đời có phần tùy chỉnh & checklist chặng thực hiện. |
+| `permanent_note_model.dart` | `PermanentNoteSectionModel` (hỗ trợ `sortOrder` kéo-thả & tạo mới hiện đầu), `NoteMediaAttachment`, `PermanentNoteModel` (`isStarred`, `extraContent` & ảnh/video đính kèm). |
+| `life_goal_model.dart` | `LifeGoalSectionModel` (hỗ trợ `sortOrder` kéo-thả & tạo mới hiện đầu), `LifeGoalCategory` (`year`, `shortTerm`, `lifetime`), `LifeGoalStep`, `LifeGoalModel` (`isStarred` & checklist chặng thực hiện). |
 | `moment_model.dart` | `MomentModel`: Bài đăng Khoảnh khắc đa ảnh và bộ sắp xếp mới nhất / cũ nhất. |
 | `social_model.dart` | `UserRole` (3 cấp RBAC), `ManagedAccountModel`, `PublicProfileModel`, `FriendshipModel`, `FriendMessageModel` (hỗ trợ Thư hẹn ngày `deliverDate` + Gợi ý hoạt động), `DisciplineGroupModel` (Nhóm thử thách kỷ luật & tính Streak nhóm), `SystemAnnouncementModel` (Thông báo đỏ). |
 
@@ -57,7 +57,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `lifelog_repository.dart` | Lớp Repository trung tâm cho Cloud Firestore & Local Media: quản lý 21+ collection cá nhân (`backupCollectionNames`), `future_letter_media` + `future_letter_media_chunks` (`Blob` gốc HD 750 KB/mảnh cho Thư tương lai), `shared_media` (`Blob` gốc HD 750 KB/mảnh kèm `participantUids` & **tự xóa hẳn** qua `deleteSharedMedia` khi cả 2 bên xóa thư / gỡ minh chứng / xóa nhóm / xóa thư Admin), `public_profiles.avatarBlob` (không lưu trùng trên `users/{uid}`), hỗ trợ tương thích ngược giải mã `base64` cũ và Xuất/Nhập sao lưu JSON. |
 | `local_media_store*.dart` | Kho lưu trữ tệp gốc 100% HD đa nền tảng: trên Android ghi trực tiếp file vào bộ nhớ máy qua `path_provider` (`moments_{uid}`, `note_media_{uid}`, `avatar_{uid}` lưu thuần cục bộ; `future_letter_media_{uid}` & `shared_media_cache` đóng vai trò cache offline cho dữ liệu `Blob` trên Firestore); trên Web lưu bộ đệm an toàn không gọi `dart:io`. |
 | `moment_photo_cache.dart` | Bộ đệm ảnh LRU tối đa 90 ảnh trong RAM giúp cuộn danh sách Khoảnh khắc mượt 60fps không nhấp nháy. |
-| `backup_service.dart` | Đóng gói dữ liệu Firestore + ảnh gốc HD thành file `.json` (chia sẻ lưu Google Drive / tải về máy) và nhập khôi phục gộp an toàn `merge: true`. |
+| `backup_service.dart` | Đóng gói dữ liệu Firestore (kèm `bankedXp`) + ảnh gốc HD thành file `.json` (lưu `Downloads/LifeLog` + chia sẻ Google Drive / tải về máy) và nhập khôi phục gộp an toàn `merge: true`. |
 
 ### 2.5. Thư mục `lib/screens/` — Các Màn hình Chính
 | File | Vai trò |
@@ -66,7 +66,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `screens/home/home_shell.dart` | Khung điều hướng chính: đăng ký toàn bộ real-time streams, đồng bộ qua đêm 00:00, Header (`LV`, chọn ngày, Hộp thư có badge tổng chưa đọc, Avatar), Floating Capsule Dock + Module Hub tự động **ẩn/hiện tab Admin** theo `UserRole`. |
 | `screens/dashboard/dashboard_tab.dart` | Tab 1 (Tổng quan): ghép `XpStreakCard`, `QuoteBannerCard`, `TodayTodosCard`, `ActivitiesCard`, `DayCountersCard`. |
 | `screens/eisenhower/eisenhower_tab.dart` | Tab 2 (Ma trận Eisenhower): lưới 4 góc phần tư, tạo/sửa/hoàn thành mục tiêu. |
-| `screens/journal/journal_tab.dart` | Tab 3 (Nhật ký): Cuốn tập kẻ ngang + Xem nhiều ngày, Thư gửi Tương lai, Ghi chú Vĩnh viễn (chia Phần + ảnh/video) và Mục tiêu Cuộc đời (phân loại + Phần tùy chỉnh + checklist chặng). |
+| `screens/journal/journal_tab.dart` | Tab 3 (Nhật ký): Cuốn tập kẻ ngang + Xem nhiều ngày, Thư gửi Tương lai, Ghi chú Vĩnh viễn (Phần kéo-thả sắp xếp, tìm kiếm cụm chính xác, lọc, sắp xếp, sao ⭐ + ảnh/video) và Mục tiêu Cuộc đời (Phần kéo-thả sắp xếp, tìm kiếm cụm chính xác, sắp xếp, sao ⭐, lọc + checklist chặng). |
 | `screens/journal/future_mailbox_sheet.dart` | Popup **Hộp thư & Thông báo** mở từ Header: 5 kênh (*Tất cả, Thư tương lai, Hệ thống đỏ, Tin nhắn bạn bè, Lưu trữ*), hỗ trợ **Đã xem hết**, tick đã xem từng thư & xóa khỏi hộp thư cá nhân. |
 | `screens/metrics/metrics_tab.dart` | Tab 4 (Chỉ số): danh sách chỉ số, thẻ BMI và biểu đồ đường Bezier. |
 | `screens/moments/moments_tab.dart` | Tab 5 (Khoảnh khắc): chọn/chụp nhiều ảnh gốc HD, chế độ Feed vuốt ngang & Grid 3/4/5 ô, xem phóng to toàn màn hình. |

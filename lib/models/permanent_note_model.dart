@@ -7,6 +7,7 @@ class PermanentNoteSectionModel {
     required this.title,
     required this.colorHex,
     this.iconKey,
+    this.sortOrder,
     this.createdAt,
     this.updatedAt,
   });
@@ -15,8 +16,56 @@ class PermanentNoteSectionModel {
   final String title;
   final String colorHex;
   final String? iconKey;
+  final int? sortOrder;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+
+  PermanentNoteSectionModel copyWith({
+    String? title,
+    String? colorHex,
+    String? iconKey,
+    int? sortOrder,
+  }) {
+    return PermanentNoteSectionModel(
+      id: id,
+      title: title ?? this.title,
+      colorHex: colorHex ?? this.colorHex,
+      iconKey: iconKey ?? this.iconKey,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    );
+  }
+
+  /// Sắp xếp danh sách Phần Ghi chú:
+  /// - Ưu tiên thứ tự kéo thả `sortOrder` tăng dần (nhỏ hơn đứng trước).
+  /// - Phần mới tạo (không có hoặc có `sortOrder` nhỏ hơn / `createdAt` mới hơn) luôn xuất hiện ở đầu.
+  static List<PermanentNoteSectionModel> sortSections(
+    List<PermanentNoteSectionModel> items,
+  ) {
+    final sorted = List<PermanentNoteSectionModel>.from(items);
+    sorted.sort((a, b) {
+      final ao = a.sortOrder;
+      final bo = b.sortOrder;
+      if (ao != null && bo != null && ao != bo) {
+        return ao.compareTo(bo);
+      }
+      if (ao != null && bo == null) return -1;
+      if (ao == null && bo != null) return 1;
+      final ac = a.createdAt;
+      final bc = b.createdAt;
+      if (ac != null && bc != null) {
+        final cmp = bc.compareTo(ac);
+        if (cmp != 0) return cmp;
+      } else if (ac != null) {
+        return -1;
+      } else if (bc != null) {
+        return 1;
+      }
+      return a.id.compareTo(b.id);
+    });
+    return sorted;
+  }
 
   factory PermanentNoteSectionModel.fromDoc(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -27,6 +76,7 @@ class PermanentNoteSectionModel {
       title: (data['title'] as String? ?? '').trim(),
       colorHex: data['color'] as String? ?? '#14B8A6',
       iconKey: data['icon'] as String?,
+      sortOrder: (data['sortOrder'] as num?)?.toInt(),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
     );

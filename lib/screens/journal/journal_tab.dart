@@ -31,6 +31,19 @@ enum _PermNoteSort {
   final String label;
 }
 
+enum _LifeGoalFilter { all, starred, inProgress, completed, hasSteps }
+
+enum _LifeGoalSort {
+  defaultOrder('Mặc định'),
+  starredFirst('Sao ưu tiên'),
+  progressDesc('Tiến độ cao'),
+  titleAsc('Tên A → Z'),
+  newestDesc('Mới nhất');
+
+  const _LifeGoalSort(this.label);
+  final String label;
+}
+
 const List<({String title, String color, String icon})> _kSectionSuggestions = [
   (title: 'Tiếng Anh', color: '#0EA5E9', icon: 'book'),
   (title: 'Ý tưởng', color: '#8B5CF6', icon: 'idea'),
@@ -78,6 +91,7 @@ class JournalTab extends StatefulWidget {
     this.onCreatePermanentNoteSection,
     this.onUpdatePermanentNoteSection,
     this.onDeletePermanentNoteSection,
+    this.onReorderPermanentNoteSections,
     this.loadNoteMediaBytes,
     this.onCreatePermanentNote,
     this.onUpdatePermanentNote,
@@ -86,10 +100,12 @@ class JournalTab extends StatefulWidget {
     this.onCreateLifeGoalSection,
     this.onUpdateLifeGoalSection,
     this.onDeleteLifeGoalSection,
+    this.onReorderLifeGoalSections,
     required this.onCreateLifeGoal,
     required this.onUpdateLifeGoal,
     this.onUpdateLifeGoalSteps,
     this.onArchiveLifeGoal,
+    this.onToggleLifeGoalStarred,
     required this.onToggleLifeGoal,
     required this.onDeleteLifeGoal,
   });
@@ -154,6 +170,8 @@ class JournalTab extends StatefulWidget {
     String? iconKey,
   })? onUpdatePermanentNoteSection;
   final Future<void> Function(String sectionId)? onDeletePermanentNoteSection;
+  final Future<void> Function(List<String> orderedIds)?
+      onReorderPermanentNoteSections;
   final Future<Uint8List?> Function(String mediaId)? loadNoteMediaBytes;
 
   final Future<void> Function({
@@ -194,6 +212,8 @@ class JournalTab extends StatefulWidget {
     String? iconKey,
   })? onUpdateLifeGoalSection;
   final Future<void> Function(String sectionId)? onDeleteLifeGoalSection;
+  final Future<void> Function(List<String> orderedIds)?
+      onReorderLifeGoalSections;
 
   final Future<void> Function({
     required String title,
@@ -215,6 +235,8 @@ class JournalTab extends StatefulWidget {
   final Future<void> Function(String goalId, List<LifeGoalStep> steps)?
       onUpdateLifeGoalSteps;
   final Future<void> Function(String goalId, bool archived)? onArchiveLifeGoal;
+  final Future<void> Function(String goalId, bool starred)?
+      onToggleLifeGoalStarred;
   final Future<void> Function(LifeGoalModel goal) onToggleLifeGoal;
   final Future<void> Function(String goalId) onDeleteLifeGoal;
 
@@ -238,6 +260,7 @@ class _JournalTabState extends State<JournalTab> {
   final _permNoteCtrl = WysiwygRichTextController(accent: AppTheme.accentTeal);
   final _permNoteSearchCtrl = TextEditingController();
   final _lifeGoalCtrl = TextEditingController();
+  final _lifeGoalSearchCtrl = TextEditingController();
   JournalMood? _selectedMood;
   final _picker = ImagePicker();
 
@@ -247,8 +270,13 @@ class _JournalTabState extends State<JournalTab> {
   _PermNoteSort _permNoteSort = _PermNoteSort.updatedDesc;
   bool _searchAllNoteSections = false;
   final Map<String, bool> _localNoteStarOverrides = <String, bool>{};
+  List<String>? _localPermSectionOrderIds;
   LifeGoalCategory? _selectedLifeGoalCategory; // null = "Tất cả"
   String? _selectedLifeGoalSectionId; // null = không lọc theo phần tùy chỉnh
+  _LifeGoalFilter _lifeGoalFilter = _LifeGoalFilter.all;
+  _LifeGoalSort _lifeGoalSort = _LifeGoalSort.defaultOrder;
+  final Map<String, bool> _localLifeGoalStarOverrides = <String, bool>{};
+  List<String>? _localLifeSectionOrderIds;
 
   bool _savingJournal = false;
   bool _savingPermNote = false;
@@ -284,6 +312,31 @@ class _JournalTabState extends State<JournalTab> {
         return remote == null || remote.isStarred == localStar;
       });
     }
+    if (_localLifeGoalStarOverrides.isNotEmpty) {
+      final byId = <String, LifeGoalModel>{
+        for (final g in widget.lifeGoals) g.id: g,
+      };
+      _localLifeGoalStarOverrides.removeWhere((id, localStar) {
+        final remote = byId[id];
+        return remote == null || remote.isStarred == localStar;
+      });
+    }
+    if (_localPermSectionOrderIds != null) {
+      final remoteIds = widget.permanentNoteSections.map((s) => s.id).toList();
+      final sameSet = remoteIds.length == _localPermSectionOrderIds!.length &&
+          remoteIds.toSet().containsAll(_localPermSectionOrderIds!);
+      if (!sameSet || listEquals(remoteIds, _localPermSectionOrderIds)) {
+        _localPermSectionOrderIds = null;
+      }
+    }
+    if (_localLifeSectionOrderIds != null) {
+      final remoteIds = widget.lifeGoalSections.map((s) => s.id).toList();
+      final sameSet = remoteIds.length == _localLifeSectionOrderIds!.length &&
+          remoteIds.toSet().containsAll(_localLifeSectionOrderIds!);
+      if (!sameSet || listEquals(remoteIds, _localLifeSectionOrderIds)) {
+        _localLifeSectionOrderIds = null;
+      }
+    }
   }
 
   @override
@@ -292,6 +345,7 @@ class _JournalTabState extends State<JournalTab> {
     _permNoteCtrl.dispose();
     _permNoteSearchCtrl.dispose();
     _lifeGoalCtrl.dispose();
+    _lifeGoalSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -304,6 +358,116 @@ class _JournalTabState extends State<JournalTab> {
     final next = !_isNoteStarred(note);
     setState(() => _localNoteStarOverrides[note.id] = next);
     await widget.onTogglePermanentNoteStarred?.call(note.id, next);
+  }
+
+  bool _isLifeGoalStarred(LifeGoalModel goal) {
+    return _localLifeGoalStarOverrides[goal.id] ?? goal.isStarred;
+  }
+
+  Future<void> _handleToggleLifeGoalStarred(LifeGoalModel goal) async {
+    HapticFeedback.selectionClick();
+    final next = !_isLifeGoalStarred(goal);
+    setState(() => _localLifeGoalStarOverrides[goal.id] = next);
+    await widget.onToggleLifeGoalStarred?.call(goal.id, next);
+  }
+
+  List<PermanentNoteSectionModel> _orderedPermanentNoteSections() {
+    final sorted =
+        PermanentNoteSectionModel.sortSections(widget.permanentNoteSections);
+    final localIds = _localPermSectionOrderIds;
+    if (localIds == null || localIds.length != sorted.length) return sorted;
+    final byId = <String, PermanentNoteSectionModel>{
+      for (final s in sorted) s.id: s,
+    };
+    final result = <PermanentNoteSectionModel>[];
+    for (final id in localIds) {
+      final item = byId.remove(id);
+      if (item != null) result.add(item);
+    }
+    result.addAll(byId.values);
+    return result;
+  }
+
+  List<LifeGoalSectionModel> _orderedLifeGoalSections() {
+    final sorted = LifeGoalSectionModel.sortSections(widget.lifeGoalSections);
+    final localIds = _localLifeSectionOrderIds;
+    if (localIds == null || localIds.length != sorted.length) return sorted;
+    final byId = <String, LifeGoalSectionModel>{
+      for (final s in sorted) s.id: s,
+    };
+    final result = <LifeGoalSectionModel>[];
+    for (final id in localIds) {
+      final item = byId.remove(id);
+      if (item != null) result.add(item);
+    }
+    result.addAll(byId.values);
+    return result;
+  }
+
+  void _handleReorderPermanentSections(
+    List<PermanentNoteSectionModel> current,
+    int oldIndex,
+    int newIndex,
+  ) {
+    if (oldIndex == newIndex ||
+        oldIndex < 0 ||
+        oldIndex >= current.length ||
+        newIndex < 0 ||
+        newIndex >= current.length) {
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    final next = List<PermanentNoteSectionModel>.from(current);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    final ids = next.map((s) => s.id).toList();
+    setState(() => _localPermSectionOrderIds = ids);
+    widget.onReorderPermanentNoteSections?.call(ids);
+  }
+
+  void _handleReorderLifeGoalSections(
+    List<LifeGoalSectionModel> current,
+    int oldIndex,
+    int newIndex,
+  ) {
+    if (oldIndex == newIndex ||
+        oldIndex < 0 ||
+        oldIndex >= current.length ||
+        newIndex < 0 ||
+        newIndex >= current.length) {
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    final next = List<LifeGoalSectionModel>.from(current);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    final ids = next.map((s) => s.id).toList();
+    setState(() => _localLifeSectionOrderIds = ids);
+    widget.onReorderLifeGoalSections?.call(ids);
+  }
+
+  Widget _buildSectionDragProxy(
+    Widget child,
+    int index,
+    Animation<double> animation,
+  ) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (ctx, c) {
+        final t = Curves.easeOutCubic.transform(animation.value);
+        return Transform.scale(
+          scale: 1.0 + 0.05 * t,
+          child: Material(
+            color: Colors.transparent,
+            elevation: 6 * t,
+            shadowColor: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(12),
+            child: c,
+          ),
+        );
+      },
+      child: child,
+    );
   }
 
   PermanentNoteSectionModel? _findSectionById(String? sectionId) {
@@ -1664,7 +1828,7 @@ class _JournalTabState extends State<JournalTab> {
                           active: sectionId == null || sectionId!.isEmpty,
                           onTap: () => setModalState(() => sectionId = null),
                         ),
-                        for (final sec in widget.permanentNoteSections)
+                        for (final sec in _orderedPermanentNoteSections())
                           _SectionColorPill(
                             title: sec.title,
                             color: colorFromHex(sec.colorHex),
@@ -3163,7 +3327,7 @@ class _JournalTabState extends State<JournalTab> {
                               ),
                             ),
                           ),
-                        for (final sec in widget.lifeGoalSections) ...[
+                        for (final sec in _orderedLifeGoalSections()) ...[
                           Builder(
                             builder: (_) {
                               final secColor = colorFromHex(sec.colorHex);
@@ -3205,12 +3369,21 @@ class _JournalTabState extends State<JournalTab> {
                                         color: picked ? Colors.white : secColor,
                                       ),
                                       const SizedBox(width: 5),
-                                      Text(
-                                        sec.title,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: picked ? Colors.white : secColor,
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 155,
+                                        ),
+                                        child: Text(
+                                          sec.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: picked
+                                                ? Colors.white
+                                                : secColor,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -3573,6 +3746,8 @@ class _JournalTabState extends State<JournalTab> {
                                     localCompleted
                                         ? 'Đã chinh phục'
                                         : baseLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
@@ -3583,6 +3758,23 @@ class _JournalTabState extends State<JournalTab> {
                               ],
                             ),
                           ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: _isLifeGoalStarred(goal)
+                            ? 'Bỏ dấu sao mục tiêu'
+                            : 'Đánh dấu sao mục tiêu',
+                        onPressed: () async {
+                          await _handleToggleLifeGoalStarred(goal);
+                          setModalState(() {});
+                        },
+                        icon: Icon(
+                          _isLifeGoalStarred(goal)
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: _isLifeGoalStarred(goal)
+                              ? AppTheme.accentWarm
+                              : Colors.grey.shade500,
                         ),
                       ),
                       IconButton(
@@ -4429,7 +4621,8 @@ class _JournalTabState extends State<JournalTab> {
       ..sort((a, b) => a.deliverDate.compareTo(b.deliverDate));
     final visibleLetters = [...receivedLetters, ...sealedLetters];
 
-    // 3. Ghi chú Vĩnh viễn — hỗ trợ tìm kiếm không dấu, lọc sao/ảnh/bổ sung, lọc mọi phần & sắp xếp
+    // 3. Ghi chú Vĩnh viễn — hỗ trợ kéo thả sắp xếp phần, tìm kiếm không dấu, lọc sao/ảnh/bổ sung, lọc mọi phần & sắp xếp
+    final orderedPermSections = _orderedPermanentNoteSections();
     final activeSection = _findSectionById(_selectedSectionId);
     final activeSectionKey = activeSection?.id ?? '';
     final generalNotesCount = widget.permanentNotes
@@ -4503,25 +4696,104 @@ class _JournalTabState extends State<JournalTab> {
         break;
     }
 
-    // 4. Mục tiêu Cuộc đời — tách biệt hoàn toàn Phần tùy chỉnh & các phần mặc định + hỗ trợ Lưu trữ
+    // 4. Mục tiêu Cuộc đời — kéo thả phần, tìm kiếm chính xác, đánh dấu sao, lọc & sắp xếp
+    final orderedLifeSections = _orderedLifeGoalSections();
     final activeLifeGoals =
         widget.lifeGoals.where((g) => !g.isArchived).toList();
     final archivedLifeGoals =
         widget.lifeGoals.where((g) => g.isArchived).toList();
     final activeLifeSection =
         _findLifeGoalSectionById(_selectedLifeGoalSectionId);
-    final filteredLifeGoals = activeLifeGoals.where((g) {
+    final sectionScopedLifeGoals = activeLifeGoals.where((g) {
       if (activeLifeSection != null) {
         return g.normalizedSectionId == activeLifeSection.id;
       }
       if (_selectedLifeGoalCategory == null) return true;
       return g.normalizedSectionId.isEmpty &&
           g.category == _selectedLifeGoalCategory;
-    }).toList()
-      ..sort((a, b) {
-        if (a.isCompleted == b.isCompleted) return 0;
-        return a.isCompleted ? 1 : -1;
-      });
+    }).toList();
+    final starredLifeGoalsInScope =
+        sectionScopedLifeGoals.where(_isLifeGoalStarred).length;
+    final rawLifeGoalQuery = _lifeGoalSearchCtrl.text.trim();
+
+    final filteredLifeGoals = sectionScopedLifeGoals.where((g) {
+      switch (_lifeGoalFilter) {
+        case _LifeGoalFilter.all:
+          break;
+        case _LifeGoalFilter.starred:
+          if (!_isLifeGoalStarred(g)) return false;
+          break;
+        case _LifeGoalFilter.inProgress:
+          if (g.isCompleted) return false;
+          break;
+        case _LifeGoalFilter.completed:
+          if (!g.isCompleted) return false;
+          break;
+        case _LifeGoalFilter.hasSteps:
+          if (g.steps.isEmpty) return false;
+          break;
+      }
+      if (rawLifeGoalQuery.isEmpty) return true;
+      final secName =
+          _findLifeGoalSectionById(g.sectionId)?.title ?? g.category.label;
+      return matchesExactSearchPhrase(
+        [
+          g.title,
+          g.note ?? '',
+          g.targetMilestone ?? '',
+          secName,
+          g.category.shortLabel,
+          ...g.steps.map((s) => s.title),
+        ],
+        rawLifeGoalQuery,
+      );
+    }).toList();
+
+    DateTime goalTimestamp(LifeGoalModel g) =>
+        g.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    switch (_lifeGoalSort) {
+      case _LifeGoalSort.defaultOrder:
+        filteredLifeGoals.sort((a, b) {
+          if (a.isCompleted != b.isCompleted) {
+            return a.isCompleted ? 1 : -1;
+          }
+          return goalTimestamp(b).compareTo(goalTimestamp(a));
+        });
+        break;
+      case _LifeGoalSort.starredFirst:
+        filteredLifeGoals.sort((a, b) {
+          final sa = _isLifeGoalStarred(a);
+          final sb = _isLifeGoalStarred(b);
+          if (sa != sb) return sa ? -1 : 1;
+          if (a.isCompleted != b.isCompleted) {
+            return a.isCompleted ? 1 : -1;
+          }
+          return goalTimestamp(b).compareTo(goalTimestamp(a));
+        });
+        break;
+      case _LifeGoalSort.progressDesc:
+        filteredLifeGoals.sort((a, b) {
+          final cmp = b.stepProgress.compareTo(a.stepProgress);
+          if (cmp != 0) return cmp;
+          final sa = _isLifeGoalStarred(a);
+          final sb = _isLifeGoalStarred(b);
+          if (sa != sb) return sa ? -1 : 1;
+          return goalTimestamp(b).compareTo(goalTimestamp(a));
+        });
+        break;
+      case _LifeGoalSort.titleAsc:
+        filteredLifeGoals.sort(
+          (a, b) => foldVietnameseSearch(a.title).compareTo(
+            foldVietnameseSearch(b.title),
+          ),
+        );
+        break;
+      case _LifeGoalSort.newestDesc:
+        filteredLifeGoals.sort(
+          (a, b) => goalTimestamp(b).compareTo(goalTimestamp(a)),
+        );
+        break;
+    }
     final completedLifeCount =
         widget.lifeGoals.where((g) => g.isCompleted).length;
     final totalLifeCount = widget.lifeGoals.length;
@@ -5318,49 +5590,31 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const SizedBox(height: 11),
 
-                // Thanh chọn Phần ghi chú (VD: Ghi chú chung, Học tập, + Phần mới)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _SectionTabChip(
-                        title: 'Ghi chú chung',
-                        count: generalNotesCount,
-                        icon: Icons.push_pin_rounded,
-                        color: AppTheme.accentTeal,
-                        active: activeSection == null,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _selectedSectionId = null);
-                        },
-                      ),
-                      for (final sec in widget.permanentNoteSections) ...[
-                        const SizedBox(width: 7),
-                        _SectionTabChip(
-                          title: sec.title,
-                          count: widget.permanentNotes
-                              .where((n) => n.normalizedSectionId == sec.id)
-                              .length,
-                          icon: VisualIcons.resolve(
-                            iconKey: sec.iconKey,
-                            fallbackText: sec.title,
-                            defaultKey: 'code',
-                          ).icon,
-                          color: colorFromHex(sec.colorHex),
-                          active: activeSection?.id == sec.id,
+                // Thanh chọn Phần ghi chú hỗ trợ giữ kéo đổi vị trí (tạo mới hiện đầu)
+                SizedBox(
+                  height: 42,
+                  child: ReorderableListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    buildDefaultDragHandles: false,
+                    proxyDecorator: _buildSectionDragProxy,
+                    header: Padding(
+                      padding: const EdgeInsets.only(right: 7),
+                      child: Center(
+                        child: _SectionTabChip(
+                          title: 'Ghi chú chung',
+                          count: generalNotesCount,
+                          icon: Icons.push_pin_rounded,
+                          color: AppTheme.accentTeal,
+                          active: activeSection == null,
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            setState(() => _selectedSectionId = sec.id);
+                            setState(() => _selectedSectionId = null);
                           },
-                          onLongPress: () =>
-                              _openSectionEditorSheet(existing: sec),
-                          onManageTap: activeSection?.id == sec.id
-                              ? () => _openSectionEditorSheet(existing: sec)
-                              : null,
                         ),
-                      ],
-                      const SizedBox(width: 7),
-                      InkWell(
+                      ),
+                    ),
+                    footer: Center(
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => _openSectionEditorSheet(),
                         child: Container(
@@ -5404,9 +5658,62 @@ class _JournalTabState extends State<JournalTab> {
                           ),
                         ),
                       ),
-                    ],
+                    ),
+                    itemCount: orderedPermSections.length,
+                    onReorderItem: (oldIdx, newIdx) =>
+                        _handleReorderPermanentSections(
+                      orderedPermSections,
+                      oldIdx,
+                      newIdx,
+                    ),
+                    itemBuilder: (context, idx) {
+                      final sec = orderedPermSections[idx];
+                      return ReorderableDelayedDragStartListener(
+                        key: ValueKey('perm_sec_${sec.id}'),
+                        index: idx,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: Center(
+                            child: _SectionTabChip(
+                              title: sec.title,
+                              count: widget.permanentNotes
+                                  .where((n) => n.normalizedSectionId == sec.id)
+                                  .length,
+                              icon: VisualIcons.resolve(
+                                iconKey: sec.iconKey,
+                                fallbackText: sec.title,
+                                defaultKey: 'code',
+                              ).icon,
+                              color: colorFromHex(sec.colorHex),
+                              active: activeSection?.id == sec.id,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _selectedSectionId = sec.id);
+                              },
+                              onManageTap: activeSection?.id == sec.id
+                                  ? () => _openSectionEditorSheet(existing: sec)
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
+                if (orderedPermSections.length >= 2)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      'Giữ & kéo phần để đổi vị trí · Chạm biểu tượng chỉnh trên phần đang chọn để sửa/xóa',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 11),
 
                 // Thanh định dạng kiểu Word cho ô ghi chú nhanh
@@ -5434,6 +5741,7 @@ class _JournalTabState extends State<JournalTab> {
                           hintText: activeSection != null
                               ? 'Ghi chú nhanh vào "${activeSection.title}"...'
                               : 'Ghim nhanh vào Ghi chú chung...',
+                          hintMaxLines: 1,
                           counterText: '',
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -6082,82 +6390,60 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const SizedBox(height: 11),
 
-                // Thanh chọn Phần mục tiêu thống nhất (Tất cả / Trong năm / 1–3 năm / Cả đời + Phần tùy chỉnh + Phần mới)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _SectionTabChip(
-                        title: 'Tất cả',
-                        count: activeLifeGoals.length,
-                        icon: Icons.stars_rounded,
-                        color: AppTheme.primaryDeep,
-                        active: activeLifeSection == null &&
-                            _selectedLifeGoalCategory == null,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() {
-                            _selectedLifeGoalSectionId = null;
-                            _selectedLifeGoalCategory = null;
-                          });
-                        },
-                      ),
-                      for (final cat in LifeGoalCategory.values) ...[
-                        const SizedBox(width: 7),
+                // Thanh chọn Phần mục tiêu hỗ trợ giữ kéo đổi vị trí (tạo mới hiện đầu)
+                SizedBox(
+                  height: 42,
+                  child: ReorderableListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    buildDefaultDragHandles: false,
+                    proxyDecorator: _buildSectionDragProxy,
+                    header: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         _SectionTabChip(
-                          title: cat.shortLabel,
-                          count: activeLifeGoals
-                              .where(
-                                (g) =>
-                                    g.normalizedSectionId.isEmpty &&
-                                    g.category == cat,
-                              )
-                              .length,
-                          icon: cat.icon,
-                          color: cat.color,
+                          title: 'Tất cả',
+                          count: activeLifeGoals.length,
+                          icon: Icons.stars_rounded,
+                          color: AppTheme.primaryDeep,
                           active: activeLifeSection == null &&
-                              _selectedLifeGoalCategory == cat,
+                              _selectedLifeGoalCategory == null,
                           onTap: () {
                             HapticFeedback.selectionClick();
                             setState(() {
                               _selectedLifeGoalSectionId = null;
-                              _selectedLifeGoalCategory = cat;
-                            });
-                          },
-                        ),
-                      ],
-                      for (final sec in widget.lifeGoalSections) ...[
-                        const SizedBox(width: 7),
-                        _SectionTabChip(
-                          title: sec.title,
-                          count: activeLifeGoals
-                              .where((g) => g.normalizedSectionId == sec.id)
-                              .length,
-                          icon: VisualIcons.resolve(
-                            iconKey: sec.iconKey,
-                            fallbackText: sec.title,
-                            defaultKey: 'flag',
-                          ).icon,
-                          color: colorFromHex(sec.colorHex),
-                          active: activeLifeSection?.id == sec.id,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              _selectedLifeGoalSectionId = sec.id;
                               _selectedLifeGoalCategory = null;
                             });
                           },
-                          onLongPress: () =>
-                              _openLifeGoalSectionEditorSheet(existing: sec),
-                          onManageTap: activeLifeSection?.id == sec.id
-                              ? () => _openLifeGoalSectionEditorSheet(
-                                    existing: sec,
-                                  )
-                              : null,
                         ),
+                        for (final cat in LifeGoalCategory.values) ...[
+                          const SizedBox(width: 7),
+                          _SectionTabChip(
+                            title: cat.shortLabel,
+                            count: activeLifeGoals
+                                .where(
+                                  (g) =>
+                                      g.normalizedSectionId.isEmpty &&
+                                      g.category == cat,
+                                )
+                                .length,
+                            icon: cat.icon,
+                            color: cat.color,
+                            active: activeLifeSection == null &&
+                                _selectedLifeGoalCategory == cat,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _selectedLifeGoalSectionId = null;
+                                _selectedLifeGoalCategory = cat;
+                              });
+                            },
+                          ),
+                        ],
+                        const SizedBox(width: 7),
                       ],
-                      const SizedBox(width: 7),
-                      InkWell(
+                    ),
+                    footer: Center(
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => _openLifeGoalSectionEditorSheet(),
                         child: Container(
@@ -6201,9 +6487,67 @@ class _JournalTabState extends State<JournalTab> {
                           ),
                         ),
                       ),
-                    ],
+                    ),
+                    itemCount: orderedLifeSections.length,
+                    onReorderItem: (oldIdx, newIdx) =>
+                        _handleReorderLifeGoalSections(
+                      orderedLifeSections,
+                      oldIdx,
+                      newIdx,
+                    ),
+                    itemBuilder: (context, idx) {
+                      final sec = orderedLifeSections[idx];
+                      return ReorderableDelayedDragStartListener(
+                        key: ValueKey('life_sec_${sec.id}'),
+                        index: idx,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: Center(
+                            child: _SectionTabChip(
+                              title: sec.title,
+                              count: activeLifeGoals
+                                  .where((g) => g.normalizedSectionId == sec.id)
+                                  .length,
+                              icon: VisualIcons.resolve(
+                                iconKey: sec.iconKey,
+                                fallbackText: sec.title,
+                                defaultKey: 'flag',
+                              ).icon,
+                              color: colorFromHex(sec.colorHex),
+                              active: activeLifeSection?.id == sec.id,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  _selectedLifeGoalSectionId = sec.id;
+                                  _selectedLifeGoalCategory = null;
+                                });
+                              },
+                              onManageTap: activeLifeSection?.id == sec.id
+                                  ? () => _openLifeGoalSectionEditorSheet(
+                                        existing: sec,
+                                      )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
+                if (orderedLifeSections.length >= 2)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      'Giữ & kéo phần để đổi vị trí · Chạm biểu tượng chỉnh trên phần đang chọn để sửa/xóa',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 11),
 
                 // Nhập nhanh 1 mục tiêu lớn
@@ -6221,6 +6565,7 @@ class _JournalTabState extends State<JournalTab> {
                               : (_selectedLifeGoalCategory != null
                                   ? 'Thêm nhanh ${_selectedLifeGoalCategory!.label.toLowerCase()}...'
                                   : 'Thêm nhanh một mục tiêu lớn của cuộc đời...'),
+                          hintMaxLines: 1,
                           counterText: '',
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -6271,7 +6616,186 @@ class _JournalTabState extends State<JournalTab> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
+
+                // Thanh Tìm kiếm + Sắp xếp + Lọc Mục tiêu Cuộc đời
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _lifeGoalSearchCtrl,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Tìm mục tiêu, lộ trình, ghi chú...',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 34,
+                            minHeight: 34,
+                          ),
+                          suffixIcon: rawLifeGoalQuery.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Xóa từ khóa tìm mục tiêu',
+                                  onPressed: () {
+                                    _lifeGoalSearchCtrl.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                  ),
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    PopupMenuButton<_LifeGoalSort>(
+                      tooltip: 'Sắp xếp mục tiêu',
+                      initialValue: _lifeGoalSort,
+                      onSelected: (next) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _lifeGoalSort = next);
+                      },
+                      itemBuilder: (_) => [
+                        for (final mode in _LifeGoalSort.values)
+                          PopupMenuItem<_LifeGoalSort>(
+                            value: mode,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  mode == _lifeGoalSort
+                                      ? Icons.check_rounded
+                                      : Icons.sort_rounded,
+                                  size: 16,
+                                  color: mode == _lifeGoalSort
+                                      ? AppTheme.accentAmber
+                                      : Colors.grey.shade500,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  mode.label,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: mode == _lifeGoalSort
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : AppTheme.lightSubtleSurface,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: _lifeGoalSort != _LifeGoalSort.defaultOrder
+                                ? AppTheme.accentAmber.withValues(alpha: 0.7)
+                                : (isDark
+                                    ? AppTheme.darkBorder
+                                    : AppTheme.lightBorder),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.swap_vert_rounded,
+                              size: 15,
+                              color: AppTheme.accentAmber,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _lifeGoalSort.label,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _MiniFilterPill(
+                        label: 'Tất cả (${sectionScopedLifeGoals.length})',
+                        active: _lifeGoalFilter == _LifeGoalFilter.all,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _lifeGoalFilter = _LifeGoalFilter.all,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Đánh sao ($starredLifeGoalsInScope)',
+                        active: _lifeGoalFilter == _LifeGoalFilter.starred,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _lifeGoalFilter = _LifeGoalFilter.starred,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Đang làm',
+                        active: _lifeGoalFilter == _LifeGoalFilter.inProgress,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _lifeGoalFilter = _LifeGoalFilter.inProgress,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Đã xong',
+                        active: _lifeGoalFilter == _LifeGoalFilter.completed,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _lifeGoalFilter = _LifeGoalFilter.completed,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      _MiniFilterPill(
+                        label: 'Có lộ trình',
+                        active: _lifeGoalFilter == _LifeGoalFilter.hasSteps,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(
+                            () => _lifeGoalFilter = _LifeGoalFilter.hasSteps,
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
 
                 if (filteredLifeGoals.isEmpty)
                   Container(
@@ -6297,11 +6821,14 @@ class _JournalTabState extends State<JournalTab> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          activeLifeSection != null
-                              ? 'Phần "${activeLifeSection.title}" chưa có mục tiêu nào. Nhập nhanh ở trên hoặc bấm "Chi tiết" để thêm!'
-                              : (_selectedLifeGoalCategory != null
-                                  ? 'Chưa có ${_selectedLifeGoalCategory!.label.toLowerCase()} nào. Bấm "Chi tiết" để lập mục tiêu kèm các chặng thực hiện!'
-                                  : 'Ghi lại những mục tiêu năm, trung hạn, cả đời hoặc chia theo từng phần riêng để theo dõi từng bước chinh phục.'),
+                          rawLifeGoalQuery.isNotEmpty ||
+                                  _lifeGoalFilter != _LifeGoalFilter.all
+                              ? 'Không có mục tiêu nào khớp bộ lọc / từ khóa hiện tại.'
+                              : (activeLifeSection != null
+                                  ? 'Phần "${activeLifeSection.title}" chưa có mục tiêu nào. Nhập nhanh ở trên hoặc bấm "Chi tiết" để thêm!'
+                                  : (_selectedLifeGoalCategory != null
+                                      ? 'Chưa có ${_selectedLifeGoalCategory!.label.toLowerCase()} nào. Bấm "Chi tiết" để lập mục tiêu kèm các chặng thực hiện!'
+                                      : 'Ghi lại những mục tiêu năm, trung hạn, cả đời hoặc chia theo từng phần riêng để theo dõi từng bước chinh phục.')),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,
@@ -6309,6 +6836,25 @@ class _JournalTabState extends State<JournalTab> {
                             color: Colors.grey.shade500,
                           ),
                         ),
+                        if (rawLifeGoalQuery.isNotEmpty ||
+                            _lifeGoalFilter != _LifeGoalFilter.all) ...[
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: () {
+                              _lifeGoalSearchCtrl.clear();
+                              setState(
+                                () => _lifeGoalFilter = _LifeGoalFilter.all,
+                              );
+                            },
+                            child: const Text(
+                              'Xóa bộ lọc mục tiêu',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   )
@@ -6316,6 +6862,8 @@ class _JournalTabState extends State<JournalTab> {
                   _LifeGoalNotebookPage(
                     goals: filteredLifeGoals,
                     isDark: isDark,
+                    isStarred: _isLifeGoalStarred,
+                    onToggleStar: _handleToggleLifeGoalStarred,
                     resolveAccent: (goal) {
                       final goalSec = _findLifeGoalSectionById(goal.sectionId);
                       return goalSec != null
@@ -6350,6 +6898,8 @@ class _LifeGoalNotebookPage extends StatelessWidget {
   const _LifeGoalNotebookPage({
     required this.goals,
     required this.isDark,
+    required this.isStarred,
+    required this.onToggleStar,
     required this.resolveAccent,
     required this.onToggleGoal,
     required this.onToggleStep,
@@ -6358,6 +6908,8 @@ class _LifeGoalNotebookPage extends StatelessWidget {
 
   final List<LifeGoalModel> goals;
   final bool isDark;
+  final bool Function(LifeGoalModel goal) isStarred;
+  final ValueChanged<LifeGoalModel> onToggleStar;
   final Color Function(LifeGoalModel goal) resolveAccent;
   final ValueChanged<LifeGoalModel> onToggleGoal;
   final void Function(LifeGoalModel goal, int stepIndex) onToggleStep;
@@ -6484,6 +7036,32 @@ class _LifeGoalNotebookPage extends StatelessWidget {
                                         ),
                                       ),
                                     ),
+                                  ),
+                                  Builder(
+                                    builder: (_) {
+                                      final starred = isStarred(goal);
+                                      return IconButton(
+                                        tooltip: starred
+                                            ? 'Bỏ dấu sao mục tiêu'
+                                            : 'Đánh dấu sao mục tiêu',
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 30,
+                                          minHeight: 30,
+                                        ),
+                                        onPressed: () => onToggleStar(goal),
+                                        icon: Icon(
+                                          starred
+                                              ? Icons.star_rounded
+                                              : Icons.star_outline_rounded,
+                                          size: 18.5,
+                                          color: starred
+                                              ? AppTheme.accentWarm
+                                              : Colors.grey.shade400,
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ],
                               ),
@@ -6862,7 +7440,6 @@ class _SectionTabChip extends StatelessWidget {
     required this.color,
     required this.active,
     required this.onTap,
-    this.onLongPress,
     this.onManageTap,
   });
 
@@ -6872,7 +7449,6 @@ class _SectionTabChip extends StatelessWidget {
   final Color color;
   final bool active;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
   final VoidCallback? onManageTap;
 
   @override
@@ -6880,7 +7456,6 @@ class _SectionTabChip extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
       onTap: onTap,
-      onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -6905,12 +7480,17 @@ class _SectionTabChip extends StatelessWidget {
               color: active ? Colors.white : color,
             ),
             const SizedBox(width: 5),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: active ? Colors.white : null,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : null,
+                ),
               ),
             ),
             const SizedBox(width: 5),
@@ -6935,10 +7515,13 @@ class _SectionTabChip extends StatelessWidget {
               const SizedBox(width: 4),
               GestureDetector(
                 onTap: onManageTap,
-                child: const Icon(
-                  Icons.tune_rounded,
-                  size: 14,
-                  color: Colors.white,
+                child: const Tooltip(
+                  message: 'Sửa / Xóa phần',
+                  child: Icon(
+                    Icons.tune_rounded,
+                    size: 14,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
@@ -6981,12 +7564,17 @@ class _SectionColorPill extends StatelessWidget {
             color: active ? color : color.withValues(alpha: 0.30),
           ),
         ),
-        child: Text(
-          title,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            color: active ? Colors.white : color,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 160),
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: active ? Colors.white : color,
+            ),
           ),
         ),
       ),
@@ -7268,12 +7856,17 @@ class _LifeGoalChip extends StatelessWidget {
         children: [
           Icon(icon, size: 11.5, color: color),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: color,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
           ),
         ],

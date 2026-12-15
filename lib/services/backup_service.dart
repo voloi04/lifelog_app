@@ -89,6 +89,7 @@ class DecodedBackupPayload {
     required this.photosBase64,
     this.notePhotosBase64 = const <String, String>{},
     this.futureLetterPhotosBase64 = const <String, String>{},
+    this.bankedXp = 0,
   });
 
   final String exportedAtIso;
@@ -96,6 +97,7 @@ class DecodedBackupPayload {
   final Map<String, String> photosBase64;
   final Map<String, String> notePhotosBase64;
   final Map<String, String> futureLetterPhotosBase64;
+  final int bankedXp;
 }
 
 /// Dịch vụ Xuất & Nhập sao lưu toàn bộ dữ liệu LifeLog
@@ -208,11 +210,13 @@ class BackupService {
     Map<String, String> photosBase64 = const <String, String>{},
     Map<String, String> notePhotosBase64 = const <String, String>{},
     Map<String, String> futureLetterPhotosBase64 = const <String, String>{},
+    int bankedXp = 0,
   }) {
     final payload = <String, dynamic>{
       'format': kBackupFormat,
       'exportedAt': exportedAtIso,
       'collections': collections,
+      if (bankedXp > 0) 'bankedXp': bankedXp,
       if (photosBase64.isNotEmpty) 'localPhotos': photosBase64,
       if (notePhotosBase64.isNotEmpty) 'notePhotos': notePhotosBase64,
       if (futureLetterPhotosBase64.isNotEmpty)
@@ -248,12 +252,14 @@ class BackupService {
       }
     }
 
+    final rawBankedXp = (raw['bankedXp'] as num?)?.toInt() ?? 0;
     return DecodedBackupPayload(
       exportedAtIso: raw['exportedAt']?.toString() ?? '',
       collections: collections,
       photosBase64: _decodeStringMap(raw['localPhotos']),
       notePhotosBase64: _decodeStringMap(raw['notePhotos']),
       futureLetterPhotosBase64: _decodeStringMap(raw['futureLetterPhotos']),
+      bankedXp: rawBankedXp < 0 ? 0 : rawBankedXp,
     );
   }
 
@@ -263,6 +269,7 @@ class BackupService {
     required bool includePhotos,
   }) async {
     final collections = await repo.exportAllCollectionsRaw();
+    final bankedXp = await repo.getBankedXp();
     final photos = includePhotos
         ? await repo.exportMomentPhotosBase64()
         : const <String, String>{};
@@ -286,6 +293,7 @@ class BackupService {
       photosBase64: photos,
       notePhotosBase64: notePhotos,
       futureLetterPhotosBase64: letterPhotos,
+      bankedXp: bankedXp,
     );
     final bytes = Uint8List.fromList(utf8.encode(jsonText));
 
@@ -373,6 +381,9 @@ class BackupService {
     final jsonText = utf8.decode(bytes);
     final decoded = decodePayload(jsonText);
     final importedDocs = await repo.importCollectionsRaw(decoded.collections);
+    if (decoded.bankedXp > 0) {
+      await repo.restoreBankedXpAtLeast(decoded.bankedXp);
+    }
     final importedMoments = decoded.photosBase64.isNotEmpty
         ? await repo.importMomentPhotosBase64(decoded.photosBase64)
         : 0;

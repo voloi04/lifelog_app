@@ -1887,24 +1887,49 @@ class LifeLogRepository {
     return _lifeGoalSectionsCol
         .orderBy('createdAt', descending: false)
         .snapshots()
-        .map((snap) => snap.docs.map(LifeGoalSectionModel.fromDoc).toList());
+        .map(
+          (snap) => LifeGoalSectionModel.sortSections(
+            snap.docs.map(LifeGoalSectionModel.fromDoc).toList(),
+          ),
+        );
   }
 
   Future<String> createLifeGoalSection({
     required String title,
     required String colorHex,
     String? iconKey,
+    int? sortOrder,
   }) async {
     final now = FieldValue.serverTimestamp();
     final ref = _lifeGoalSectionsCol.doc();
+    final effectiveOrder =
+        sortOrder ?? -DateTime.now().millisecondsSinceEpoch;
     await ref.set({
       'title': title.trim(),
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'sortOrder': effectiveOrder,
       'createdAt': now,
       'updatedAt': now,
     });
     return ref.id;
+  }
+
+  /// Lưu thứ tự kéo-thả mới của các Phần Mục tiêu Cuộc đời (`sortOrder = 0..n-1`).
+  Future<void> reorderLifeGoalSections(List<String> orderedIds) async {
+    if (orderedIds.isEmpty) return;
+    final batch = _db.batch();
+    final now = FieldValue.serverTimestamp();
+    for (int i = 0; i < orderedIds.length; i++) {
+      final id = orderedIds[i].trim();
+      if (id.isEmpty) continue;
+      batch.set(
+        _lifeGoalSectionsCol.doc(id),
+        {'sortOrder': i, 'updatedAt': now},
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
   }
 
   Future<void> updateLifeGoalSection({
@@ -2041,6 +2066,13 @@ class LifeLogRepository {
     await _lifeGoalsCol.doc(goalId).update({'isArchived': archived});
   }
 
+  Future<void> toggleLifeGoalStarred({
+    required String goalId,
+    required bool starred,
+  }) async {
+    await _lifeGoalsCol.doc(goalId).update({'isStarred': starred});
+  }
+
   Future<void> deleteLifeGoal(String goalId) async {
     await _lifeGoalsCol.doc(goalId).delete();
   }
@@ -2054,7 +2086,9 @@ class LifeLogRepository {
         .orderBy('createdAt', descending: false)
         .snapshots()
         .map(
-          (snap) => snap.docs.map(PermanentNoteSectionModel.fromDoc).toList(),
+          (snap) => PermanentNoteSectionModel.sortSections(
+            snap.docs.map(PermanentNoteSectionModel.fromDoc).toList(),
+          ),
         );
   }
 
@@ -2062,17 +2096,38 @@ class LifeLogRepository {
     required String title,
     required String colorHex,
     String? iconKey,
+    int? sortOrder,
   }) async {
     final now = FieldValue.serverTimestamp();
     final ref = _permanentNoteSectionsCol.doc();
+    final effectiveOrder =
+        sortOrder ?? -DateTime.now().millisecondsSinceEpoch;
     await ref.set({
       'title': title.trim(),
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'sortOrder': effectiveOrder,
       'createdAt': now,
       'updatedAt': now,
     });
     return ref.id;
+  }
+
+  /// Lưu thứ tự kéo-thả mới của các Phần Ghi chú Vĩnh viễn (`sortOrder = 0..n-1`).
+  Future<void> reorderPermanentNoteSections(List<String> orderedIds) async {
+    if (orderedIds.isEmpty) return;
+    final batch = _db.batch();
+    final now = FieldValue.serverTimestamp();
+    for (int i = 0; i < orderedIds.length; i++) {
+      final id = orderedIds[i].trim();
+      if (id.isEmpty) continue;
+      batch.set(
+        _permanentNoteSectionsCol.doc(id),
+        {'sortOrder': i, 'updatedAt': now},
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
   }
 
   Future<void> updatePermanentNoteSection({
@@ -2730,6 +2785,17 @@ class LifeLogRepository {
     }
     MomentPhotoCache.instance.clear();
 
+    // Đặt lại XP đã bảo lưu khi xóa về 0 để khởi đầu sạch ở Cấp 1 · 0 XP
+    try {
+      await _userDoc.set(
+        {
+          'bankedXp': 0,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {}
+
     // Cập nhật ngay hồ sơ công khai về Cấp 1 · 0 Streak
     try {
       await _publicProfilesCol.doc(uid).set(
@@ -2746,10 +2812,56 @@ class LifeLogRepository {
     return refsToDelete.length;
   }
 
+  /// Theo dõi quỹ XP vĩnh viễn đã bảo lưu khi xóa dữ liệu cũ (`users/{uid}.bankedXp`),
+  /// bảo đảm xóa mục tiêu / nhật ký / việc làm cũ không bao giờ làm tụt XP hoặc rớt Cấp.
+  Stream<int> watchBankedXp() {
+    return _userDoc.snapshots().map((snap) {
+      final raw = (snap.data()?['bankedXp'] as num?)?.toInt() ?? 0;
+      return raw > 0 ? raw : 0;
+    });
+  }
+
+  Future<int> getBankedXp() async {
+    try {
+      final snap = await _userDoc.get();
+      final raw = (snap.data()?['bankedXp'] as num?)?.toInt() ?? 0;
+      return raw > 0 ? raw : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Cộng dồn phần XP đã kiếm được trước khi xóa dữ liệu để không bao giờ bị mất XP.
+  Future<void> addBankedXp(int delta) async {
+    if (delta <= 0) return;
+    await _userDoc.set(
+      {
+        'bankedXp': FieldValue.increment(delta),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Khi nhập sao lưu JSON: giữ mức `bankedXp` cao hơn giữa máy hiện tại và gói sao lưu.
+  Future<void> restoreBankedXpAtLeast(int xp) async {
+    if (xp <= 0) return;
+    final current = await getBankedXp();
+    if (xp > current) {
+      await _userDoc.set(
+        {
+          'bankedXp': xp,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+  }
+
   // ===========================================================================
   // TÍNH TOÁN XP & STREAK RPG TỔNG HỢP REAL-TIME (TỐI ĐA CẤP 100)
-  // Todo (+10), Hoạt động (+8), Ma trận (+15), Chỉ số (+5),
-  // Nhật ký (+12), Khoảnh khắc (+20), Mục tiêu cuộc đời (+50)
+  // Todo (+10), Hoạt động (+8, có chống spam), Ma trận (+15), Chỉ số (+5),
+  // Nhật ký (+12), Khoảnh khắc (+20), Mục tiêu cuộc đời (+50) + bankedXp vĩnh viễn
   // ===========================================================================
 
   GamificationSummary computeGamification({
@@ -2761,23 +2873,23 @@ class LifeLogRepository {
     List<JournalEntryModel> allJournalEntries = const <JournalEntryModel>[],
     List<MomentModel> allMoments = const <MomentModel>[],
     List<LifeGoalModel> allLifeGoals = const <LifeGoalModel>[],
+    int bankedXp = 0,
   }) {
     final completedTodos = allTodos.where((t) => t.isCompleted).toList();
     final completedGoals = allGoals.where((g) => g.isCompleted).toList();
     final completedLifeGoals =
         allLifeGoals.where((g) => g.isCompleted).toList();
-    final totalActivityUnits = allActivityLogs.fold<int>(
-      0,
-      (acc, log) => acc + (log.count > 0 ? log.count : 1),
-    );
 
-    final totalXp = completedTodos.length * GamificationSummary.kXpPerTodo +
-        totalActivityUnits * GamificationSummary.kXpPerActivity +
-        completedGoals.length * GamificationSummary.kXpPerGoal +
-        allMetricLogs.length * GamificationSummary.kXpPerMetricLog +
-        allJournalEntries.length * GamificationSummary.kXpPerJournal +
-        allMoments.length * GamificationSummary.kXpPerMoment +
-        completedLifeGoals.length * GamificationSummary.kXpPerLifeGoal;
+    final liveXp = GamificationSummary.computeLiveXp(
+      completedTodosCount: completedTodos.length,
+      allActivityLogs: allActivityLogs,
+      completedGoalsCount: completedGoals.length,
+      metricLogsCount: allMetricLogs.length,
+      journalEntriesCount: allJournalEntries.length,
+      momentsCount: allMoments.length,
+      completedLifeGoalsCount: completedLifeGoals.length,
+    );
+    final int totalXp = liveXp + (bankedXp > 0 ? bankedXp : 0);
 
     final activeDates = <String>{};
     for (final todo in completedTodos) {

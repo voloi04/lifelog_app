@@ -5775,4 +5775,412 @@ void main() {
       expect(find.text('Alpha Bí kíp'), findsNothing);
     },
   );
+
+  test(
+    'v1.3.0 Banked XP preservation on delete, ActivityAntiSpamGuard & Backup bankedXp',
+    () {
+      final now = DateTime(2026, 12, 15, 10, 0, 0);
+      final today = '2026-12-15';
+
+      // 1. Cooldown 60 giây chặn bấm +1 liên tục cho cùng 1 hoạt động
+      final recentLog = ActivityLogModel(
+        id: 'log-1',
+        activityId: 'act-run',
+        loggedDate: today,
+        count: 1,
+        createdAt: now.subtract(const Duration(seconds: 25)),
+      );
+      final blockedCooldown = ActivityAntiSpamGuard.checkCanLog(
+        activityId: 'act-run',
+        existingLogs: [recentLog],
+        loggedDate: today,
+        now: now,
+      );
+      expect(blockedCooldown.allowed, isFalse);
+      expect(blockedCooldown.retryAfterSeconds, 35);
+
+      // Qua 60 giây -> cho phép ghi nhận và cộng XP
+      final allowedAfterCooldown = ActivityAntiSpamGuard.checkCanLog(
+        activityId: 'act-run',
+        existingLogs: [recentLog],
+        loggedDate: today,
+        now: now.add(const Duration(seconds: 40)),
+      );
+      expect(allowedAfterCooldown.allowed, isTrue);
+      expect(allowedAfterCooldown.willGrantXp, isTrue);
+
+      // Xóa log trong phiên rồi bấm lại ngay vẫn bị chặn nhờ recentSessionTimesForActivity
+      final blockedAfterDeleteRelog = ActivityAntiSpamGuard.checkCanLog(
+        activityId: 'act-run',
+        existingLogs: const [],
+        loggedDate: today,
+        recentSessionTimesForActivity: [now.subtract(const Duration(seconds: 15))],
+        recentSessionCountForDate: 1,
+        now: now,
+      );
+      expect(blockedAfterDeleteRelog.allowed, isFalse);
+      expect(blockedAfterDeleteRelog.retryAfterSeconds, 45);
+
+      // 2. Trần XP hằng ngày: tối đa 3 lần/hoạt động/ngày & 12 lần/ngày toàn app
+      final sixSameActLogs = List.generate(
+        6,
+        (i) => ActivityLogModel(
+          id: 'w-$i',
+          activityId: 'act-water',
+          loggedDate: today,
+          count: 1,
+          createdAt: now.subtract(Duration(hours: 6 - i)),
+        ),
+      );
+      expect(
+        ActivityAntiSpamGuard.computeCappedActivityXpUnits(sixSameActLogs),
+        ActivityAntiSpamGuard.kMaxXpLogsPerActivityPerDay,
+      );
+      final fourthWaterCheck = ActivityAntiSpamGuard.checkCanLog(
+        activityId: 'act-water',
+        existingLogs: sixSameActLogs.take(3).toList(),
+        loggedDate: today,
+        now: now.add(const Duration(minutes: 10)),
+      );
+      expect(fourthWaterCheck.allowed, isTrue);
+      expect(fourthWaterCheck.willGrantXp, isFalse);
+
+      // Giới hạn cứng 10 lần/ngày/hoạt động
+      final tenSameActLogs = List.generate(
+        10,
+        (i) => ActivityLogModel(
+          id: 'cap-$i',
+          activityId: 'act-water',
+          loggedDate: today,
+          count: 1,
+          createdAt: now.subtract(Duration(minutes: 20 + i * 5)),
+        ),
+      );
+      final blockedDailyCap = ActivityAntiSpamGuard.checkCanLog(
+        activityId: 'act-water',
+        existingLogs: tenSameActLogs,
+        loggedDate: today,
+        now: now,
+      );
+      expect(blockedDailyCap.allowed, isFalse);
+
+      // Tổng tối đa 12 lần hoạt động/ngày trên nhiều hoạt động khác nhau
+      final multiActLogs = <ActivityLogModel>[];
+      for (int a = 0; a < 6; a++) {
+        for (int k = 0; k < 3; k++) {
+          multiActLogs.add(
+            ActivityLogModel(
+              id: 'm-$a-$k',
+              activityId: 'act-$a',
+              loggedDate: today,
+              count: 1,
+            ),
+          );
+        }
+      }
+      expect(
+        ActivityAntiSpamGuard.computeCappedActivityXpUnits(multiActLogs),
+        ActivityAntiSpamGuard.kMaxTotalXpActivityLogsPerDay,
+      );
+
+      // 3. Bảo toàn XP khi xóa (bankedXp): xóa 3 mục tiêu hoàn thành (+150 XP) vẫn giữ nguyên XP,
+      // hoàn thành thêm 1 mục tiêu mới (+50 XP) lập tức tăng lên 200 XP!
+      final liveBefore = GamificationSummary.computeLiveXp(
+        completedTodosCount: 0,
+        allActivityLogs: const [],
+        completedGoalsCount: 0,
+        metricLogsCount: 0,
+        journalEntriesCount: 0,
+        momentsCount: 0,
+        completedLifeGoalsCount: 3,
+      );
+      expect(liveBefore, 150);
+      final liveAfterDelete = GamificationSummary.computeLiveXp(
+        completedTodosCount: 0,
+        allActivityLogs: const [],
+        completedGoalsCount: 0,
+        metricLogsCount: 0,
+        journalEntriesCount: 0,
+        momentsCount: 0,
+        completedLifeGoalsCount: 0,
+      );
+      final bankedXp = GamificationSummary.computeDeletedXpDelta(
+        liveXpBefore: liveBefore,
+        liveXpAfter: liveAfterDelete,
+      );
+      expect(bankedXp, 150);
+      final afterDeleteSummary = GamificationSummary.compute(
+        totalXp: liveAfterDelete + bankedXp,
+        activeDateSet: const {},
+      );
+      expect(afterDeleteSummary.totalXp, 150);
+
+      final afterNewGoalXp = GamificationSummary.computeLiveXp(
+            completedTodosCount: 0,
+            allActivityLogs: const [],
+            completedGoalsCount: 0,
+            metricLogsCount: 0,
+            journalEntriesCount: 0,
+            momentsCount: 0,
+            completedLifeGoalsCount: 1,
+          ) +
+          bankedXp;
+      expect(afterNewGoalXp, 200);
+
+      // 4. BackupService giữ nguyên bankedXp qua encode/decode
+      final encoded = BackupService.encodePayload(
+        exportedAtIso: '2026-12-15T10:00:00.000',
+        collections: const {},
+        bankedXp: 350,
+      );
+      final decoded = BackupService.decodePayload(encoded);
+      expect(decoded.bankedXp, 350);
+    },
+  );
+
+  test(
+    'v1.3.0 Section sortSections places newly created first and honors drag sortOrder',
+    () {
+      final legacyNoteSections = [
+        PermanentNoteSectionModel(
+          id: 'old',
+          title: 'Cũ',
+          colorHex: '#14B8A6',
+          createdAt: DateTime(2026, 1, 1),
+        ),
+        PermanentNoteSectionModel(
+          id: 'newer',
+          title: 'Mới hơn',
+          colorHex: '#0EA5E9',
+          createdAt: DateTime(2026, 5, 1),
+        ),
+      ];
+      final sortedLegacy =
+          PermanentNoteSectionModel.sortSections(legacyNoteSections);
+      expect(sortedLegacy.map((s) => s.id).toList(), ['newer', 'old']);
+
+      // Sau khi kéo thả đặt sortOrder: 0, 1, tạo phần mới với sortOrder = -1 sẽ lên đầu!
+      final reorderedLifeSections = [
+        LifeGoalSectionModel(
+          id: 'sec-a',
+          title: 'Sự nghiệp',
+          colorHex: '#0284C7',
+          sortOrder: 1,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+        LifeGoalSectionModel(
+          id: 'sec-b',
+          title: 'Tài chính',
+          colorHex: '#F59E0B',
+          sortOrder: 0,
+          createdAt: DateTime(2026, 1, 2),
+        ),
+        LifeGoalSectionModel(
+          id: 'sec-new',
+          title: 'Du lịch năm 2027',
+          colorHex: '#EC4899',
+          sortOrder: -1,
+          createdAt: DateTime(2026, 12, 15),
+        ),
+      ];
+      final sortedLife =
+          LifeGoalSectionModel.sortSections(reorderedLifeSections);
+      expect(
+        sortedLife.map((s) => s.id).toList(),
+        ['sec-new', 'sec-b', 'sec-a'],
+      );
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 Life Goals support search, sort, star, filters & draggable sections with ellipsis truncation',
+    (tester) async {
+      final starredLifeCalls = <(String, bool)>[];
+      final today = AppDateUtils.todayIso();
+      const longNoteSectionTitle =
+          'Phần Ghi Chú Rất Dài Về Kiến Thức Lập Trình Flutter Và Hệ Thống Phân Tán';
+      const longLifeSectionTitle =
+          'Phần Mục Tiêu Cuộc Đời Dài Ngoằng Về Tự Do Tài Chính Và Khám Phá Thế Giới';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: today,
+              journalEntries: const [],
+              futureLetters: const [],
+              permanentNoteSections: [
+                PermanentNoteSectionModel(
+                  id: 'p-old',
+                  title: 'Học tập',
+                  colorHex: '#14B8A6',
+                  createdAt: DateTime(2026, 1, 1),
+                ),
+                PermanentNoteSectionModel(
+                  id: 'p-new',
+                  title: longNoteSectionTitle,
+                  colorHex: '#0EA5E9',
+                  createdAt: DateTime(2026, 12, 15),
+                ),
+              ],
+              permanentNotes: const [],
+              lifeGoalSections: [
+                LifeGoalSectionModel(
+                  id: 'l-old',
+                  title: 'Sức khỏe',
+                  colorHex: '#10B981',
+                  createdAt: DateTime(2026, 1, 1),
+                ),
+                LifeGoalSectionModel(
+                  id: 'l-new',
+                  title: longLifeSectionTitle,
+                  colorHex: '#F59E0B',
+                  createdAt: DateTime(2026, 12, 15),
+                ),
+              ],
+              lifeGoals: [
+                LifeGoalModel(
+                  id: 'g-zeta',
+                  title: 'Zeta Chạy marathon 42km',
+                  note: 'Tập đều mỗi tuần',
+                  category: LifeGoalCategory.year,
+                  steps: const [
+                    LifeGoalStep(id: 's1', title: 'Chạy 10km', isDone: true),
+                    LifeGoalStep(id: 's2', title: 'Chạy 21km', isDone: false),
+                  ],
+                  isCompleted: false,
+                  createdAt: DateTime(2026, 12, 10),
+                ),
+                LifeGoalModel(
+                  id: 'g-alpha',
+                  title: 'Alpha Đọc 30 cuốn sách kinh điển',
+                  category: LifeGoalCategory.lifetime,
+                  isCompleted: false,
+                  isStarred: false,
+                  createdAt: DateTime(2026, 12, 12),
+                ),
+                LifeGoalModel(
+                  id: 'g-done',
+                  title: 'Hoàn thành bằng lái xe B2',
+                  category: LifeGoalCategory.year,
+                  isCompleted: true,
+                  createdAt: DateTime(2026, 11, 1),
+                ),
+              ],
+              onAddJournalEntry: ({required content, required entryDate}) async {},
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const [],
+                mediaBytesToSave = const {},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const {},
+                removedMediaIds = const [],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onToggleLifeGoalStarred: (id, starred) async {
+                starredLifeCalls.add((id, starred));
+              },
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps = const [],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps,
+              }) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Cuộn tới khu Ghi chú -> xác nhận phần tạo mới đứng đầu & TextOverflow.ellipsis hoạt động
+      await tester.scrollUntilVisible(
+        find.text(longNoteSectionTitle),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      final longNoteText = tester.widget<Text>(find.text(longNoteSectionTitle));
+      expect(longNoteText.overflow, TextOverflow.ellipsis);
+      expect(longNoteText.maxLines, 1);
+
+      // 2. Cuộn xuống khu Mục tiêu Cuộc đời
+      await tester.scrollUntilVisible(
+        find.text('Zeta Chạy marathon 42km'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReorderableListView), findsWidgets);
+
+      // 3. Bấm đánh sao trên mục tiêu đầu tiên (Alpha Đọc 30 cuốn sách kinh điển) -> lọc Đánh sao (1)
+      await tester.tap(find.byTooltip('Đánh dấu sao mục tiêu').first);
+      await tester.pumpAndSettle();
+      expect(starredLifeCalls.length, 1);
+      expect(starredLifeCalls.first, ('g-alpha', true));
+
+      await tester.tap(find.text('Đánh sao (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha Đọc 30 cuốn sách kinh điển'), findsOneWidget);
+      expect(find.text('Zeta Chạy marathon 42km'), findsNothing);
+
+      // 4. Lọc "Có lộ trình" -> chỉ hiện Zeta Chạy marathon 42km
+      await tester.tap(find.text('Có lộ trình'));
+      await tester.pumpAndSettle();
+      expect(find.text('Zeta Chạy marathon 42km'), findsOneWidget);
+      expect(find.text('Alpha Đọc 30 cuốn sách kinh điển'), findsNothing);
+
+      // 5. Lọc "Đã xong" -> chỉ hiện Hoàn thành bằng lái xe B2
+      await tester.tap(find.text('Đã xong'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hoàn thành bằng lái xe B2'), findsOneWidget);
+      expect(find.text('Zeta Chạy marathon 42km'), findsNothing);
+
+      // 6. Quay lại Tất cả & kiểm tra Tìm kiếm chính xác theo cụm từ
+      await tester.tap(find.text('Tất cả (3)'));
+      await tester.pumpAndSettle();
+
+      final lifeSearchField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Tìm mục tiêu, lộ trình, ghi chú...',
+      );
+      // Nhập cụm chính xác "chạy marathon" -> khớp
+      await tester.enterText(lifeSearchField, 'chạy marathon');
+      await tester.pumpAndSettle();
+      expect(find.text('Zeta Chạy marathon 42km'), findsOneWidget);
+      expect(find.text('Alpha Đọc 30 cuốn sách kinh điển'), findsNothing);
+
+      // Nhập 2 từ rời không liền nhau "zeta 42km" -> KHÔNG khớp theo luật tìm cụm chính xác
+      await tester.enterText(lifeSearchField, 'zeta 42km');
+      await tester.pumpAndSettle();
+      expect(find.text('Zeta Chạy marathon 42km'), findsNothing);
+      expect(find.text('Xóa bộ lọc mục tiêu'), findsOneWidget);
+    },
+  );
 }

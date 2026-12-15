@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../core/utils/date_utils.dart';
+import 'activity_model.dart';
 
 class StreakDayPoint {
   const StreakDayPoint({
@@ -229,6 +230,37 @@ class GamificationSummary {
     );
   }
 
+  /// Tính tổng XP thực (live XP) từ dữ liệu hiện tại trong app,
+  /// đã áp dụng trần chống spam Hoạt động (`ActivityAntiSpamGuard`).
+  static int computeLiveXp({
+    required int completedTodosCount,
+    required List<ActivityLogModel> allActivityLogs,
+    required int completedGoalsCount,
+    required int metricLogsCount,
+    required int journalEntriesCount,
+    required int momentsCount,
+    required int completedLifeGoalsCount,
+  }) {
+    final cappedActivityUnits =
+        ActivityAntiSpamGuard.computeCappedActivityXpUnits(allActivityLogs);
+    return completedTodosCount * kXpPerTodo +
+        cappedActivityUnits * kXpPerActivity +
+        completedGoalsCount * kXpPerGoal +
+        metricLogsCount * kXpPerMetricLog +
+        journalEntriesCount * kXpPerJournal +
+        momentsCount * kXpPerMoment +
+        completedLifeGoalsCount * kXpPerLifeGoal;
+  }
+
+  /// Phần XP cần bảo lưu vào `bankedXp` trước khi xóa dữ liệu,
+  /// bảo đảm XP và Cấp độ chỉ tăng chứ không bao giờ tụt khi người dùng dọn mục cũ.
+  static int computeDeletedXpDelta({
+    required int liveXpBefore,
+    required int liveXpAfter,
+  }) {
+    return math.max(0, liveXpBefore - liveXpAfter);
+  }
+
   /// 8 bậc Danh hiệu chuẩn xuyên suốt 100 Cấp độ
   static String _rankForLevel(int level) {
     if (level >= 100) return 'Đấng Sáng Tạo Kỷ Nguyên';
@@ -239,5 +271,180 @@ class GamificationSummary {
     if (level >= 16) return 'Chiến binh Kỷ luật';
     if (level >= 7) return 'Người Kiến tạo';
     return 'Tân binh Khởi hành';
+  }
+}
+
+/// Kết quả kiểm tra chống spam khi ghi nhận Hoạt động (`+1`).
+class ActivitySpamCheckResult {
+  const ActivitySpamCheckResult({
+    required this.allowed,
+    this.blockedReason,
+    this.retryAfterSeconds = 0,
+    this.todayActivityCount = 0,
+    this.willGrantXp = true,
+  });
+
+  final bool allowed;
+  final String? blockedReason;
+  final int retryAfterSeconds;
+  final int todayActivityCount;
+  final bool willGrantXp;
+}
+
+/// Bộ lọc chống spam Hoạt động (`+1`):
+/// 1) Giãn cách tối thiểu 60 giây giữa 2 lần `+1` cùng một hoạt động trong cùng ngày
+///    (và 10 giây nếu ghi bù sang ngày khác) để chặn bấm liên tục.
+/// 2) Giới hạn cứng tối đa 10 lần/ngày cho mỗi hoạt động.
+/// 3) Trần cộng XP hằng ngày: tối đa 3 lần/hoạt động/ngày (+24 XP) và 12 lần toàn bộ hoạt động/ngày (+96 XP);
+///    các lần vượt trần (tới mốc 10 lần/ngày) vẫn lưu lịch sử đếm nhưng không cày thêm XP.
+class ActivityAntiSpamGuard {
+  ActivityAntiSpamGuard._();
+
+  static const int kCooldownSeconds = 60;
+  static const int kCrossDateCooldownSeconds = 10;
+  static const int kMaxLogsPerActivityPerDay = 10;
+  static const int kMaxXpLogsPerActivityPerDay = 3;
+  static const int kMaxTotalXpActivityLogsPerDay = 12;
+
+  static int _safeCount(ActivityLogModel log) => log.count > 0 ? log.count : 1;
+
+  /// Đếm số đơn vị Hoạt động hợp lệ để cộng XP sau khi áp trần mỗi ngày.
+  static int computeCappedActivityXpUnits(List<ActivityLogModel> logs) {
+    if (logs.isEmpty) return 0;
+    final perDateActivity = <String, Map<String, int>>{};
+    for (final log in logs) {
+      final dateKey = log.loggedDate.trim().isEmpty
+          ? '__unknown__'
+          : log.loggedDate.trim();
+      final actKey = log.activityId.trim().isEmpty
+          ? log.id
+          : log.activityId.trim();
+      final dateBucket =
+          perDateActivity.putIfAbsent(dateKey, () => <String, int>{});
+      final prev = dateBucket[actKey] ?? 0;
+      dateBucket[actKey] = math.min(
+        kMaxXpLogsPerActivityPerDay,
+        prev + _safeCount(log),
+      );
+    }
+
+    int totalCappedUnits = 0;
+    for (final dateBucket in perDateActivity.values) {
+      int daySum = 0;
+      for (final units in dateBucket.values) {
+        daySum += units;
+      }
+      totalCappedUnits += math.min(kMaxTotalXpActivityLogsPerDay, daySum);
+    }
+    return totalCappedUnits;
+  }
+
+  /// Kiểm tra một thao tác `+1` có hợp lệ hay đang spam.
+  static ActivitySpamCheckResult checkCanLog({
+    required String activityId,
+    required List<ActivityLogModel> existingLogs,
+    required String loggedDate,
+    List<DateTime> recentSessionTimesForActivity = const <DateTime>[],
+    int recentSessionCountForDate = 0,
+    DateTime? now,
+  }) {
+    final current = now ?? DateTime.now();
+    final cleanDate = loggedDate.trim();
+
+    int existingSameDateCount = 0;
+    DateTime? latestSameDateAt;
+    DateTime? latestAnyDateAt;
+
+    for (final log in existingLogs) {
+      if (log.activityId != activityId) continue;
+      if (log.loggedDate == cleanDate) {
+        existingSameDateCount += _safeCount(log);
+        if (log.createdAt != null &&
+            (latestSameDateAt == null ||
+                log.createdAt!.isAfter(latestSameDateAt))) {
+          latestSameDateAt = log.createdAt;
+        }
+      }
+      if (log.createdAt != null &&
+          (latestAnyDateAt == null || log.createdAt!.isAfter(latestAnyDateAt))) {
+        latestAnyDateAt = log.createdAt;
+      }
+    }
+
+    for (final ts in recentSessionTimesForActivity) {
+      if (latestAnyDateAt == null || ts.isAfter(latestAnyDateAt)) {
+        latestAnyDateAt = ts;
+      }
+      if (AppDateUtils.toIsoDate(ts) == cleanDate &&
+          (latestSameDateAt == null || ts.isAfter(latestSameDateAt))) {
+        latestSameDateAt = ts;
+      }
+    }
+
+    final effectiveSameDateCount =
+        math.max(existingSameDateCount, recentSessionCountForDate);
+
+    if (effectiveSameDateCount >= kMaxLogsPerActivityPerDay) {
+      return ActivitySpamCheckResult(
+        allowed: false,
+        blockedReason:
+            'Đã đạt giới hạn tối đa $kMaxLogsPerActivityPerDay lần/ngày cho hoạt động này (chống spam).',
+        todayActivityCount: effectiveSameDateCount,
+        willGrantXp: false,
+      );
+    }
+
+    if (latestSameDateAt != null) {
+      final elapsed = current.difference(latestSameDateAt).inSeconds;
+      if (elapsed >= 0 && elapsed < kCooldownSeconds) {
+        final remain = kCooldownSeconds - elapsed;
+        return ActivitySpamCheckResult(
+          allowed: false,
+          blockedReason:
+              'Vui lòng chờ $remain giây nữa trước khi +1 lại hoạt động này (chống spam).',
+          retryAfterSeconds: remain,
+          todayActivityCount: effectiveSameDateCount,
+          willGrantXp: false,
+        );
+      }
+    }
+
+    if (latestAnyDateAt != null) {
+      final elapsed = current.difference(latestAnyDateAt).inSeconds;
+      if (elapsed >= 0 && elapsed < kCrossDateCooldownSeconds) {
+        final remain = kCrossDateCooldownSeconds - elapsed;
+        return ActivitySpamCheckResult(
+          allowed: false,
+          blockedReason:
+              'Thao tác quá nhanh, vui lòng chờ $remain giây rồi thử lại.',
+          retryAfterSeconds: remain,
+          todayActivityCount: effectiveSameDateCount,
+          willGrantXp: false,
+        );
+      }
+    }
+
+    // Kiểm tra xem lần ghi nhận mới này có còn trong hạn mức cộng XP của ngày đó không
+    final dayLogs =
+        existingLogs.where((l) => l.loggedDate == cleanDate).toList();
+    final unitsBefore = computeCappedActivityXpUnits(dayLogs);
+    final unitsAfter = computeCappedActivityXpUnits([
+      ...dayLogs,
+      ActivityLogModel(
+        id: '__probe__',
+        activityId: activityId,
+        loggedDate: cleanDate,
+        count: 1,
+        createdAt: current,
+      ),
+    ]);
+    final willGrantXp = unitsAfter > unitsBefore &&
+        effectiveSameDateCount < kMaxXpLogsPerActivityPerDay;
+
+    return ActivitySpamCheckResult(
+      allowed: true,
+      todayActivityCount: effectiveSameDateCount,
+      willGrantXp: willGrantXp,
+    );
   }
 }

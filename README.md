@@ -13,6 +13,12 @@
   - Vẫn giữ trọn **28 lời giải thích ẩn trong nút mắt xem**, sửa nội dung/tác giả/giải thích câu cá nhân và **xóa 2 lần** với mục **Khôi phục**.
 - **Trình soạn thảo WYSIWYG chuẩn Word (Hiển thị tức thì, 0 ký tự lạ — áp dụng cho MỌI ô nhập kể cả Tiêu đề)**: Hỗ trợ **Tiêu đề H1 / H2**, **In đậm**, *In nghiêng*, Gạch chân, Gạch ngang, **8 Màu chữ + Xóa màu**, **3 kiểu danh sách (`•` dot bullet, `◦` circle bullet, `1. 2. 3.` đánh số tự động nối tiếp Enter)** và **Trích dẫn (`>`)** ngay trực tiếp trong ô nhập cho **Nhật ký**, **Ghi chú Vĩnh viễn** (nhập nhanh, tiêu đề, nội dung chính & nội dung bổ sung) và **Thư gửi Tương lai** (tiêu đề & nội dung).
 - **Chỉnh sửa Nhật ký trực tiếp**: Bấm nút **Chỉnh sửa** trong chi tiết dòng nhật ký để cập nhật lại nội dung (tối đa `15.000` ký tự, WYSIWYG chuẩn màu tím Nhật ký) và cảm xúc bất cứ lúc nào.
+- **Nâng cấp Mục tiêu Cuộc đời & Phần kéo-thả cho Ghi chú + Mục tiêu**:
+  - **Tìm kiếm, Sắp xếp, Đánh dấu sao (`⭐`) & Lọc Mục tiêu Cuộc đời**: Tìm kiếm theo cụm chính xác (cả tiêu đề, lộ trình, ghi chú, tên phần), sắp xếp (`Mặc định / Sao ưu tiên / Tiến độ cao / Tên A → Z / Mới nhất`), gắn sao trên từng dòng & trong chi tiết, lọc nhanh (`Tất cả / Đánh sao / Đang làm / Đã xong / Có lộ trình`).
+  - **Giữ & kéo sắp xếp các Phần (Ghi chú Vĩnh viễn & Mục tiêu Cuộc đời)**: Phần mới tạo tự động xuất hiện ở vị trí đầu tiên; giữ và kéo ngang để đổi thứ tự tùy ý (lưu đồng bộ Firestore `sortOrder`); tên phần dài tự động rút gọn mượt mà bằng `...`.
+- **Bảo toàn XP vĩnh viễn khi xóa & Chống spam Hoạt động (`+1`)**:
+  - **Không bao giờ tụt XP / rớt Level khi xóa dữ liệu cũ**: Xóa mục tiêu đã hoàn thành, việc làm đã tick, nhật ký, chỉ số, hoạt động hay khoảnh khắc sẽ tự động bảo lưu toàn bộ XP đã đạt vào `bankedXp` (đồng bộ cả trong gói sao lưu JSON); hoàn thành mục mới tiếp tục cộng thẳng lên trên.
+  - **Chống spam Hoạt động (`+1`)**: Giãn cách tối thiểu **60 giây** giữa 2 lần `+1` cùng hoạt động (10 giây khi ghi bù ngày khác), giới hạn **10 lần/ngày/hoạt động** và trần cộng XP **3 lần/hoạt động/ngày (`+24 XP`) · tối đa 12 lần/ngày toàn app (`+96 XP`)** (các lần vượt trần vẫn ghi nhận vào thống kê lịch sử).
 - **Nâng cấp Ghi chú Vĩnh viễn (Tìm kiếm, Sắp xếp, Đánh dấu sao, Lọc & Ô bổ sung)**: Dễ dàng **đổi Phần/Thư mục** ngay khi chỉnh sửa, **tìm kiếm cụm chính xác**, **sắp xếp** (`Mới cập nhật / Cũ nhất / Tên A → Z / Sao ưu tiên`), **đánh dấu sao (`⭐`)** & **lọc** (`Tất cả / Đánh sao / Ảnh-Video / Có bổ sung / Mọi phần`), mở rộng giới hạn nhập lên **`20.000` ký tự** (nhập nhanh `5.000`) và thêm **ô Nội dung bổ sung (tùy chọn — `10.000` ký tự)**.
 - **Âm thanh phản hồi nghe rõ ở chế độ Rung**: Chuyển `AudioTrack` & `TextToSpeech` sang kênh `USAGE_MEDIA` — máy ở chế độ Rung vẫn nghe rõ âm phản hồi, chỉ tự im khi máy ở chế độ Im lặng hoàn toàn (`RINGER_MODE_SILENT`).
 - **Font mặc định mới `Quicksand` + 7 Font offline & Cỡ chữ (80% – 120%)**: Giao diện bo tròn thân thiện mặc định với **Quicksand**, hỗ trợ chuyển nhanh 7 bộ font offline (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*).
@@ -50,7 +56,7 @@
 - **Nhật ký mỗi ngày**: Trang vở kẻ ngang tách trang theo ngày, hỗ trợ 10 cảm xúc, **định dạng kiểu Word**, **chỉnh sửa nhật ký**, xem nhiều ngày & tìm kiếm nhanh.
 - **Ghi chú Vĩnh viễn**: Chia theo nhiều Phần/Chủ đề tách biệt (đổi Phần ngay khi chỉnh sửa), **định dạng kiểu Word** (tối đa `20.000` ký tự), **ô Nội dung bổ sung tùy chọn (`10.000` ký tự)** và đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
 - **Thư gửi Tương lai**: Hỗ trợ **định dạng kiểu Word** (tối đa `20.000` ký tự), niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận; ảnh & video đính kèm **100% gốc HD** được lưu riêng tư trên **Cloud Firestore (`binary Blob`)** kèm cache cục bộ (tự xóa trên Cloud khi gỡ tệp hoặc xóa thư).
-- **Mục tiêu Cuộc đời**: Phân loại *Của năm / 1–3 năm / Cả đời* + phần tùy chỉnh & Checklist tiến độ `%`.
+- **Mục tiêu Cuộc đời**: Phân loại *Trong năm / 1–3 năm / Cả đời* + phần tùy chỉnh (tạo mới hiện đầu, giữ kéo sắp xếp, tên dài tự rút gọn `...`), hỗ trợ **tìm kiếm cụm chính xác, sắp xếp, đánh dấu sao (`⭐`), lọc** & Checklist tiến độ `%`.
 
 ### 4. Hồ sơ Chỉ số
 - Theo dõi chỉ số Sức khỏe & Tài chính, tự tính **BMI** cho cả `cm` và `m`, vẽ biểu đồ biến thiên trực quan.

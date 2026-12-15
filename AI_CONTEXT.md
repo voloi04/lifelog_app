@@ -47,7 +47,7 @@ lifelog_app/
 
 ## 3. Firestore Data Tree (Tách tuyệt đối theo `users/{uid}`)
 - `usernames/{username}`: `{ username, email, uid, updatedAt }` (`allow get: if true`, cấm `list` để tra cứu đăng nhập bằng Username)
-- `users/{uid}`: `{ displayName, username?, usernameUpdatedAt?, birthDate?, email, photoUrl, isAdmin (default true), seeded, createdAt, updatedAt }`
+- `users/{uid}`: `{ displayName, username?, usernameUpdatedAt?, birthDate?, email, photoUrl, isAdmin (default true), seeded, bankedXp? (int >= 0 — quỹ XP vĩnh viễn bảo lưu khi xóa dữ liệu cũ, đặt lại 0 khi Reset), createdAt, updatedAt }`
 - `users/{uid}/quotes/{id}`: `{ content (<=300), author (<=80), explanation? (<=600), deletedAt? (Timestamp — xóa mềm lần 1 vào mục Khôi phục), createdAt, updatedAt? }`
 - `users/{uid}/dismissed_system_quotes/{quoteId}`: `{ dismissedAt, permanent (false = ở Khôi phục, true = đã xóa vĩnh viễn lần 2), permanentlyDeletedAt? }`
 - `users/{uid}/system_quote_explanations/{quoteId}`: `{ explanation (<=600), updatedAt }` (ghi đè lời giải thích cá nhân cho 28 câu mặc định; đã đăng ký trong `backupCollectionNames`)
@@ -58,9 +58,10 @@ lifelog_app/
 - `users/{uid}/journal_entries/{id}`: `{ content (<=3000), entryDate ("YYYY-MM-DD"), writtenTime ("HH:mm"), createdAt }`
 - `users/{uid}/future_letters/{id}`: `{ title (<=120), content (<=5000), writtenDate ("YYYY-MM-DD"), writtenTime ("HH:mm"), deliverDate ("YYYY-MM-DD"), mediaItems ([{id, type, fileName?}]), isRead, isArchived, createdAt, updatedAt }`
 - `users/{uid}/future_letter_media/{mediaId}`: `{ type, fileName?, sizeBytes, chunkCount, isHdOriginal: true, encoding: "binary_blob", inlineBlob? (Blob <= 750 KB), createdAt }` + `users/{uid}/future_letter_media_chunks/{mediaId}_{0000..}`: `{ mediaId, index, dataBlob (Blob <= 750 KB) }` (riêng tư 1 cấp dưới `users/{uid}`, kèm cache `future_letter_media_{uid}`; tự xóa khi gỡ tệp / xóa thư / reset)
-- `users/{uid}/permanent_note_sections/{id}`: `{ title (<=40), color, icon?, createdAt, updatedAt }`
-- `users/{uid}/permanent_notes/{id}`: `{ title (<=100), content (<=3000), color, icon?, sectionId?, mediaItems ([{id, type: "image"|"video", fileName?}]), createdAt, updatedAt }` (tệp ảnh/video gốc lưu cục bộ dưới `note_media_{uid}`)
-- `users/{uid}/life_goals/{id}`: `{ title (<=160), note (<=1000?), targetMilestone (<=32?), category ("YEAR"|"BEFORE_AGE"|"SHORT_TERM"|"LIFETIME"), steps ([{id, title, isDone}]), isCompleted, completedAt, createdAt }`
+- `users/{uid}/permanent_note_sections/{id}`: `{ title (<=40), color, icon?, sortOrder? (int — nhỏ hơn đứng trước, tạo mới hiện đầu, cập nhật batch khi giữ-kéo sắp xếp), createdAt, updatedAt }`
+- `users/{uid}/permanent_notes/{id}`: `{ title (<=150), content (<=20000), extraContent? (<=10000), color, icon?, sectionId?, isStarred?, mediaItems ([{id, type: "image"|"video", fileName?}]), createdAt, updatedAt }` (tệp ảnh/video gốc lưu cục bộ dưới `note_media_{uid}`)
+- `users/{uid}/life_goal_sections/{id}`: `{ title (<=40), color, icon?, sortOrder? (int — nhỏ hơn đứng trước, tạo mới hiện đầu, cập nhật batch khi giữ-kéo sắp xếp), createdAt, updatedAt }`
+- `users/{uid}/life_goals/{id}`: `{ title (<=160), note (<=1000?), targetMilestone (<=32?), category ("YEAR"|"SHORT_TERM"|"LIFETIME"), sectionId?, isStarred?, steps ([{id, title, isDone}]), isCompleted, isArchived?, completedAt, createdAt }`
 - `users/{uid}/moments/{id}`: `{ caption (<=2000), momentDate ("YYYY-MM-DD"), momentTime ("HH:mm"), photoIds (List<String>), photoCount, isHdOriginal, createdAt, updatedAt }` (ảnh & video gốc 100% HD lưu **chỉ cục bộ trên bộ nhớ máy** tại `moments_{uid}`, giữ tương thích ngược đọc ảnh `moment_photos` cũ nếu có)
 - `shared_media/{mediaId}`: `{ ownerUid, participantUids, type, fileName?, sizeBytes, chunkCount, isHdOriginal: true, encoding: "binary_blob", inlineBlob? (Blob <= 750 KB), createdAt }` + `chunks/{0000..}`: `{ index, dataBlob (Blob <= 750 KB) }` (dùng cho Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin; tương thích ngược đọc `inlineBase64`/`data` cũ; **tự xóa hẳn** khi cả 2 bên xóa thư, gỡ minh chứng, xóa/rời nhóm cuối cùng hoặc xóa thư Admin)
 - `public_profiles/{uid}`: hồ sơ công khai chứa 1 bản `avatarBlob` (`Blob` tối ưu: giữ nguyên gốc HD nếu `<= 750 KB`, chỉ nén nhẹ HD khi vượt trần 1 MiB của 1 document; **không** lưu trùng trên `users/{uid}`; máy chủ tài khoản luôn giữ 100% file avatar gốc HD ở `avatar_{uid}`)

@@ -134,6 +134,10 @@ class _HomeShellState extends State<HomeShell>
   bool _celebrationDialogOpen = false;
   int _lastEvaluatedXp = -1;
   int _lastEvaluatedStreak = -1;
+  int _bankedXp = 0;
+  final Map<String, List<DateTime>> _recentActivityLogTimes =
+      <String, List<DateTime>>{};
+  final Map<String, int> _sessionActivityDateCounts = <String, int>{};
 
   List<_LifeLogModuleSpec> get _visibleModules =>
       _kLifeLogModules.where((m) => !m.adminOnly || _isAdmin).toList();
@@ -287,6 +291,11 @@ class _HomeShellState extends State<HomeShell>
       _repo.watchEquippedAchievementId().listen((id) {
         if (mounted) setState(() => _equippedAchievementId = id);
       }),
+    );
+    _subs.add(
+      _repo.watchBankedXp().listen((xp) {
+        if (mounted) setState(() => _bankedXp = xp);
+      }, onError: (_) {}),
     );
     _subs.add(
       _activitiesBroadcast.listen((items) {
@@ -677,6 +686,111 @@ class _HomeShellState extends State<HomeShell>
     }
   }
 
+  int _nextTopSectionOrder(Iterable<int?> existingOrders) {
+    int? minOrder;
+    for (final o in existingOrders) {
+      if (o != null && (minOrder == null || o < minOrder)) {
+        minOrder = o;
+      }
+    }
+    return minOrder != null
+        ? minOrder - 1
+        : -DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// Tính phần XP mất đi nếu xóa 1 tập bản ghi và bảo lưu vĩnh viễn vào `bankedXp`
+  /// trước khi xóa để Level & tổng XP không bao giờ bị tụt.
+  Future<void> _bankXpBeforeDelete({
+    Set<String> removeTodoIds = const <String>{},
+    Set<String> removeActivityIds = const <String>{},
+    Set<String> removeActivityLogIds = const <String>{},
+    Set<String> removeGoalIds = const <String>{},
+    Set<String> removeMetricIds = const <String>{},
+    Set<String> removeMetricLogIds = const <String>{},
+    Set<String> removeJournalIds = const <String>{},
+    Set<String> removeMomentIds = const <String>{},
+    Set<String> removeLifeGoalIds = const <String>{},
+    String? removeLifeGoalSectionId,
+  }) async {
+    final liveBefore = GamificationSummary.computeLiveXp(
+      completedTodosCount: _todos.where((t) => t.isCompleted).length,
+      allActivityLogs: _activityLogs,
+      completedGoalsCount: _goals.where((g) => g.isCompleted).length,
+      metricLogsCount: _metricLogs.length,
+      journalEntriesCount: _journalEntries.length,
+      momentsCount: _moments.length,
+      completedLifeGoalsCount: _lifeGoals.where((g) => g.isCompleted).length,
+    );
+
+    final nextTodos = removeTodoIds.isEmpty
+        ? _todos
+        : _todos.where((t) => !removeTodoIds.contains(t.id)).toList();
+    final nextActivityLogs =
+        (removeActivityIds.isEmpty && removeActivityLogIds.isEmpty)
+            ? _activityLogs
+            : _activityLogs
+                .where(
+                  (l) =>
+                      !removeActivityIds.contains(l.activityId) &&
+                      !removeActivityLogIds.contains(l.id),
+                )
+                .toList();
+    final nextGoals = removeGoalIds.isEmpty
+        ? _goals
+        : _goals.where((g) => !removeGoalIds.contains(g.id)).toList();
+    final nextMetricLogs =
+        (removeMetricIds.isEmpty && removeMetricLogIds.isEmpty)
+            ? _metricLogs
+            : _metricLogs
+                .where(
+                  (l) =>
+                      !removeMetricIds.contains(l.metricId) &&
+                      !removeMetricLogIds.contains(l.id),
+                )
+                .toList();
+    final nextJournals = removeJournalIds.isEmpty
+        ? _journalEntries
+        : _journalEntries
+            .where((j) => !removeJournalIds.contains(j.id))
+            .toList();
+    final nextMoments = removeMomentIds.isEmpty
+        ? _moments
+        : _moments.where((m) => !removeMomentIds.contains(m.id)).toList();
+    final nextLifeGoals =
+        (removeLifeGoalIds.isEmpty && removeLifeGoalSectionId == null)
+            ? _lifeGoals
+            : _lifeGoals
+                .where(
+                  (g) =>
+                      !removeLifeGoalIds.contains(g.id) &&
+                      (removeLifeGoalSectionId == null ||
+                          g.normalizedSectionId != removeLifeGoalSectionId),
+                )
+                .toList();
+
+    final liveAfter = GamificationSummary.computeLiveXp(
+      completedTodosCount: nextTodos.where((t) => t.isCompleted).length,
+      allActivityLogs: nextActivityLogs,
+      completedGoalsCount: nextGoals.where((g) => g.isCompleted).length,
+      metricLogsCount: nextMetricLogs.length,
+      journalEntriesCount: nextJournals.length,
+      momentsCount: nextMoments.length,
+      completedLifeGoalsCount:
+          nextLifeGoals.where((g) => g.isCompleted).length,
+    );
+
+    final delta = GamificationSummary.computeDeletedXpDelta(
+      liveXpBefore: liveBefore,
+      liveXpAfter: liveAfter,
+    );
+    if (delta > 0) {
+      if (mounted) {
+        setState(() => _bankedXp += delta);
+      }
+      await _repo.addBankedXp(delta);
+    }
+  }
+
   Future<void> _deleteTodoWithRecurrence(String todoId) async {
     DailyTodoModel? matched;
     for (final t in _todos) {
@@ -685,6 +799,7 @@ class _HomeShellState extends State<HomeShell>
         break;
       }
     }
+    await _bankXpBeforeDelete(removeTodoIds: {todoId});
     await _repo.deleteTodo(todoId, todo: matched);
   }
 
@@ -1194,6 +1309,7 @@ class _HomeShellState extends State<HomeShell>
       allJournalEntries: _journalEntries,
       allMoments: _moments,
       allLifeGoals: _lifeGoals,
+      bankedXp: _bankedXp,
     );
     _syncPublicProfileIfNeeded(gamification);
     NotificationService.instance.scheduleSync(
@@ -1657,7 +1773,10 @@ class _HomeShellState extends State<HomeShell>
             color: archived ? AppTheme.accentWarm : AppTheme.accentEmerald,
           );
         },
-        onDeleteActivity: _repo.deleteActivityPermanent,
+        onDeleteActivity: (activityId) async {
+          await _bankXpBeforeDelete(removeActivityIds: {activityId});
+          await _repo.deleteActivityPermanent(activityId);
+        },
         onLogActivity: ({
           required activityId,
           required activityName,
@@ -1665,6 +1784,38 @@ class _HomeShellState extends State<HomeShell>
           loggedTime,
           note,
         }) async {
+          final now = DateTime.now();
+          final dateKey = '$activityId|$loggedDate';
+          final recentTimes = _recentActivityLogTimes[activityId] ??
+              const <DateTime>[];
+          final sessionCount = _sessionActivityDateCounts[dateKey] ?? 0;
+          final check = ActivityAntiSpamGuard.checkCanLog(
+            activityId: activityId,
+            existingLogs: _activityLogs,
+            loggedDate: loggedDate,
+            recentSessionTimesForActivity: recentTimes,
+            recentSessionCountForDate: sessionCount,
+            now: now,
+          );
+          if (!check.allowed) {
+            _showNotice(
+              check.blockedReason ??
+                  'Thao tác quá nhanh, vui lòng thử lại sau ít phút.',
+              color: AppTheme.accentWarm,
+            );
+            return;
+          }
+
+          // Ghi nhận mốc thời gian ngay lập tức để chống spam double-tap hoặc xóa rồi bấm lại
+          _recentActivityLogTimes[activityId] = [
+            ...recentTimes.where(
+              (ts) => now.difference(ts).inHours < 24,
+            ),
+            now,
+          ];
+          _sessionActivityDateCounts[dateKey] =
+              check.todayActivityCount + 1;
+
           await _repo.logActivity(
             activityId: activityId,
             loggedDate: loggedDate,
@@ -1673,11 +1824,18 @@ class _HomeShellState extends State<HomeShell>
           );
           SoundFeedbackService.instance.playPop();
           _showNotice(
-            'Đã ghi nhận $activityName (+1)',
-            color: AppTheme.accentEmerald,
+            check.willGrantXp
+                ? 'Đã ghi nhận $activityName (+1 · +${GamificationSummary.kXpPerActivity} XP)'
+                : 'Đã ghi nhận $activityName (+1 · Đạt trần XP hoạt động trong ngày)',
+            color: check.willGrantXp
+                ? AppTheme.accentEmerald
+                : AppTheme.aquaSplashDeep,
           );
         },
-        onDeleteActivityLog: _repo.deleteActivityLog,
+        onDeleteActivityLog: (logId) async {
+          await _bankXpBeforeDelete(removeActivityLogIds: {logId});
+          await _repo.deleteActivityLog(logId);
+        },
         onCreateCounter: ({
           required title,
           required referenceDate,
@@ -1752,7 +1910,10 @@ class _HomeShellState extends State<HomeShell>
             );
           }
         },
-        onDeleteGoal: _repo.deleteGoal,
+        onDeleteGoal: (goalId) async {
+          await _bankXpBeforeDelete(removeGoalIds: {goalId});
+          await _repo.deleteGoal(goalId);
+        },
       ),
       JournalTab(
         selectedDate: _selectedDate,
@@ -1809,7 +1970,10 @@ class _HomeShellState extends State<HomeShell>
             color: AppTheme.accentEmerald,
           );
         },
-        onDeleteJournalEntry: _repo.deleteJournalEntry,
+        onDeleteJournalEntry: (entryId) async {
+          await _bankXpBeforeDelete(removeJournalIds: {entryId});
+          await _repo.deleteJournalEntry(entryId);
+        },
         onCreatePermanentNoteSection: ({
           required title,
           required colorHex,
@@ -1819,12 +1983,34 @@ class _HomeShellState extends State<HomeShell>
             title: title,
             colorHex: colorHex,
             iconKey: iconKey,
+            sortOrder: _nextTopSectionOrder(
+              _permanentNoteSections.map((s) => s.sortOrder),
+            ),
           );
           _showNotice(
             'Đã tạo phần ghi chú "$title"!',
             color: AppTheme.accentTeal,
           );
           return id;
+        },
+        onReorderPermanentNoteSections: (orderedIds) async {
+          final byId = <String, PermanentNoteSectionModel>{
+            for (final s in _permanentNoteSections) s.id: s,
+          };
+          final reordered = <PermanentNoteSectionModel>[];
+          for (int i = 0; i < orderedIds.length; i++) {
+            final sec = byId.remove(orderedIds[i]);
+            if (sec != null) {
+              reordered.add(sec.copyWith(sortOrder: i));
+            }
+          }
+          for (final rest in byId.values) {
+            reordered.add(rest.copyWith(sortOrder: reordered.length));
+          }
+          setState(() => _permanentNoteSections = reordered);
+          await _repo.reorderPermanentNoteSections(
+            reordered.map((s) => s.id).toList(),
+          );
         },
         onUpdatePermanentNoteSection: ({
           required sectionId,
@@ -1990,12 +2176,34 @@ class _HomeShellState extends State<HomeShell>
             title: title,
             colorHex: colorHex,
             iconKey: iconKey,
+            sortOrder: _nextTopSectionOrder(
+              _lifeGoalSections.map((s) => s.sortOrder),
+            ),
           );
           _showNotice(
             'Đã tạo phần mục tiêu "$title"!',
             color: AppTheme.primaryDeep,
           );
           return id;
+        },
+        onReorderLifeGoalSections: (orderedIds) async {
+          final byId = <String, LifeGoalSectionModel>{
+            for (final s in _lifeGoalSections) s.id: s,
+          };
+          final reordered = <LifeGoalSectionModel>[];
+          for (int i = 0; i < orderedIds.length; i++) {
+            final sec = byId.remove(orderedIds[i]);
+            if (sec != null) {
+              reordered.add(sec.copyWith(sortOrder: i));
+            }
+          }
+          for (final rest in byId.values) {
+            reordered.add(rest.copyWith(sortOrder: reordered.length));
+          }
+          setState(() => _lifeGoalSections = reordered);
+          await _repo.reorderLifeGoalSections(
+            reordered.map((s) => s.id).toList(),
+          );
         },
         onUpdateLifeGoalSection: ({
           required sectionId,
@@ -2015,9 +2223,10 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteLifeGoalSection: (sectionId) async {
+          await _bankXpBeforeDelete(removeLifeGoalSectionId: sectionId);
           await _repo.deleteLifeGoalSection(sectionId);
           _showNotice(
-            'Đã xóa phần mục tiêu và các mục tiêu bên trong',
+            'Đã xóa phần mục tiêu và các mục tiêu bên trong (giữ nguyên XP đã đạt)',
             color: AppTheme.accentWarm,
           );
         },
@@ -2089,7 +2298,18 @@ class _HomeShellState extends State<HomeShell>
             );
           }
         },
-        onDeleteLifeGoal: _repo.deleteLifeGoal,
+        onToggleLifeGoalStarred: (goalId, starred) async {
+          setState(() {
+            _lifeGoals = _lifeGoals
+                .map((g) => g.id == goalId ? g.copyWith(isStarred: starred) : g)
+                .toList();
+          });
+          await _repo.toggleLifeGoalStarred(goalId: goalId, starred: starred);
+        },
+        onDeleteLifeGoal: (goalId) async {
+          await _bankXpBeforeDelete(removeLifeGoalIds: {goalId});
+          await _repo.deleteLifeGoal(goalId);
+        },
       ),
       MetricsTab(
         selectedDate: _selectedDate,
@@ -2131,7 +2351,10 @@ class _HomeShellState extends State<HomeShell>
             color: AppTheme.primaryDeep,
           );
         },
-        onDeleteMetricLog: _repo.deleteMetricLog,
+        onDeleteMetricLog: (logId) async {
+          await _bankXpBeforeDelete(removeMetricLogIds: {logId});
+          await _repo.deleteMetricLog(logId);
+        },
         onArchiveMetric: (metricId, archived) async {
           await _repo.setMetricArchived(metricId, archived);
           _showNotice(
@@ -2139,7 +2362,10 @@ class _HomeShellState extends State<HomeShell>
             color: AppTheme.primaryDeep,
           );
         },
-        onDeleteMetric: _repo.deleteMetricPermanent,
+        onDeleteMetric: (metricId) async {
+          await _bankXpBeforeDelete(removeMetricIds: {metricId});
+          await _repo.deleteMetricPermanent(metricId);
+        },
       ),
       MomentsTab(
         moments: _moments,
@@ -2188,8 +2414,9 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteMoment: (moment) async {
+          await _bankXpBeforeDelete(removeMomentIds: {moment.id});
           await _repo.deleteMoment(moment);
-          _showNotice('Đã xóa khoảnh khắc', color: AppTheme.accentWarm);
+          _showNotice('Đã xóa khoảnh khắc (giữ nguyên XP đã đạt)', color: AppTheme.accentWarm);
         },
       ),
       CalendarTab(
