@@ -3,6 +3,15 @@ import 'dart:math' as math;
 import '../core/utils/date_utils.dart';
 import 'activity_model.dart';
 
+/// Trạng thái hiển thị từng ngày trên Lịch Streak kiểu Duolingo.
+enum StreakCalendarDayState {
+  active,
+  frozen,
+  missed,
+  todayPending,
+  inactive,
+}
+
 class StreakDayPoint {
   const StreakDayPoint({
     required this.isoDate,
@@ -45,6 +54,7 @@ class GamificationSummary {
     required this.last7Days,
     this.streakFreezesAvailable = 0,
     this.streakFreezesUsed = 0,
+    this.activeDates = const <String>{},
     this.frozenDates = const <String>{},
   });
 
@@ -79,12 +89,57 @@ class GamificationSummary {
   /// Tổng số Khiên đã tự động kích hoạt để cứu chuỗi.
   final int streakFreezesUsed;
 
+  /// Tập toàn bộ ngày ISO (`YYYY-MM-DD`) có hoạt động kỷ luật.
+  final Set<String> activeDates;
+
   /// Tập các ngày ISO đã được Khiên bảo vệ.
   final Set<String> frozenDates;
 
   bool get isMaxLevel => level >= maxLevel;
   int get remainingXp =>
       isMaxLevel ? 0 : math.max(0, xpNeededForNext - xpIntoLevel);
+
+  /// Số ngày liên tiếp còn cần để nhận thêm 1 Khiên băng miễn phí (0 nếu đã đầy 2/2).
+  int get daysUntilNextFreeze {
+    if (streakFreezesAvailable >= kMaxStreakFreezes) return 0;
+    final rem = currentStreak % kStreakDaysPerFreeze;
+    return rem == 0 ? kStreakDaysPerFreeze : kStreakDaysPerFreeze - rem;
+  }
+
+  /// Ngày bắt đầu sớm nhất trong lịch sử Streak (để xác định ngày bỏ lỡ hợp lệ).
+  String? get earliestTrackedIsoDate {
+    String? earliest;
+    for (final d in activeDates) {
+      if (d.trim().isEmpty) continue;
+      if (earliest == null || d.compareTo(earliest) < 0) earliest = d;
+    }
+    for (final d in frozenDates) {
+      if (d.trim().isEmpty) continue;
+      if (earliest == null || d.compareTo(earliest) < 0) earliest = d;
+    }
+    return earliest;
+  }
+
+  /// Phân loại một ngày ISO trên Lịch Streak: Streak / Đóng băng / Bỏ lỡ / Hôm nay / Khác.
+  StreakCalendarDayState classifyDate(
+    String isoDate, {
+    DateTime? nowOverride,
+  }) {
+    if (activeDates.contains(isoDate)) return StreakCalendarDayState.active;
+    if (frozenDates.contains(isoDate)) return StreakCalendarDayState.frozen;
+    final now = nowOverride ?? DateTime.now();
+    final todayIso = AppDateUtils.toIsoDate(
+      DateTime(now.year, now.month, now.day),
+    );
+    if (isoDate == todayIso) return StreakCalendarDayState.todayPending;
+    final earliest = earliestTrackedIsoDate;
+    if (earliest != null &&
+        isoDate.compareTo(earliest) > 0 &&
+        isoDate.compareTo(todayIso) < 0) {
+      return StreakCalendarDayState.missed;
+    }
+    return StreakCalendarDayState.inactive;
+  }
 
   /// Tính toán 100 Cấp độ (mỗi cấp tăng bậc thang: 50 * (Lv-1)^2), Streak & Khiên Bảo Vệ Chuỗi.
   /// - Cứ mỗi 7 ngày liên tiếp hoạt động: thưởng +1 Khiên Bảo Vệ (tối đa giữ 2 khiên).
@@ -226,7 +281,8 @@ class GamificationSummary {
       last7Days: last7Days,
       streakFreezesAvailable: freezesAvailable,
       streakFreezesUsed: freezesUsed,
-      frozenDates: frozenDates,
+      activeDates: Set<String>.unmodifiable(sorted),
+      frozenDates: Set<String>.unmodifiable(frozenDates),
     );
   }
 

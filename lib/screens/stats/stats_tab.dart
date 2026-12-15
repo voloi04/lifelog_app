@@ -664,6 +664,10 @@ class _StatsTabState extends State<StatsTab> {
                 allJournalEntries: widget.allJournalEntries,
                 allMoments: widget.allMoments,
                 allLifeGoals: widget.allLifeGoals,
+                allGoals: widget.allGoals,
+                allMetricLogs: widget.allMetricLogs,
+                disciplineGroups: widget.disciplineGroups,
+                currentUid: widget.currentUid,
                 initialYear: _selectedYear,
                 initialMonth: _focusedMonth ?? DateTime.now().month,
               );

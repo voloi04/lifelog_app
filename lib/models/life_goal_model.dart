@@ -4,6 +4,23 @@ import 'package:material_ui/material_ui.dart';
 /// Một phần (chủ đề / thư mục) tùy chỉnh trong Mục tiêu Cuộc đời,
 /// giống cơ chế chia Phần của Ghi chú Vĩnh viễn (VD: "Sự nghiệp", "Tài chính", "Du lịch"...).
 class LifeGoalSectionModel {
+  static const String kAllTabId = '__all__';
+
+  static String categoryTabId(LifeGoalCategory category) =>
+      '__cat_${category.firestoreValue}__';
+
+  static LifeGoalCategory? categoryFromTabId(String tabId) {
+    for (final cat in LifeGoalCategory.values) {
+      if (categoryTabId(cat) == tabId) return cat;
+    }
+    return null;
+  }
+
+  static List<String> get builtInTabIds => <String>[
+        kAllTabId,
+        for (final cat in LifeGoalCategory.values) categoryTabId(cat),
+      ];
+
   const LifeGoalSectionModel({
     required this.id,
     required this.title,
@@ -67,6 +84,47 @@ class LifeGoalSectionModel {
       return a.id.compareTo(b.id);
     });
     return sorted;
+  }
+
+  /// Hợp nhất thứ tự toàn bộ thanh Phần Mục tiêu (gồm cả 4 phần mặc định
+  /// Tất cả / Trong năm / 1–3 năm / Cả đời và các Phần tùy chỉnh):
+  /// - Tôn trọng thứ tự người dùng đã giữ-kéo (`savedOrder`).
+  /// - Phần tùy chỉnh mới tạo chưa có trong `savedOrder` luôn xuất hiện ở đầu.
+  static List<String> resolveTabOrder({
+    required List<LifeGoalSectionModel> customSections,
+    List<String> savedOrder = const <String>[],
+  }) {
+    final sortedCustom = sortSections(customSections);
+    final customIds = sortedCustom.map((s) => s.id).toList();
+    final builtIns = builtInTabIds;
+    final validIds = <String>{...builtIns, ...customIds};
+
+    if (savedOrder.isEmpty) {
+      return <String>[...builtIns, ...customIds];
+    }
+
+    final seen = <String>{};
+    final existingOrdered = <String>[];
+    for (final rawId in savedOrder) {
+      final id = rawId.trim();
+      if (id.isNotEmpty && validIds.contains(id) && seen.add(id)) {
+        existingOrdered.add(id);
+      }
+    }
+
+    final newlyAddedCustom = <String>[
+      for (final id in customIds)
+        if (!seen.contains(id)) id,
+    ];
+    final missingBuiltIns = <String>[
+      for (final id in builtIns)
+        if (!seen.contains(id)) id,
+    ];
+    return <String>[
+      ...newlyAddedCustom,
+      ...existingOrdered,
+      ...missingBuiltIns,
+    ];
   }
 
   factory LifeGoalSectionModel.fromDoc(

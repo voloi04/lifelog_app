@@ -9,6 +9,7 @@ import '../models/achievement_model.dart';
 import '../models/gamification_model.dart';
 import 'achievements_sheet.dart';
 import 'premium_ui.dart';
+import 'streak_calendar_sheet.dart';
 
 /// Đặc tả thẩm mỹ cao cấp cho 8 bậc Danh hiệu RPG của LifeLog.
 /// Mỗi bậc sở hữu chất liệu bề mặt, viền vát kim loại 2 lớp, họa tiết góc,
@@ -349,6 +350,11 @@ class _XpStreakCardState extends State<XpStreakCard>
         currentTier: currentTier,
       ),
     );
+  }
+
+  void _openStreakCalendar(BuildContext context) {
+    HapticFeedback.selectionClick();
+    showStreakCalendarSheet(context, summary: widget.summary);
   }
 
   AchievementStatus? get _equippedAchievement {
@@ -716,194 +722,215 @@ class _XpStreakCardState extends State<XpStreakCard>
                 ),
               ),
 
-              // HÀNG STREAK RỰC LỬA ĐỎ-CAM KIỂU DUOLINGO
-              Row(
-                children: [
-                  _DuolingoFlameBadge(
-                    active: summary.currentStreak > 0,
-                    pulse: flamePulse,
-                    isDarkSurface: darkCard,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              // HÀNG STREAK RỰC LỬA ĐỎ-CAM KIỂU DUOLINGO (chạm để mở Lịch Streak: streak / bỏ lỡ / đóng băng)
+              Tooltip(
+                message:
+                    'Xem lịch Streak (ngày streak, bỏ lỡ & đóng băng)${streakMood.isNotEmpty ? ' · $streakMood' : ''} · Kỷ lục: ${summary.bestStreak} ngày',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _openStreakCalendar(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
                       children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
+                        _DuolingoFlameBadge(
+                          active: summary.currentStreak > 0,
+                          pulse: flamePulse,
+                          isDarkSurface: darkCard,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              AnimatedCountText(
-                                value: summary.currentStreak,
-                                style: AppTheme.monoStyle(
-                                  fontSize: 18.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: summary.currentStreak > 0
-                                      ? (tier.usesDarkLuxurySurface
-                                          ? const Color(0xFFFF9F43)
-                                          : AppTheme.streakDuoRedOrange)
-                                      : primaryTextColor,
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    AnimatedCountText(
+                                      value: summary.currentStreak,
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 18.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: summary.currentStreak > 0
+                                            ? (tier.usesDarkLuxurySurface
+                                                ? const Color(0xFFFF9F43)
+                                                : AppTheme.streakDuoRedOrange)
+                                            : primaryTextColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'ngày streak',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: primaryTextColor,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'ngày streak',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: primaryTextColor,
+                              const SizedBox(height: 2),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.ac_unit_rounded,
+                                      size: 12,
+                                      color: tier.usesDarkLuxurySurface
+                                          ? AppTheme.aquaSplash
+                                          : AppTheme.aquaSplashDeep,
+                                    ),
+                                    const SizedBox(width: 3.5),
+                                    Text(
+                                      'Khiên băng: ${summary.streakFreezesAvailable}/2',
+                                      style: AppTheme.monoStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: tier.usesDarkLuxurySurface
+                                            ? AppTheme.aquaSplash
+                                            : AppTheme.aquaSplashDeep,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.calendar_month_rounded,
+                                      size: 11.5,
+                                      color: subTextColor,
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Tooltip(
-                          message:
-                              'Khiên băng bảo vệ (${summary.streakFreezesAvailable}/2): cứ mỗi 7 ngày liên tiếp tự tặng +1 khiên để cứu chuỗi nếu bạn lỡ quên 1 ngày.${streakMood.isNotEmpty ? ' Trạng thái: $streakMood' : ''} Kỷ lục cao nhất: ${summary.bestStreak} ngày.',
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.ac_unit_rounded,
-                                  size: 12,
-                                  color: tier.usesDarkLuxurySurface
-                                      ? AppTheme.aquaSplash
-                                      : AppTheme.aquaSplashDeep,
-                                ),
-                                const SizedBox(width: 3.5),
-                                Text(
-                                  'Khiên băng: ${summary.streakFreezesAvailable}/2',
-                                  style: AppTheme.monoStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: tier.usesDarkLuxurySurface
-                                        ? AppTheme.aquaSplash
-                                        : AppTheme.aquaSplashDeep,
+                        const SizedBox(width: 6),
+                        // 5 ô ngày Streak rực lửa đỏ-cam (gọn gàng không chèn chữ Streak)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: (summary.last7Days.length > 5
+                                  ? summary.last7Days
+                                      .sublist(summary.last7Days.length - 5)
+                                  : summary.last7Days)
+                              .map((day) {
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: Column(
+                                children: [
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 240),
+                                    width: 25,
+                                    height: 25,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      gradient: day.active
+                                          ? AppTheme.streakDuoGradient
+                                          : (day.isFrozen
+                                              ? AppTheme.aquaSplashGradient
+                                              : null),
+                                      color: (day.active || day.isFrozen)
+                                          ? null
+                                          : (tier.usesDarkLuxurySurface
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.10)
+                                              : (isDark
+                                                  ? AppTheme.darkBorder
+                                                  : const Color(0xFFFFF3ED))),
+                                      border: day.isToday
+                                          ? Border.all(
+                                              color: day.active
+                                                  ? AppTheme.streakDuoYellow
+                                                  : AppTheme.streakDuoRedOrange
+                                                      .withValues(alpha: 0.78),
+                                              width: 1.8,
+                                            )
+                                          : null,
+                                      boxShadow: day.active
+                                          ? [
+                                              BoxShadow(
+                                                color: AppTheme
+                                                    .streakDuoRedOrange
+                                                    .withValues(
+                                                  alpha: 0.30 +
+                                                      (day.isToday
+                                                          ? 0.14 * flamePulse
+                                                          : 0.0),
+                                                ),
+                                                blurRadius:
+                                                    day.isToday ? 10 : 6,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Center(
+                                      child: day.active
+                                          ? Transform.scale(
+                                              scale: day.isToday
+                                                  ? 0.94 + (0.12 * flamePulse)
+                                                  : 1.0,
+                                              child: const Icon(
+                                                Icons
+                                                    .local_fire_department_rounded,
+                                                size: 15,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : day.isFrozen
+                                              ? const Icon(
+                                                  Icons.shield_rounded,
+                                                  size: 14,
+                                                  color: Colors.white,
+                                                )
+                                              : Text(
+                                                  '·',
+                                                  style: TextStyle(
+                                                    color: tier
+                                                            .usesDarkLuxurySurface
+                                                        ? Colors.white38
+                                                        : Colors.grey.shade400,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    day.isToday
+                                        ? 'Nay'
+                                        : AppDateUtils.dayNumberOnly(
+                                            day.isoDate,
+                                          ),
+                                    style: AppTheme.monoStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: day.isToday
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: day.isToday
+                                          ? (tier.usesDarkLuxurySurface
+                                              ? const Color(0xFFFFB86C)
+                                              : AppTheme.streakDuoRedOrange)
+                                          : subTextColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  // 5 ô ngày Streak rực lửa đỏ-cam (gọn gàng không chèn chữ Streak)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: (summary.last7Days.length > 5
-                            ? summary.last7Days
-                                .sublist(summary.last7Days.length - 5)
-                            : summary.last7Days)
-                        .map((day) {
-                      return Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Column(
-                          children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 240),
-                              width: 25,
-                              height: 25,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                gradient: day.active
-                                    ? AppTheme.streakDuoGradient
-                                    : (day.isFrozen
-                                        ? AppTheme.aquaSplashGradient
-                                        : null),
-                                color: (day.active || day.isFrozen)
-                                    ? null
-                                    : (tier.usesDarkLuxurySurface
-                                        ? Colors.white.withValues(alpha: 0.10)
-                                        : (isDark
-                                            ? AppTheme.darkBorder
-                                            : const Color(0xFFFFF3ED))),
-                                border: day.isToday
-                                    ? Border.all(
-                                        color: day.active
-                                            ? AppTheme.streakDuoYellow
-                                            : AppTheme.streakDuoRedOrange
-                                                .withValues(alpha: 0.78),
-                                        width: 1.8,
-                                      )
-                                    : null,
-                                boxShadow: day.active
-                                    ? [
-                                        BoxShadow(
-                                          color: AppTheme.streakDuoRedOrange
-                                              .withValues(
-                                            alpha: 0.30 +
-                                                (day.isToday
-                                                    ? 0.14 * flamePulse
-                                                    : 0.0),
-                                          ),
-                                          blurRadius: day.isToday ? 10 : 6,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Center(
-                                child: day.active
-                                    ? Transform.scale(
-                                        scale: day.isToday
-                                            ? 0.94 + (0.12 * flamePulse)
-                                            : 1.0,
-                                        child: const Icon(
-                                          Icons.local_fire_department_rounded,
-                                          size: 15,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : day.isFrozen
-                                        ? const Icon(
-                                            Icons.shield_rounded,
-                                            size: 14,
-                                            color: Colors.white,
-                                          )
-                                        : Text(
-                                            '·',
-                                            style: TextStyle(
-                                              color: tier.usesDarkLuxurySurface
-                                                  ? Colors.white38
-                                                  : Colors.grey.shade400,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              day.isToday
-                                  ? 'Nay'
-                                  : AppDateUtils.dayNumberOnly(day.isoDate),
-                              style: AppTheme.monoStyle(
-                                fontSize: 9.5,
-                                fontWeight: day.isToday
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                color: day.isToday
-                                    ? (tier.usesDarkLuxurySurface
-                                        ? const Color(0xFFFFB86C)
-                                        : AppTheme.streakDuoRedOrange)
-                                    : subTextColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
+                ),
               ),
             ],
           ),

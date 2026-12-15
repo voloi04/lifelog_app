@@ -10,10 +10,13 @@ import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
 import '../models/activity_model.dart';
 import '../models/daily_todo_model.dart';
+import '../models/eisenhower_goal_model.dart';
 import '../models/gamification_model.dart';
 import '../models/journal_entry_model.dart';
 import '../models/life_goal_model.dart';
+import '../models/metric_model.dart';
 import '../models/moment_model.dart';
+import '../models/social_model.dart';
 import '../services/device_bridge_service.dart';
 import '../services/sound_feedback_service.dart';
 import 'premium_ui.dart';
@@ -93,6 +96,11 @@ class LifeLogWrappedStats {
     required List<JournalEntryModel> allJournalEntries,
     required List<MomentModel> allMoments,
     required List<LifeGoalModel> allLifeGoals,
+    List<EisenhowerGoalModel> allGoals = const <EisenhowerGoalModel>[],
+    List<MetricLogModel> allMetricLogs = const <MetricLogModel>[],
+    List<DisciplineGroupModel> disciplineGroups =
+        const <DisciplineGroupModel>[],
+    String? currentUid,
   }) {
     final prefix = month != null
         ? '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-'
@@ -105,11 +113,13 @@ class LifeLogWrappedStats {
     };
 
     int activityTotal = 0;
+    final periodActivityLogs = <ActivityLogModel>[];
     final perActivityCount = <String, int>{};
     for (final log in allActivityLogs) {
       if (!log.loggedDate.startsWith(prefix)) continue;
       final c = log.count > 0 ? log.count : 1;
       activityTotal += c;
+      periodActivityLogs.add(log);
       activeDays.add(log.loggedDate);
       perActivityCount[log.activityId] =
           (perActivityCount[log.activityId] ?? 0) + c;
@@ -129,6 +139,25 @@ class LifeLogWrappedStats {
       if (t.isCompleted && t.targetDate.startsWith(prefix)) {
         completedTodos += 1;
         activeDays.add(t.targetDate);
+      }
+    }
+
+    int completedGoals = 0;
+    for (final g in allGoals) {
+      if (g.isCompleted && g.completedAt != null) {
+        final iso = AppDateUtils.toIsoDate(g.completedAt!);
+        if (iso.startsWith(prefix)) {
+          completedGoals += 1;
+          activeDays.add(iso);
+        }
+      }
+    }
+
+    int metricLogsInPeriod = 0;
+    for (final ml in allMetricLogs) {
+      if (ml.recordedDate.startsWith(prefix)) {
+        metricLogsInPeriod += 1;
+        activeDays.add(ml.recordedDate);
       }
     }
 
@@ -173,11 +202,26 @@ class LifeLogWrappedStats {
       }
     }
 
-    final estimatedXp = activityTotal * 10 +
-        completedTodos * 15 +
-        journalCount * 12 +
-        momentsCount * 18 +
-        completedLifeGoals * 60;
+    if (currentUid != null && currentUid.isNotEmpty) {
+      for (final g in disciplineGroups) {
+        final dates = (g.memberCheckIns[currentUid] ?? const <String>[]).toSet();
+        for (final d in dates) {
+          if (d.startsWith(prefix)) {
+            activeDays.add(d);
+          }
+        }
+      }
+    }
+
+    final estimatedXp = GamificationSummary.computeLiveXp(
+      completedTodosCount: completedTodos,
+      allActivityLogs: periodActivityLogs,
+      completedGoalsCount: completedGoals,
+      metricLogsCount: metricLogsInPeriod,
+      journalEntriesCount: journalCount,
+      momentsCount: momentsCount,
+      completedLifeGoalsCount: completedLifeGoals,
+    );
 
     return LifeLogWrappedStats(
       year: year,
@@ -212,6 +256,10 @@ Future<void> showLifeLogWrappedSheet(
   required List<JournalEntryModel> allJournalEntries,
   required List<MomentModel> allMoments,
   required List<LifeGoalModel> allLifeGoals,
+  List<EisenhowerGoalModel> allGoals = const <EisenhowerGoalModel>[],
+  List<MetricLogModel> allMetricLogs = const <MetricLogModel>[],
+  List<DisciplineGroupModel> disciplineGroups = const <DisciplineGroupModel>[],
+  String? currentUid,
   int? initialYear,
   int? initialMonth,
 }) {
@@ -228,6 +276,10 @@ Future<void> showLifeLogWrappedSheet(
       allJournalEntries: allJournalEntries,
       allMoments: allMoments,
       allLifeGoals: allLifeGoals,
+      allGoals: allGoals,
+      allMetricLogs: allMetricLogs,
+      disciplineGroups: disciplineGroups,
+      currentUid: currentUid,
       initialYear: initialYear ?? DateTime.now().year,
       initialMonth: initialMonth ?? DateTime.now().month,
     ),
@@ -244,6 +296,10 @@ class _LifeLogWrappedSheetBody extends StatefulWidget {
     required this.allJournalEntries,
     required this.allMoments,
     required this.allLifeGoals,
+    this.allGoals = const <EisenhowerGoalModel>[],
+    this.allMetricLogs = const <MetricLogModel>[],
+    this.disciplineGroups = const <DisciplineGroupModel>[],
+    this.currentUid,
     required this.initialYear,
     required this.initialMonth,
   });
@@ -256,6 +312,10 @@ class _LifeLogWrappedSheetBody extends StatefulWidget {
   final List<JournalEntryModel> allJournalEntries;
   final List<MomentModel> allMoments;
   final List<LifeGoalModel> allLifeGoals;
+  final List<EisenhowerGoalModel> allGoals;
+  final List<MetricLogModel> allMetricLogs;
+  final List<DisciplineGroupModel> disciplineGroups;
+  final String? currentUid;
   final int initialYear;
   final int initialMonth;
 
@@ -396,7 +456,7 @@ class _LifeLogWrappedSheetBodyState extends State<_LifeLogWrappedSheetBody>
             ),
           ],
           text:
-              'LifeLog Wrapped · ${stats.periodLabel}: ${stats.activeDaysCount} ngày sống kỷ luật, +${stats.estimatedPeriodXp} XP!',
+              'LifeLog Wrapped · ${stats.periodLabel}: ${stats.activeDaysCount} tổng ngày hoạt động, +${stats.estimatedPeriodXp} XP!',
         ),
       );
     } catch (_) {
@@ -424,6 +484,10 @@ class _LifeLogWrappedSheetBodyState extends State<_LifeLogWrappedSheetBody>
       allJournalEntries: widget.allJournalEntries,
       allMoments: widget.allMoments,
       allLifeGoals: widget.allLifeGoals,
+      allGoals: widget.allGoals,
+      allMetricLogs: widget.allMetricLogs,
+      disciplineGroups: widget.disciplineGroups,
+      currentUid: widget.currentUid,
     );
     final level = widget.gamification?.level ?? 1;
     final tier = RankTierVisual.forLevel(level);
@@ -891,7 +955,7 @@ class _LifeLogWrappedSheetBodyState extends State<_LifeLogWrappedSheetBody>
                                                     ),
                                                   ),
                                                   Text(
-                                                    'Ngày sống kỷ luật',
+                                                    'Tổng ngày hoạt động',
                                                     style: TextStyle(
                                                       fontSize: 12,
                                                       fontWeight:

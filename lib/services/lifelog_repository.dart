@@ -2785,11 +2785,13 @@ class LifeLogRepository {
     }
     MomentPhotoCache.instance.clear();
 
-    // Đặt lại XP đã bảo lưu khi xóa về 0 để khởi đầu sạch ở Cấp 1 · 0 XP
+    // Đặt lại XP đã bảo lưu khi xóa & thứ tự phần về mặc định để khởi đầu sạch ở Cấp 1 · 0 XP
     try {
       await _userDoc.set(
         {
           'bankedXp': 0,
+          'permanentNoteTabOrder': <String>[],
+          'lifeGoalTabOrder': <String>[],
           'updatedAt': FieldValue.serverTimestamp(),
         },
         SetOptions(merge: true),
@@ -2810,6 +2812,54 @@ class LifeLogRepository {
     } catch (_) {}
 
     return refsToDelete.length;
+  }
+
+  /// Theo dõi thứ tự toàn bộ các Phần Ghi chú Vĩnh viễn (gồm cả "Ghi chú chung" mặc định).
+  Stream<List<String>> watchPermanentNoteTabOrder() {
+    return _userDoc.snapshots().map((snap) {
+      final raw = snap.data()?['permanentNoteTabOrder'];
+      if (raw is List) {
+        return raw
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+      return const <String>[];
+    });
+  }
+
+  Future<void> savePermanentNoteTabOrder(List<String> tabOrder) async {
+    await _userDoc.set(
+      {
+        'permanentNoteTabOrder': tabOrder,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Theo dõi thứ tự toàn bộ các Phần Mục tiêu Cuộc đời (gồm cả 4 phần mặc định).
+  Stream<List<String>> watchLifeGoalTabOrder() {
+    return _userDoc.snapshots().map((snap) {
+      final raw = snap.data()?['lifeGoalTabOrder'];
+      if (raw is List) {
+        return raw
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+      return const <String>[];
+    });
+  }
+
+  Future<void> saveLifeGoalTabOrder(List<String> tabOrder) async {
+    await _userDoc.set(
+      {
+        'lifeGoalTabOrder': tabOrder,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
   }
 
   /// Theo dõi quỹ XP vĩnh viễn đã bảo lưu khi xóa dữ liệu cũ (`users/{uid}.bankedXp`),

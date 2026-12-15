@@ -5221,6 +5221,8 @@ void main() {
       expect(starredEvents.first.$2, isTrue);
       expect(find.text('Đánh sao (1)'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Đánh sao (1)'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Đánh sao (1)'));
       await tester.pumpAndSettle();
       final vaultList = find.byType(ListView);
@@ -5751,6 +5753,8 @@ void main() {
       expect(starredCalls.length, 1);
       expect(starredCalls.first, ('n-a', true));
 
+      await tester.ensureVisible(find.text('Đánh sao (1)'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Đánh sao (1)'));
       await tester.pumpAndSettle();
       expect(find.text('Alpha Bí kíp'), findsOneWidget);
@@ -6138,15 +6142,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ReorderableListView), findsWidgets);
 
-      // 3. Bấm đánh sao trên mục tiêu đầu tiên (Alpha Đọc 30 cuốn sách kinh điển) -> lọc Đánh sao (1)
+      // 3. Mặc định sắp xếp là "Cũ nhất" (viết trước hiện trước -> g-done 01/11 đứng đầu!)
+      expect(find.text('Cũ nhất'), findsOneWidget);
       await tester.tap(find.byTooltip('Đánh dấu sao mục tiêu').first);
       await tester.pumpAndSettle();
       expect(starredLifeCalls.length, 1);
-      expect(starredLifeCalls.first, ('g-alpha', true));
+      expect(starredLifeCalls.first, ('g-done', true));
 
+      await tester.ensureVisible(find.text('Đánh sao (1)'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Đánh sao (1)'));
       await tester.pumpAndSettle();
-      expect(find.text('Alpha Đọc 30 cuốn sách kinh điển'), findsOneWidget);
+      expect(find.text('Hoàn thành bằng lái xe B2'), findsOneWidget);
       expect(find.text('Zeta Chạy marathon 42km'), findsNothing);
 
       // 4. Lọc "Có lộ trình" -> chỉ hiện Zeta Chạy marathon 42km
@@ -6181,6 +6188,193 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Zeta Chạy marathon 42km'), findsNothing);
       expect(find.text('Xóa bộ lọc mục tiêu'), findsOneWidget);
+    },
+  );
+
+  test(
+    'v1.3.0 Default + custom section tab order persists dragged default tabs & places brand-new section first',
+    () {
+      final noteSections = [
+        PermanentNoteSectionModel(
+          id: 'n-old',
+          title: 'Học tập',
+          colorHex: '#14B8A6',
+          createdAt: DateTime(2026, 1, 1),
+        ),
+        PermanentNoteSectionModel(
+          id: 'n-new',
+          title: 'Ý tưởng mới',
+          colorHex: '#0EA5E9',
+          createdAt: DateTime(2026, 12, 15),
+        ),
+      ];
+      // Người dùng đã kéo "Ghi chú chung" ra sau "Học tập", rồi tạo thêm "Ý tưởng mới"
+      final resolvedNotes = PermanentNoteSectionModel.resolveTabOrder(
+        customSections: noteSections,
+        savedOrder: const ['n-old', PermanentNoteSectionModel.kGeneralTabId],
+      );
+      expect(
+        resolvedNotes,
+        ['n-new', 'n-old', PermanentNoteSectionModel.kGeneralTabId],
+      );
+
+      final lifeSections = [
+        LifeGoalSectionModel(
+          id: 'l-fin',
+          title: 'Tài chính',
+          colorHex: '#F59E0B',
+          createdAt: DateTime(2026, 2, 1),
+        ),
+        LifeGoalSectionModel(
+          id: 'l-travel',
+          title: 'Du lịch',
+          colorHex: '#EC4899',
+          createdAt: DateTime(2026, 12, 15),
+        ),
+      ];
+      final resolvedLife = LifeGoalSectionModel.resolveTabOrder(
+        customSections: lifeSections,
+        savedOrder: [
+          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.year),
+          'l-fin',
+          LifeGoalSectionModel.kAllTabId,
+          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm),
+          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.lifetime),
+        ],
+      );
+      expect(resolvedLife.first, 'l-travel');
+      expect(
+        resolvedLife[1],
+        LifeGoalSectionModel.categoryTabId(LifeGoalCategory.year),
+      );
+      expect(resolvedLife[2], 'l-fin');
+      expect(resolvedLife[3], LifeGoalSectionModel.kAllTabId);
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 Tapping Streak on XpStreakCard opens Duolingo-style Streak Calendar with active, frozen & missed days',
+    (tester) async {
+      // 7 ngày liên tiếp (01..07/12) tặng +1 Khiên băng, lỡ 08/12 (đóng băng!),
+      // hoạt động 09/12, lỡ 10/12 (hết khiên -> bỏ lỡ!), hoạt động 11..15/12 (5 ngày streak)
+      final activeSet = <String>{
+        '2026-12-01',
+        '2026-12-02',
+        '2026-12-03',
+        '2026-12-04',
+        '2026-12-05',
+        '2026-12-06',
+        '2026-12-07',
+        '2026-12-09',
+        '2026-12-11',
+        '2026-12-12',
+        '2026-12-13',
+        '2026-12-14',
+        '2026-12-15',
+      };
+      final now = DateTime(2026, 12, 15);
+      final summary = GamificationSummary.compute(
+        totalXp: 420,
+        activeDateSet: activeSet,
+        nowOverride: now,
+      );
+
+      expect(summary.classifyDate('2026-12-15', nowOverride: now),
+          StreakCalendarDayState.active);
+      expect(summary.classifyDate('2026-12-08', nowOverride: now),
+          StreakCalendarDayState.frozen);
+      expect(summary.classifyDate('2026-12-10', nowOverride: now),
+          StreakCalendarDayState.missed);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: XpStreakCard(summary: summary),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Chạm hàng Streak để mở Lịch Streak kiểu Duolingo
+      await tester.tap(find.text('ngày streak'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('5 ngày Streak'), findsOneWidget);
+      expect(find.text('Đóng băng'), findsWidgets);
+      expect(find.text('Bỏ lỡ'), findsWidgets);
+      expect(find.text('Tổng tích cực'), findsOneWidget);
+      expect(find.text('13 ngày'), findsOneWidget);
+    },
+  );
+
+  test(
+    'v1.3.0 Wrapped activeDaysCount includes Matrix, Metrics & Group check-ins matching StatsTab',
+    () {
+      // 5 ngày từ Todo (11..15/12) + 1 ngày chỉ có Chỉ số (09/12) = 6 ngày tổng hoạt động (trong khi streak = 5)
+      final wrapped = LifeLogWrappedStats.compute(
+        year: 2026,
+        month: 12,
+        activities: const [],
+        allActivityLogs: const [],
+        allTodos: const [
+          DailyTodoModel(
+            id: 't1',
+            title: 'Việc 1',
+            targetDate: '2026-12-11',
+            isCompleted: true,
+          ),
+          DailyTodoModel(
+            id: 't2',
+            title: 'Việc 2',
+            targetDate: '2026-12-12',
+            isCompleted: true,
+          ),
+          DailyTodoModel(
+            id: 't3',
+            title: 'Việc 3',
+            targetDate: '2026-12-13',
+            isCompleted: true,
+          ),
+          DailyTodoModel(
+            id: 't4',
+            title: 'Việc 4',
+            targetDate: '2026-12-14',
+            isCompleted: true,
+          ),
+          DailyTodoModel(
+            id: 't5',
+            title: 'Việc 5',
+            targetDate: '2026-12-15',
+            isCompleted: true,
+          ),
+        ],
+        allJournalEntries: const [],
+        allMoments: const [],
+        allLifeGoals: const [],
+        allMetricLogs: const [
+          MetricLogModel(
+            id: 'ml-1',
+            metricId: 'm-weight',
+            value: 65.0,
+            recordedDate: '2026-12-09',
+          ),
+        ],
+        allGoals: [
+          EisenhowerGoalModel(
+            id: 'eg-1',
+            title: 'Xong dự án',
+            quadrant: EisenhowerQuadrant.doFirst,
+            isCompleted: true,
+            completedAt: DateTime(2026, 12, 8),
+          ),
+        ],
+      );
+      expect(wrapped.activeDaysCount, 7);
+      // 5 todos (50) + 1 metric (5) + 1 eisenhower goal (15) = 70 XP
+      expect(wrapped.estimatedPeriodXp, 70);
     },
   );
 }

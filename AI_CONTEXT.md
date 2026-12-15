@@ -47,7 +47,7 @@ lifelog_app/
 
 ## 3. Firestore Data Tree (Tách tuyệt đối theo `users/{uid}`)
 - `usernames/{username}`: `{ username, email, uid, updatedAt }` (`allow get: if true`, cấm `list` để tra cứu đăng nhập bằng Username)
-- `users/{uid}`: `{ displayName, username?, usernameUpdatedAt?, birthDate?, email, photoUrl, isAdmin (default true), seeded, bankedXp? (int >= 0 — quỹ XP vĩnh viễn bảo lưu khi xóa dữ liệu cũ, đặt lại 0 khi Reset), createdAt, updatedAt }`
+- `users/{uid}`: `{ displayName, username?, usernameUpdatedAt?, birthDate?, email, photoUrl, isAdmin (default true), seeded, bankedXp? (int >= 0 — quỹ XP vĩnh viễn bảo lưu khi xóa dữ liệu cũ, đặt lại 0 khi Reset), permanentNoteTabOrder? (List<String> — thứ tự kéo-thả cả phần mặc định & tùy chỉnh), lifeGoalTabOrder? (List<String>), createdAt, updatedAt }`
 - `users/{uid}/quotes/{id}`: `{ content (<=300), author (<=80), explanation? (<=600), deletedAt? (Timestamp — xóa mềm lần 1 vào mục Khôi phục), createdAt, updatedAt? }`
 - `users/{uid}/dismissed_system_quotes/{quoteId}`: `{ dismissedAt, permanent (false = ở Khôi phục, true = đã xóa vĩnh viễn lần 2), permanentlyDeletedAt? }`
 - `users/{uid}/system_quote_explanations/{quoteId}`: `{ explanation (<=600), updatedAt }` (ghi đè lời giải thích cá nhân cho 28 câu mặc định; đã đăng ký trong `backupCollectionNames`)

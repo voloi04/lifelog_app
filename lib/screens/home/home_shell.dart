@@ -108,8 +108,10 @@ class _HomeShellState extends State<HomeShell>
   List<JournalEntryModel> _journalEntries = const [];
   List<FutureLetterModel> _futureLetters = const [];
   List<PermanentNoteSectionModel> _permanentNoteSections = const [];
+  List<String> _permanentNoteTabOrder = const [];
   List<PermanentNoteModel> _permanentNotes = const [];
   List<LifeGoalSectionModel> _lifeGoalSections = const [];
+  List<String> _lifeGoalTabOrder = const [];
   List<LifeGoalModel> _lifeGoals = const [];
   List<MomentModel> _moments = const [];
   List<FriendshipModel> _friendships = const [];
@@ -295,6 +297,16 @@ class _HomeShellState extends State<HomeShell>
     _subs.add(
       _repo.watchBankedXp().listen((xp) {
         if (mounted) setState(() => _bankedXp = xp);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchPermanentNoteTabOrder().listen((order) {
+        if (mounted) setState(() => _permanentNoteTabOrder = order);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchLifeGoalTabOrder().listen((order) {
+        if (mounted) setState(() => _lifeGoalTabOrder = order);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -1920,8 +1932,10 @@ class _HomeShellState extends State<HomeShell>
         journalEntries: _journalEntries,
         futureLetters: _futureLetters,
         permanentNoteSections: _permanentNoteSections,
+        permanentNoteTabOrder: _permanentNoteTabOrder,
         permanentNotes: _permanentNotes,
         lifeGoalSections: _lifeGoalSections,
+        lifeGoalTabOrder: _lifeGoalTabOrder,
         lifeGoals: _lifeGoals,
         onAddJournalEntry: ({
           required content,
@@ -1987,30 +2001,52 @@ class _HomeShellState extends State<HomeShell>
               _permanentNoteSections.map((s) => s.sortOrder),
             ),
           );
+          final currentResolved = PermanentNoteSectionModel.resolveTabOrder(
+            customSections: _permanentNoteSections,
+            savedOrder: _permanentNoteTabOrder,
+          );
+          final nextOrder = <String>[
+            id,
+            ...currentResolved.where((e) => e != id),
+          ];
+          if (mounted) {
+            setState(() => _permanentNoteTabOrder = nextOrder);
+          }
+          await _repo.savePermanentNoteTabOrder(nextOrder);
           _showNotice(
             'Đã tạo phần ghi chú "$title"!',
             color: AppTheme.accentTeal,
           );
           return id;
         },
-        onReorderPermanentNoteSections: (orderedIds) async {
+        onReorderPermanentNoteSections: (orderedTabIds) async {
+          final customIds = orderedTabIds
+              .where((id) => id != PermanentNoteSectionModel.kGeneralTabId)
+              .toList();
           final byId = <String, PermanentNoteSectionModel>{
             for (final s in _permanentNoteSections) s.id: s,
           };
-          final reordered = <PermanentNoteSectionModel>[];
-          for (int i = 0; i < orderedIds.length; i++) {
-            final sec = byId.remove(orderedIds[i]);
+          final reorderedCustom = <PermanentNoteSectionModel>[];
+          for (int i = 0; i < customIds.length; i++) {
+            final sec = byId.remove(customIds[i]);
             if (sec != null) {
-              reordered.add(sec.copyWith(sortOrder: i));
+              reorderedCustom.add(sec.copyWith(sortOrder: i));
             }
           }
           for (final rest in byId.values) {
-            reordered.add(rest.copyWith(sortOrder: reordered.length));
+            reorderedCustom.add(rest.copyWith(sortOrder: reorderedCustom.length));
           }
-          setState(() => _permanentNoteSections = reordered);
-          await _repo.reorderPermanentNoteSections(
-            reordered.map((s) => s.id).toList(),
-          );
+          setState(() {
+            _permanentNoteTabOrder = orderedTabIds;
+            _permanentNoteSections = reorderedCustom;
+          });
+          await Future.wait([
+            _repo.savePermanentNoteTabOrder(orderedTabIds),
+            if (reorderedCustom.isNotEmpty)
+              _repo.reorderPermanentNoteSections(
+                reorderedCustom.map((s) => s.id).toList(),
+              ),
+          ]);
         },
         onUpdatePermanentNoteSection: ({
           required sectionId,
@@ -2180,30 +2216,52 @@ class _HomeShellState extends State<HomeShell>
               _lifeGoalSections.map((s) => s.sortOrder),
             ),
           );
+          final currentResolved = LifeGoalSectionModel.resolveTabOrder(
+            customSections: _lifeGoalSections,
+            savedOrder: _lifeGoalTabOrder,
+          );
+          final nextOrder = <String>[
+            id,
+            ...currentResolved.where((e) => e != id),
+          ];
+          if (mounted) {
+            setState(() => _lifeGoalTabOrder = nextOrder);
+          }
+          await _repo.saveLifeGoalTabOrder(nextOrder);
           _showNotice(
             'Đã tạo phần mục tiêu "$title"!',
             color: AppTheme.primaryDeep,
           );
           return id;
         },
-        onReorderLifeGoalSections: (orderedIds) async {
+        onReorderLifeGoalSections: (orderedTabIds) async {
+          final builtInSet = LifeGoalSectionModel.builtInTabIds.toSet();
+          final customIds =
+              orderedTabIds.where((id) => !builtInSet.contains(id)).toList();
           final byId = <String, LifeGoalSectionModel>{
             for (final s in _lifeGoalSections) s.id: s,
           };
-          final reordered = <LifeGoalSectionModel>[];
-          for (int i = 0; i < orderedIds.length; i++) {
-            final sec = byId.remove(orderedIds[i]);
+          final reorderedCustom = <LifeGoalSectionModel>[];
+          for (int i = 0; i < customIds.length; i++) {
+            final sec = byId.remove(customIds[i]);
             if (sec != null) {
-              reordered.add(sec.copyWith(sortOrder: i));
+              reorderedCustom.add(sec.copyWith(sortOrder: i));
             }
           }
           for (final rest in byId.values) {
-            reordered.add(rest.copyWith(sortOrder: reordered.length));
+            reorderedCustom.add(rest.copyWith(sortOrder: reorderedCustom.length));
           }
-          setState(() => _lifeGoalSections = reordered);
-          await _repo.reorderLifeGoalSections(
-            reordered.map((s) => s.id).toList(),
-          );
+          setState(() {
+            _lifeGoalTabOrder = orderedTabIds;
+            _lifeGoalSections = reorderedCustom;
+          });
+          await Future.wait([
+            _repo.saveLifeGoalTabOrder(orderedTabIds),
+            if (reorderedCustom.isNotEmpty)
+              _repo.reorderLifeGoalSections(
+                reorderedCustom.map((s) => s.id).toList(),
+              ),
+          ]);
         },
         onUpdateLifeGoalSection: ({
           required sectionId,

@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Một phần (thư mục / chủ đề) trong Ghi chú Vĩnh viễn, ví dụ: "Học tập", "Ý tưởng", "Tài chính"...
 class PermanentNoteSectionModel {
+  static const String kGeneralTabId = '__general__';
+
   const PermanentNoteSectionModel({
     required this.id,
     required this.title,
@@ -65,6 +67,42 @@ class PermanentNoteSectionModel {
       return a.id.compareTo(b.id);
     });
     return sorted;
+  }
+
+  /// Hợp nhất thứ tự toàn bộ thanh Phần Ghi chú (bao gồm cả "Ghi chú chung" mặc định
+  /// và các Phần tùy chỉnh):
+  /// - Tôn trọng thứ tự người dùng đã giữ-kéo (`savedOrder`).
+  /// - Phần tùy chỉnh mới tạo chưa có trong `savedOrder` luôn xuất hiện lên đầu.
+  static List<String> resolveTabOrder({
+    required List<PermanentNoteSectionModel> customSections,
+    List<String> savedOrder = const <String>[],
+  }) {
+    final sortedCustom = sortSections(customSections);
+    final customIds = sortedCustom.map((s) => s.id).toList();
+    final validIds = <String>{kGeneralTabId, ...customIds};
+
+    if (savedOrder.isEmpty) {
+      return <String>[kGeneralTabId, ...customIds];
+    }
+
+    final seen = <String>{};
+    final existingOrdered = <String>[];
+    for (final rawId in savedOrder) {
+      final id = rawId.trim();
+      if (id.isNotEmpty && validIds.contains(id) && seen.add(id)) {
+        existingOrdered.add(id);
+      }
+    }
+
+    final newlyAddedCustom = <String>[
+      for (final id in customIds)
+        if (!seen.contains(id)) id,
+    ];
+    final result = <String>[...newlyAddedCustom, ...existingOrdered];
+    if (!seen.contains(kGeneralTabId)) {
+      result.insert(newlyAddedCustom.length, kGeneralTabId);
+    }
+    return result;
   }
 
   factory PermanentNoteSectionModel.fromDoc(
