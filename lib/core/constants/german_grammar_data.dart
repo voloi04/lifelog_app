@@ -1,9 +1,10 @@
 import '../../models/study_model.dart';
 import 'german_grammar_b2_c1.dart';
+import 'german_grammar_c2.dart';
 
-/// Giáo trình Ngữ pháp Tiếng Đức trọn bộ **24 bài từ A1 → A2 → B1 → B2 → C1** (72 câu bài tập),
+/// Giáo trình Ngữ pháp Tiếng Đức trọn bộ **27 bài từ A1 → A2 → B1 → B2 → C1 → C2** (81 câu bài tập),
 /// mỗi bài gồm: công thức cốt lõi, bảng tóm tắt trực quan, ví dụ có phát âm `de-DE`,
-/// lưu ý tránh sai thường gặp & bộ 3 câu mini-quiz kiểm tra hiểu bài ngay lập tức.
+/// lưu ý tránh sai thường gặp & bộ 3 câu mini-quiz kiểm tra hiểu bài ngay lập tức (Admin có thể tùy chỉnh).
 abstract final class GermanGrammarCatalog {
   static const List<GermanGrammarLesson> _a1ToB1Lessons = <GermanGrammarLesson>[
     // =========================================================================
@@ -1058,7 +1059,11 @@ abstract final class GermanGrammarCatalog {
 
   static final List<GermanGrammarLesson> lessons =
       List<GermanGrammarLesson>.unmodifiable(
-    <GermanGrammarLesson>[..._a1ToB1Lessons, ...kGermanGrammarLessonsB2C1],
+    <GermanGrammarLesson>[
+      ..._a1ToB1Lessons,
+      ...kGermanGrammarLessonsB2C1,
+      ...kGermanGrammarLessonsC2,
+    ],
   );
 
   static List<GermanGrammarLesson> lessonsForLevel(GermanCefrLevel? level) {

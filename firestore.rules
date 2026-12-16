@@ -151,6 +151,12 @@ service cloud.firestore {
       allow create, update, delete: if isAdminUser();
     }
 
+    // Cấu hình Trò chơi & Câu hỏi Học Tiếng Đức do Admin tùy chỉnh đồng bộ toàn hệ thống
+    match /study_system_config/{docId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdminUser();
+    }
+
     // Hộp thư hỗ trợ từ Người dùng gửi tới toàn bộ Admin (theo dõi Admin đã đọc & Done)
     match /admin_support_messages/{msgId} {
       allow create: if isSignedIn()

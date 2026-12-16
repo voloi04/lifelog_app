@@ -13,6 +13,8 @@ import '../../services/sound_feedback_service.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/global_search_sheet.dart';
 import '../../widgets/premium_ui.dart';
+import 'study_admin_config_sheet.dart';
+import 'study_custom_editor_sheet.dart';
 import 'study_practice_sheet.dart';
 
 /// Bảng màu Quốc kỳ Đức **Schwarz · Rot · Gold** (Đen · Đỏ · Vàng kim) cho toàn trang Học Tiếng Đức.
@@ -25,6 +27,7 @@ enum _StudySubView { vocab, games, grammar }
 
 enum _VocabFilter {
   all('Tất cả'),
+  customOnly('Từ tự tạo'),
   der('der'),
   die('die'),
   das('das'),
@@ -43,10 +46,10 @@ enum _VocabFilter {
 }
 
 enum _VocabSort {
-  curriculum('Giáo trình (A1 → C1)'),
+  curriculum('Giáo trình (A1 → C2)'),
   alphaAsc('Chữ cái A → Z'),
   alphaDesc('Chữ cái Z → A'),
-  levelDesc('Trình độ C1 → A1'),
+  levelDesc('Trình độ C2 → A1'),
   dueFirst('Ưu tiên Cần ôn (SRS)'),
   starredFirst('Ưu tiên Đánh sao');
 
@@ -64,8 +67,8 @@ enum _GrammarStatusFilter {
 }
 
 enum _GrammarSort {
-  orderAsc('Lộ trình Bài 1 → 24'),
-  levelDesc('Nâng cao C1 → A1'),
+  orderAsc('Lộ trình Bài 1 → 27'),
+  levelDesc('Nâng cao C2 → A1'),
   todoFirst('Chưa học lên đầu'),
   doneFirst('Đã xong lên đầu');
 
@@ -77,31 +80,46 @@ enum _GameDeckScope {
   levelOrTopic('Theo trình độ / Chủ đề đang chọn'),
   dueOnly('Chỉ từ cần ôn (SRS)'),
   starredOnly('Chỉ từ đã đánh sao'),
-  allCurriculum('Toàn bộ giáo trình A1–C1');
+  allCurriculum('Toàn bộ giáo trình A1–C2');
 
   const _GameDeckScope(this.label);
   final String label;
 }
 
-/// Trang **Học Tiếng Đức (Deutsch Studio — A1 → C1)** phong cách Quốc kỳ Đức **Schwarz · Rot · Gold**:
-/// - Giáo trình Tiếng Đức tích hợp sẵn **28 chủ đề · 614 từ vựng chuẩn Goethe A1 → C1** (không nhập tay).
-/// - **Sắp xếp & Lọc chuyên sâu** cho cả Từ vựng lẫn **24 bài Ngữ pháp A1 → C1** (72 câu mini-quiz).
-/// - **Đấu trường 5 chế độ chơi & kiểm tra từ vựng**: Săn mạo từ `der/die/das`, Ghép cặp 60s,
-///   Flashcard 3D SRS, Xem nghĩa gõ chữ Đức và Trắc nghiệm & Chế độ Nghe.
+/// Trang **Học Tiếng Đức (Deutsch Studio — A1 → C2)** phong cách Quốc kỳ Đức **Schwarz · Rot · Gold**:
+/// - Giáo trình Tiếng Đức tích hợp sẵn **40 chủ đề · 870 từ vựng chuẩn Goethe A1 → C2** (nhiều chủ đề Công nghệ & Đời sống)
+///   kết hợp **thêm Chủ đề & Từ vựng thủ công** hỗ trợ nhiều nghĩa & nhiều câu ghép/ví dụ.
+/// - **Sắp xếp & Lọc chuyên sâu** cho cả Từ vựng lẫn **27 bài Ngữ pháp A1 → C2** (81 câu mini-quiz).
+/// - **Đấu trường 5 chế độ chơi & Quản trị Admin** tùy chỉnh luật game, câu hỏi thử thách & câu hỏi ngữ pháp.
 class StudyTab extends StatefulWidget {
   const StudyTab({
     super.key,
     required this.progress,
     required this.sessions,
+    this.customTopics = const <GermanTopic>[],
+    this.customWords = const <GermanVocabWord>[],
+    this.adminConfig = GermanStudyAdminConfig.defaults,
+    this.isAdmin = false,
     required this.onToggleWordStar,
     required this.onReviewWord,
     required this.onToggleGrammarCompleted,
     required this.onCompletePracticeSession,
+    this.onCreateCustomTopic,
+    this.onUpdateCustomTopic,
+    this.onDeleteCustomTopic,
+    this.onCreateCustomWord,
+    this.onUpdateCustomWord,
+    this.onDeleteCustomWord,
+    this.onSaveAdminConfig,
     this.onSpeak,
   });
 
   final GermanStudyProgress progress;
   final List<StudyPracticeSessionModel> sessions;
+  final List<GermanTopic> customTopics;
+  final List<GermanVocabWord> customWords;
+  final GermanStudyAdminConfig adminConfig;
+  final bool isAdmin;
   final Future<void> Function(String wordId) onToggleWordStar;
   final Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)
       onReviewWord;
@@ -113,6 +131,13 @@ class StudyTab extends StatefulWidget {
     required int score,
     String? topicId,
   }) onCompletePracticeSession;
+  final Future<void> Function(GermanTopic topic)? onCreateCustomTopic;
+  final Future<void> Function(GermanTopic topic)? onUpdateCustomTopic;
+  final Future<void> Function(String topicId)? onDeleteCustomTopic;
+  final Future<void> Function(GermanVocabWord word)? onCreateCustomWord;
+  final Future<void> Function(GermanVocabWord word)? onUpdateCustomWord;
+  final Future<void> Function(String wordId)? onDeleteCustomWord;
+  final Future<void> Function(GermanStudyAdminConfig config)? onSaveAdminConfig;
   final Future<void> Function(String text, {double rate})? onSpeak;
 
   @override
@@ -179,12 +204,35 @@ class _StudyTabState extends State<StudyTab>
     );
   }
 
-  List<GermanTopic> get _visibleTopics =>
-      GermanCurriculum.topicsForLevel(_selectedLevel);
+  List<GermanTopic> get _allTopics =>
+      GermanCurriculum.allTopicsWith(widget.customTopics);
+
+  List<GermanVocabWord> get _allWords =>
+      GermanCurriculum.allWordsWith(widget.customWords);
+
+  GermanTopic? _findTopicById(String id) {
+    for (final t in _allTopics) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  List<GermanVocabWord> _wordsForLevel(GermanCefrLevel? level) {
+    if (level == null) return _allWords;
+    return _allWords.where((w) => w.cefrLevel == level).toList();
+  }
+
+  List<GermanVocabWord> _wordsForTopic(String topicId) =>
+      _allWords.where((w) => w.topicId == topicId).toList();
+
+  List<GermanTopic> get _visibleTopics {
+    if (_selectedLevel == null) return _allTopics;
+    return _allTopics.where((t) => t.cefrLevel == _selectedLevel).toList();
+  }
 
   GermanTopic? get _activeTopic {
     if (_selectedTopicId == null) return null;
-    final topic = GermanCurriculum.topicById(_selectedTopicId!);
+    final topic = _findTopicById(_selectedTopicId!);
     if (topic == null) return null;
     if (_selectedLevel != null && topic.cefrLevel != _selectedLevel) {
       return null;
@@ -194,8 +242,8 @@ class _StudyTabState extends State<StudyTab>
 
   List<GermanVocabWord> get _baseScopedWords {
     final topic = _activeTopic;
-    if (topic != null) return GermanCurriculum.wordsForTopic(topic.id);
-    return GermanCurriculum.wordsForLevel(_selectedLevel);
+    if (topic != null) return _wordsForTopic(topic.id);
+    return _wordsForLevel(_selectedLevel);
   }
 
   List<GermanVocabWord> get _filteredAndSortedVocab {
@@ -204,6 +252,9 @@ class _StudyTabState extends State<StudyTab>
     final filtered = _baseScopedWords.where((w) {
       switch (_vocabFilter) {
         case _VocabFilter.all:
+          break;
+        case _VocabFilter.customOnly:
+          if (!w.isCustom) return false;
           break;
         case _VocabFilter.der:
           if (w.article != GermanArticle.der) return false;
@@ -369,15 +420,11 @@ class _StudyTabState extends State<StudyTab>
       case _GameDeckScope.levelOrTopic:
         return _baseScopedWords;
       case _GameDeckScope.dueOnly:
-        return GermanCurriculum.words
-            .where((w) => widget.progress.isDue(w.id, now))
-            .toList();
+        return _allWords.where((w) => widget.progress.isDue(w.id, now)).toList();
       case _GameDeckScope.starredOnly:
-        return GermanCurriculum.words
-            .where((w) => widget.progress.isStarred(w.id))
-            .toList();
+        return _allWords.where((w) => widget.progress.isStarred(w.id)).toList();
       case _GameDeckScope.allCurriculum:
-        return GermanCurriculum.words;
+        return _allWords;
     }
   }
 
@@ -391,13 +438,13 @@ class _StudyTabState extends State<StudyTab>
         if (_selectedLevel != null) {
           return 'Trình độ ${_selectedLevel!.fullLabel}';
         }
-        return 'Toàn bộ Tiếng Đức A1–C1';
+        return 'Toàn bộ Tiếng Đức A1–C2';
       case _GameDeckScope.dueOnly:
         return 'Từ cần ôn hôm nay (SRS)';
       case _GameDeckScope.starredOnly:
         return 'Từ vựng đã đánh sao';
       case _GameDeckScope.allCurriculum:
-        return 'Toàn bộ giáo trình A1–C1';
+        return 'Toàn bộ giáo trình A1–C2';
     }
   }
 
@@ -413,7 +460,7 @@ class _StudyTabState extends State<StudyTab>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Chưa có từ vựng nào trong phạm vi này — hãy chọn Trình độ/Chủ đề hoặc đánh sao vài từ trước nhé!',
+            'Chưa có từ vựng nào trong phạm vi này — hãy chọn Trình độ/Chủ đề hoặc thêm từ trước nhé!',
           ),
         ),
       );
@@ -426,6 +473,8 @@ class _StudyTabState extends State<StudyTab>
       words: pool,
       initialMode: mode,
       progress: widget.progress,
+      adminConfig: widget.adminConfig,
+      allAvailableWords: _allWords,
       onReviewWord: widget.onReviewWord,
       onSessionComplete: (finishedMode, total, correct, score) async {
         await widget.onCompletePracticeSession(
@@ -437,6 +486,69 @@ class _StudyTabState extends State<StudyTab>
         );
       },
       onSpeak: _speakGerman,
+    );
+  }
+
+  Future<void> _openCreateTopicSheet({GermanTopic? existing}) async {
+    if (existing == null && widget.onCreateCustomTopic == null) return;
+    if (existing != null && widget.onUpdateCustomTopic == null) return;
+    await showCustomGermanTopicSheet(
+      context: context,
+      existing: existing,
+      initialLevel: _selectedLevel ?? GermanCefrLevel.a1,
+      onSave: (topic) async {
+        if (existing == null) {
+          await widget.onCreateCustomTopic?.call(topic);
+        } else {
+          await widget.onUpdateCustomTopic?.call(topic);
+        }
+      },
+      onDelete: existing != null && widget.onDeleteCustomTopic != null
+          ? (id) async {
+              await widget.onDeleteCustomTopic!(id);
+              if (mounted && _selectedTopicId == id) {
+                setState(() => _selectedTopicId = null);
+              }
+            }
+          : null,
+    );
+  }
+
+  Future<void> _openCreateWordSheet({GermanVocabWord? existing}) async {
+    if (existing == null && widget.onCreateCustomWord == null) return;
+    if (existing != null && widget.onUpdateCustomWord == null) return;
+    await showCustomGermanWordSheet(
+      context: context,
+      availableTopics: _allTopics,
+      existing: existing,
+      initialTopicId: _activeTopic?.id,
+      initialLevel: _selectedLevel ?? _activeTopic?.cefrLevel ?? GermanCefrLevel.a1,
+      onSave: (word) async {
+        if (existing == null) {
+          await widget.onCreateCustomWord?.call(word);
+        } else {
+          await widget.onUpdateCustomWord?.call(word);
+        }
+      },
+      onDelete: existing != null && widget.onDeleteCustomWord != null
+          ? widget.onDeleteCustomWord
+          : null,
+      onSpeak: _speakGerman,
+    );
+  }
+
+  Future<void> _openAdminConfig({
+    int initialTab = 0,
+    String? focusGrammarLessonId,
+  }) async {
+    if (!widget.isAdmin || widget.onSaveAdminConfig == null) return;
+    SoundFeedbackService.instance.playPop();
+    await showStudyAdminConfigSheet(
+      context: context,
+      initialConfig: widget.adminConfig,
+      onSaveConfig: widget.onSaveAdminConfig!,
+      initialTab: initialTab,
+      focusGrammarLessonId: focusGrammarLessonId,
     );
   }
 
@@ -457,7 +569,7 @@ class _StudyTabState extends State<StudyTab>
 
   void _openWordDetailSheet(GermanVocabWord word) {
     SoundFeedbackService.instance.playPop();
-    final topic = GermanCurriculum.topicById(word.topicId);
+    final topic = _findTopicById(word.topicId);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -517,6 +629,16 @@ class _StudyTabState extends State<StudyTab>
                             )
                           else
                             const Spacer(),
+                          if (word.isCustom &&
+                              widget.onUpdateCustomWord != null)
+                            IconButton(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openCreateWordSheet(existing: word);
+                              },
+                              icon: const Icon(Icons.edit_rounded, size: 20),
+                              tooltip: 'Sửa từ thủ công',
+                            ),
                           IconButton(
                             onPressed: () async {
                               setModalState(() => starred = !starred);
@@ -940,9 +1062,11 @@ class _StudyTabState extends State<StudyTab>
           builder: (ctx, setModalState) {
             final isDark = Theme.of(ctx).brightness == Brightness.dark;
             final accent = colorFromHex(lesson.colorHex);
+            final effectiveQuiz = widget.adminConfig.quizForLesson(lesson);
             int correctQuizCount = 0;
             for (final entry in selectedAnswers.entries) {
-              if (lesson.quiz[entry.key].correctIndex == entry.value) {
+              if (entry.key < effectiveQuiz.length &&
+                  effectiveQuiz[entry.key].correctIndex == entry.value) {
                 correctQuizCount += 1;
               }
             }
@@ -1277,7 +1401,7 @@ class _StudyTabState extends State<StudyTab>
                                           const SizedBox(width: 7),
                                           Expanded(
                                             child: Text(
-                                              'Bài tập kiểm tra nhanh (${lesson.quiz.length} câu)',
+                                              'Bài tập kiểm tra nhanh (${effectiveQuiz.length} câu)',
                                               style: TextStyle(
                                                 fontSize: 14,
                                                 fontWeight: FontWeight.w900,
@@ -1285,9 +1409,32 @@ class _StudyTabState extends State<StudyTab>
                                               ),
                                             ),
                                           ),
+                                          if (widget.isAdmin &&
+                                              widget.onSaveAdminConfig != null)
+                                            TextButton.icon(
+                                              onPressed: () {
+                                                Navigator.pop(ctx);
+                                                _openAdminConfig(
+                                                  initialTab: 2,
+                                                  focusGrammarLessonId:
+                                                      lesson.id,
+                                                );
+                                              },
+                                              icon: const Icon(
+                                                Icons.edit_note_rounded,
+                                                size: 16,
+                                              ),
+                                              label: const Text(
+                                                'Admin sửa',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
                                           if (selectedAnswers.isNotEmpty)
                                             Text(
-                                              '$correctQuizCount/${lesson.quiz.length} đúng',
+                                              '$correctQuizCount/${effectiveQuiz.length} đúng',
                                               style: const TextStyle(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w900,
@@ -1298,10 +1445,10 @@ class _StudyTabState extends State<StudyTab>
                                       ),
                                       const SizedBox(height: 12),
                                       for (int qi = 0;
-                                          qi < lesson.quiz.length;
+                                          qi < effectiveQuiz.length;
                                           qi++) ...[
                                         Text(
-                                          'Câu ${qi + 1}: ${lesson.quiz[qi].prompt}',
+                                          'Câu ${qi + 1}: ${effectiveQuiz[qi].prompt}',
                                           style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w800,
@@ -1309,7 +1456,10 @@ class _StudyTabState extends State<StudyTab>
                                         ),
                                         const SizedBox(height: 7),
                                         for (int oi = 0;
-                                            oi < lesson.quiz[qi].options.length;
+                                            oi <
+                                                effectiveQuiz[qi]
+                                                    .options
+                                                    .length;
                                             oi++)
                                           Padding(
                                             padding: const EdgeInsets.only(
@@ -1317,19 +1467,19 @@ class _StudyTabState extends State<StudyTab>
                                             ),
                                             child: _buildGrammarOptionTile(
                                               label:
-                                                  lesson.quiz[qi].options[oi],
+                                                  effectiveQuiz[qi].options[oi],
                                               optionIndex: oi,
                                               selectedIndex:
                                                   selectedAnswers[qi],
-                                              correctIndex:
-                                                  lesson.quiz[qi].correctIndex,
+                                              correctIndex: effectiveQuiz[qi]
+                                                  .correctIndex,
                                               isDark: isDark,
                                               onTap: selectedAnswers
                                                       .containsKey(qi)
                                                   ? null
                                                   : () {
                                                       final ok = oi ==
-                                                          lesson.quiz[qi]
+                                                          effectiveQuiz[qi]
                                                               .correctIndex;
                                                       if (ok) {
                                                         SoundFeedbackService
@@ -1347,7 +1497,7 @@ class _StudyTabState extends State<StudyTab>
                                                       if (!quizSessionLogged &&
                                                           selectedAnswers
                                                                   .length ==
-                                                              lesson.quiz
+                                                              effectiveQuiz
                                                                   .length) {
                                                         quizSessionLogged =
                                                             true;
@@ -1355,7 +1505,8 @@ class _StudyTabState extends State<StudyTab>
                                                         for (final e
                                                             in selectedAnswers
                                                                 .entries) {
-                                                          if (lesson.quiz[e.key]
+                                                          if (effectiveQuiz[
+                                                                      e.key]
                                                                   .correctIndex ==
                                                               e.value) {
                                                             finalRight += 1;
@@ -1366,8 +1517,9 @@ class _StudyTabState extends State<StudyTab>
                                                           mode:
                                                               GermanPracticeMode
                                                                   .quiz,
-                                                          totalItems: lesson
-                                                              .quiz.length,
+                                                          totalItems:
+                                                              effectiveQuiz
+                                                                  .length,
                                                           correctCount:
                                                               finalRight,
                                                           score:
@@ -1384,12 +1536,12 @@ class _StudyTabState extends State<StudyTab>
                                               bottom: 12,
                                             ),
                                             child: Text(
-                                              'Giải thích: ${lesson.quiz[qi].explanation}',
+                                              'Giải thích: ${effectiveQuiz[qi].explanation}',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w700,
                                                 color: selectedAnswers[qi] ==
-                                                        lesson.quiz[qi]
+                                                        effectiveQuiz[qi]
                                                             .correctIndex
                                                     ? AppTheme.accentEmerald
                                                     : _kDeRot,
@@ -1529,7 +1681,7 @@ class _StudyTabState extends State<StudyTab>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final now = DateTime.now();
-    final totalWords = GermanCurriculum.words.length;
+    final totalWords = _allWords.length;
     final masteredCount = widget.progress.masteredCount;
     final dueCount = widget.progress.dueCount(now);
     final grammarDone = widget.progress.completedGrammarIds.length;
@@ -1555,7 +1707,7 @@ class _StudyTabState extends State<StudyTab>
                 ),
                 const SizedBox(height: 12),
 
-                // Bộ lọc đầy đủ 5 trình độ chuẩn Goethe CEFR (Tất cả / A1 / A2 / B1 / B2 / C1)
+                // Bộ lọc đầy đủ 6 trình độ chuẩn Goethe CEFR (Tất cả / A1 / A2 / B1 / B2 / C1 / C2)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -1575,14 +1727,17 @@ class _StudyTabState extends State<StudyTab>
                       const SizedBox(width: 7),
                       for (final lvl in GermanCefrLevel.values) ...[
                         _cefrSelectorChip(
-                          label:
-                              '${lvl.code} (${GermanCurriculum.wordsForLevel(lvl).length})',
+                          label: '${lvl.code} (${_wordsForLevel(lvl).length})',
                           active: _selectedLevel == lvl,
                           color: lvl == GermanCefrLevel.c1
                               ? _kDeSchwarz
-                              : lvl.color,
-                          activeTextColor:
-                              lvl == GermanCefrLevel.c1 ? _kDeGold : Colors.white,
+                              : (lvl == GermanCefrLevel.c2
+                                  ? const Color(0xFF7C2D12)
+                                  : lvl.color),
+                          activeTextColor: (lvl == GermanCefrLevel.c1 ||
+                                  lvl == GermanCefrLevel.c2)
+                              ? _kDeGold
+                              : Colors.white,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _selectedLevel = lvl;
@@ -1753,7 +1908,7 @@ class _StudyTabState extends State<StudyTab>
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'A1 → C1 · $masteredCount/$totalWords từ thuộc · $dueCount cần ôn · $grammarDone/$totalGrammar ngữ pháp',
+                        'A1 → C2 · $masteredCount/$totalWords từ thuộc · $dueCount cần ôn · $grammarDone/$totalGrammar ngữ pháp',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1765,6 +1920,18 @@ class _StudyTabState extends State<StudyTab>
                     ],
                   ),
                 ),
+                if (widget.isAdmin && widget.onSaveAdminConfig != null) ...[
+                  const SizedBox(width: 6),
+                  IconButton(
+                    onPressed: () => _openAdminConfig(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: 0.35),
+                      foregroundColor: _kDeGold,
+                    ),
+                    icon: const Icon(Icons.tune_rounded, size: 19),
+                    tooltip: 'Admin chỉnh Game & Câu hỏi',
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 10),
@@ -1796,7 +1963,73 @@ class _StudyTabState extends State<StudyTab>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Carousel chọn Chủ đề tiếng Đức A1–C1
+        // Hàng thao tác nhanh: thêm Chủ đề & Từ vựng thủ công (nhiều câu ghép/ví dụ)
+        if (widget.onCreateCustomTopic != null ||
+            widget.onCreateCustomWord != null) ...[
+          Row(
+            children: [
+              if (widget.onCreateCustomTopic != null)
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openCreateTopicSheet(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor:
+                          isDark ? _kDeGold : const Color(0xFF14161A),
+                      side: BorderSide(
+                        color: isDark
+                            ? _kDeGold.withValues(alpha: 0.45)
+                            : const Color(0xFF14161A).withValues(alpha: 0.25),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.create_new_folder_rounded, size: 17),
+                    label: const Text(
+                      'Thêm chủ đề',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              if (widget.onCreateCustomTopic != null &&
+                  widget.onCreateCustomWord != null)
+                const SizedBox(width: 8),
+              if (widget.onCreateCustomWord != null)
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _openCreateWordSheet(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _kDeSchwarz,
+                      foregroundColor: _kDeGold,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text(
+                      'Thêm từ & ví dụ',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+
+        // Carousel chọn Chủ đề tiếng Đức A1–C2 (40 chủ đề sẵn + Chủ đề thủ công)
         SizedBox(
           height: 118,
           child: ListView.separated(
@@ -1806,15 +2039,15 @@ class _StudyTabState extends State<StudyTab>
             itemBuilder: (context, idx) {
               if (idx == 0) {
                 final allSelected = _selectedTopicId == null;
-                final scopeWords =
-                    GermanCurriculum.wordsForLevel(_selectedLevel);
+                final scopeWords = _wordsForLevel(_selectedLevel);
                 final mastered = scopeWords
                     .where((w) => widget.progress.isMastered(w.id))
                     .length;
                 return _buildTopicCard(
                   title: 'Tất cả chủ đề',
-                  subtitle: _selectedLevel?.goetheBadge ?? 'A1 · A2 · B1 · B2 · C1',
-                  badgeText: _selectedLevel?.code ?? 'A1–C1',
+                  subtitle:
+                      _selectedLevel?.goetheBadge ?? 'A1 · A2 · B1 · B2 · C1 · C2',
+                  badgeText: _selectedLevel?.code ?? 'A1–C2',
                   badgeColor: _selectedLevel?.color ?? _kDeRot,
                   iconKey: 'star',
                   mastered: mastered,
@@ -1828,13 +2061,15 @@ class _StudyTabState extends State<StudyTab>
                 );
               }
               final topic = topics[idx - 1];
-              final tWords = GermanCurriculum.wordsForTopic(topic.id);
+              final tWords = _wordsForTopic(topic.id);
               final mastered = tWords
                   .where((w) => widget.progress.isMastered(w.id))
                   .length;
               return _buildTopicCard(
                 title: topic.title,
-                subtitle: topic.germanSubtitle,
+                subtitle: topic.isCustom
+                    ? 'Tự tạo · ${topic.germanSubtitle}'
+                    : topic.germanSubtitle,
                 badgeText: topic.cefrLevel.code,
                 badgeColor: topic.cefrLevel.color,
                 iconKey: topic.iconKey,
@@ -1857,22 +2092,38 @@ class _StudyTabState extends State<StudyTab>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                activeTopic != null
-                    ? '${activeTopic.title} (${activeTopic.germanSubtitle})'
-                    : (_selectedLevel != null
-                        ? 'Từ vựng ${_selectedLevel!.fullLabel}'
-                        : 'Kho từ vựng Tiếng Đức chuẩn Goethe A1–C1'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      activeTopic != null
+                          ? '${activeTopic.title} (${activeTopic.germanSubtitle})'
+                          : (_selectedLevel != null
+                              ? 'Từ vựng ${_selectedLevel!.fullLabel}'
+                              : 'Kho từ vựng Tiếng Đức chuẩn Goethe A1–C2'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  if (activeTopic != null &&
+                      activeTopic.isCustom &&
+                      widget.onUpdateCustomTopic != null)
+                    IconButton(
+                      onPressed: () =>
+                          _openCreateTopicSheet(existing: activeTopic),
+                      icon: const Icon(Icons.edit_rounded, size: 18),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Sửa chủ đề thủ công',
+                    ),
+                ],
               ),
               const SizedBox(height: 2),
               Text(
                 activeTopic?.description ??
                     (_selectedLevel?.description ??
-                        '28 chủ đề · 614 từ vựng đầy đủ A1 → C1 kèm mạo từ màu, giải thích chuẩn trình độ & giọng đọc Đức.'),
+                        '${_allTopics.length} chủ đề · ${_allWords.length} từ vựng đầy đủ A1 → C2 (ưu tiên Công nghệ & Đời sống) kèm thêm thủ công & giọng đọc Đức.'),
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
@@ -1893,7 +2144,7 @@ class _StudyTabState extends State<StudyTab>
                             overrideTitle: activeTopic != null
                                 ? '${activeTopic.cefrLevel.code} · ${activeTopic.title}'
                                 : (_selectedLevel?.fullLabel ??
-                                    'Tiếng Đức A1–C1'),
+                                    'Tiếng Đức A1–C2'),
                             overrideTopicId: activeTopic?.id,
                           ),
                           child: Container(
@@ -1946,7 +2197,7 @@ class _StudyTabState extends State<StudyTab>
                   _visibleVocabLimit = _kPageSize;
                 }),
                 decoration: InputDecoration(
-                  hintText: 'Tìm từ Đức, nghĩa Việt, A1–C1...',
+                  hintText: 'Tìm từ Đức, nghĩa Việt, A1–C2...',
                   prefixIcon: const Icon(Icons.search_rounded, size: 20),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
@@ -2406,6 +2657,27 @@ class _StudyTabState extends State<StudyTab>
                               ),
                             ),
                           ),
+                          if (word.isCustom) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(99),
+                                color: _kDeGoldDeep.withValues(alpha: 0.18),
+                              ),
+                              child: const Text(
+                                'Tự tạo',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: _kDeGoldDeep,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
                           _cefrBadge(word.cefrLevel),
                           const SizedBox(width: 4),
                           if (mastered)
@@ -2590,6 +2862,108 @@ class _StudyTabState extends State<StudyTab>
         ),
         const SizedBox(height: 12),
 
+        // Nút Quản trị Admin chỉnh luật Game & Câu hỏi (chỉ hiện với Admin)
+        if (widget.isAdmin && widget.onSaveAdminConfig != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: FilledButton.icon(
+              onPressed: () => _openAdminConfig(),
+              style: FilledButton.styleFrom(
+                backgroundColor: _kDeSchwarz,
+                foregroundColor: _kDeGold,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.tune_rounded, size: 19),
+              label: const Text(
+                'Admin tùy chỉnh Trò chơi & Câu hỏi',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+            ),
+          ),
+        ],
+
+        // Bộ câu hỏi Thử thách riêng do Admin biên soạn (nếu có)
+        if (widget.adminConfig.customQuizQuestions.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: BouncyTap(
+              onTap: () => showAdminCustomQuizRunnerSheet(
+                context: context,
+                questions: widget.adminConfig.customQuizQuestions,
+                onSpeak: _speakGerman,
+                onSessionComplete: (total, correct, score) async {
+                  await widget.onCompletePracticeSession(
+                    mode: GermanPracticeMode.quiz,
+                    totalItems: total,
+                    correctCount: correct,
+                    score: score,
+                    topicId: 'admin_custom_quiz',
+                  );
+                },
+              ),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  color: _kDeSchwarz,
+                  border: Border.all(
+                    color: _kDeGold.withValues(alpha: 0.70),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      radius: 22,
+                      backgroundColor: _kDeRot,
+                      child: Icon(
+                        Icons.workspace_premium_rounded,
+                        color: Colors.white,
+                        size: 23,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Bộ câu hỏi Thử thách của Admin (${widget.adminConfig.customQuizQuestions.length} câu)',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: _kDeGold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Bộ câu hỏi tuyển chọn riêng theo chủ đề & trình độ — chấm điểm và giải thích ngay!',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const CircleAvatar(
+                      radius: 16,
+                      backgroundColor: _kDeGold,
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        size: 19,
+                        color: _kDeSchwarz,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+
         for (final mode in const <GermanPracticeMode>[
           GermanPracticeMode.artikelSprint,
           GermanPracticeMode.speedMatch,
@@ -2685,6 +3059,22 @@ class _StudyTabState extends State<StudyTab>
     );
   }
 
+  String _liveModeSubtitle(GermanPracticeMode mode) {
+    final cfg = widget.adminConfig;
+    switch (mode) {
+      case GermanPracticeMode.artikelSprint:
+        return '${cfg.artikelRoundCount} câu · ${cfg.artikelHearts} trái tim · ${cfg.artikelPointsPerHit} đ/câu × Combo';
+      case GermanPracticeMode.speedMatch:
+        return '${cfg.speedMatchSeconds} giây · ${cfg.speedMatchPairsPerRound} cặp/vòng · +${cfg.speedMatchBonusSeconds}s thưởng qua vòng';
+      case GermanPracticeMode.flashcard:
+        return '${cfg.flashcardBatchSize} thẻ/phiên · Lật thẻ 3D · Lặp lại ngắt quãng SRS';
+      case GermanPracticeMode.typing:
+        return '${cfg.typingBatchSize} câu/phiên · Phím nhanh ä ö ü ß${cfg.typingRequireArticleDefault ? ' · Bắt buộc mạo từ' : ''}';
+      case GermanPracticeMode.quiz:
+        return '${cfg.quizBatchSize} câu/phiên · 4 đáp án + Chế độ chỉ nghe (Listening Mode)';
+    }
+  }
+
   Widget _buildGameLaunchCard(GermanPracticeMode mode, bool isDark) {
     final best = widget.progress.highScoreFor(mode.key);
     return BouncyTap(
@@ -2742,7 +3132,7 @@ class _StudyTabState extends State<StudyTab>
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    mode.subtitle,
+                    _liveModeSubtitle(mode),
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.35,
@@ -2792,7 +3182,7 @@ class _StudyTabState extends State<StudyTab>
                 children: [
                   const Expanded(
                     child: Text(
-                      'Lộ trình Ngữ pháp Tiếng Đức A1 → C1',
+                      'Lộ trình Ngữ pháp Tiếng Đức A1 → C2',
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w900,
@@ -2811,7 +3201,7 @@ class _StudyTabState extends State<StudyTab>
               ),
               const SizedBox(height: 4),
               Text(
-                'Trọn bộ 24 chuyên đề từ căn bản đến học thuật C1 (72 câu bài tập chấm điểm ngay) kèm bảng chia trực quan & ví dụ phát âm.',
+                'Trọn bộ 27 chuyên đề từ căn bản đến thành thạo C2 (81 câu bài tập chấm điểm ngay) kèm bảng chia trực quan & ví dụ phát âm.',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
@@ -3103,7 +3493,7 @@ class _StudyTabState extends State<StudyTab>
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Bài ${lesson.order} · ${lesson.readMinutes} phút · ${lesson.quiz.length} câu hỏi',
+                          'Bài ${lesson.order} · ${lesson.readMinutes} phút · ${widget.adminConfig.quizForLesson(lesson).length} câu hỏi',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -3195,13 +3585,16 @@ class _StudyTabState extends State<StudyTab>
   }
 
   Widget _cefrBadge(GermanCefrLevel level, {bool showGoethe = false}) {
-    final isC1 = level == GermanCefrLevel.c1;
+    final isDarkBadge =
+        level == GermanCefrLevel.c1 || level == GermanCefrLevel.c2;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(99),
-        color: isC1
-            ? _kDeSchwarz.withValues(alpha: 0.90)
+        color: isDarkBadge
+            ? (level == GermanCefrLevel.c2
+                ? const Color(0xFF7C2D12)
+                : _kDeSchwarz.withValues(alpha: 0.90))
             : level.color.withValues(alpha: 0.16),
       ),
       child: Text(
@@ -3209,7 +3602,7 @@ class _StudyTabState extends State<StudyTab>
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w900,
-          color: isC1 ? _kDeGold : level.color,
+          color: isDarkBadge ? _kDeGold : level.color,
         ),
       ),
     );

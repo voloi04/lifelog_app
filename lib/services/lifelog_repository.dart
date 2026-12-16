@@ -101,6 +101,18 @@ class LifeLogRepository {
   DocumentReference<Map<String, dynamic>> get _germanProgressDoc =>
       _studyStateCol.doc('german_progress');
 
+  DocumentReference<Map<String, dynamic>> get _userStudyAdminConfigDoc =>
+      _studyStateCol.doc('admin_config');
+
+  DocumentReference<Map<String, dynamic>> get _systemStudyAdminConfigDoc =>
+      _db.collection('study_system_config').doc('default');
+
+  CollectionReference<Map<String, dynamic>> get _studyCustomTopicsCol =>
+      _userDoc.collection('study_custom_topics');
+
+  CollectionReference<Map<String, dynamic>> get _studyCustomWordsCol =>
+      _userDoc.collection('study_custom_words');
+
   CollectionReference<Map<String, dynamic>> get _studySessionsCol =>
       _userDoc.collection('study_sessions');
 
@@ -2515,6 +2527,8 @@ class LifeLogRepository {
     'life_goals',
     'moments',
     'study_state',
+    'study_custom_topics',
+    'study_custom_words',
     'study_sessions',
   ];
 
@@ -2982,6 +2996,107 @@ class LifeLogRepository {
       'topicId': topicId,
       'completedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Theo dõi danh sách Chủ đề tiếng Đức do người dùng thêm thủ công.
+  Stream<List<GermanTopic>> watchCustomGermanTopics() {
+    return _studyCustomTopicsCol
+        .orderBy('updatedAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(GermanTopic.fromDoc).toList());
+  }
+
+  Future<String> createCustomGermanTopic(GermanTopic topic) async {
+    final doc = await _studyCustomTopicsCol.add({
+      ...topic.toMap(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return doc.id;
+  }
+
+  Future<void> updateCustomGermanTopic(GermanTopic topic) async {
+    await _studyCustomTopicsCol.doc(topic.id).set(
+          topic.toMap(),
+          SetOptions(merge: true),
+        );
+  }
+
+  Future<void> deleteCustomGermanTopic(String topicId) async {
+    // Xóa chủ đề thủ công và gỡ các từ thủ công nằm trong chủ đề đó để tránh mồ côi
+    final wordsSnap = await _studyCustomWordsCol
+        .where('topicId', isEqualTo: topicId)
+        .get();
+    final batch = _db.batch();
+    for (final wDoc in wordsSnap.docs) {
+      batch.delete(wDoc.reference);
+    }
+    batch.delete(_studyCustomTopicsCol.doc(topicId));
+    await batch.commit();
+  }
+
+  /// Theo dõi danh sách Từ vựng tiếng Đức do người dùng thêm thủ công (hỗ trợ nhiều câu ghép/ví dụ).
+  Stream<List<GermanVocabWord>> watchCustomGermanWords() {
+    return _studyCustomWordsCol
+        .orderBy('updatedAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(GermanVocabWord.fromDoc).toList());
+  }
+
+  Future<String> createCustomGermanWord(GermanVocabWord word) async {
+    final doc = await _studyCustomWordsCol.add({
+      ...word.toMap(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return doc.id;
+  }
+
+  Future<void> updateCustomGermanWord(GermanVocabWord word) async {
+    await _studyCustomWordsCol.doc(word.id).set(
+          word.toMap(),
+          SetOptions(merge: true),
+        );
+  }
+
+  Future<void> deleteCustomGermanWord(String wordId) async {
+    await _studyCustomWordsCol.doc(wordId).delete();
+  }
+
+  /// Theo dõi cấu hình Quản trị Admin (Trò chơi, Câu hỏi Ngữ pháp & Câu hỏi Thử thách).
+  /// Ưu tiên bản hệ thống `study_system_config/default` nếu Firestore Rules đã bật,
+  /// đồng thời đọc mượt từ bản cá nhân `users/{uid}/study_state/admin_config` để chạy tức thì 0 lỗi quyền!
+  Stream<GermanStudyAdminConfig> watchGermanStudyAdminConfig() {
+    return _userStudyAdminConfigDoc.snapshots().asyncMap((userSnap) async {
+      try {
+        final sysSnap = await _systemStudyAdminConfigDoc.get();
+        if (sysSnap.exists && sysSnap.data() != null) {
+          return GermanStudyAdminConfig.fromMap(sysSnap.data());
+        }
+      } catch (_) {}
+      if (userSnap.exists && userSnap.data() != null) {
+        return GermanStudyAdminConfig.fromMap(userSnap.data());
+      }
+      return GermanStudyAdminConfig.defaults;
+    });
+  }
+
+  /// Theo dõi trực tiếp thay đổi hệ thống từ Admin khác (nếu Rules `study_system_config` đã deploy).
+  Stream<GermanStudyAdminConfig?> watchSystemGermanStudyAdminConfig() {
+    return _systemStudyAdminConfigDoc.snapshots().map((snap) {
+      if (!snap.exists || snap.data() == null) return null;
+      return GermanStudyAdminConfig.fromMap(snap.data());
+    });
+  }
+
+  Future<void> saveGermanStudyAdminConfig(
+    GermanStudyAdminConfig config,
+  ) async {
+    final payload = config.toMap();
+    // 1. Luôn lưu bản dự phòng tức thì dưới không gian Admin để có hiệu lực ngay lập tức
+    await _userStudyAdminConfigDoc.set(payload);
+    // 2. Đồng bộ lên cấu hình toàn hệ thống cho mọi người dùng (bỏ qua nếu Rules chưa deploy)
+    try {
+      await _systemStudyAdminConfigDoc.set(payload);
+    } catch (_) {}
   }
 
   /// Theo dõi quỹ XP vĩnh viễn đã bảo lưu khi xóa dữ liệu cũ (`users/{uid}.bankedXp`),

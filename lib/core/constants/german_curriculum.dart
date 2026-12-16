@@ -3,15 +3,18 @@ import 'german_vocab_a1.dart';
 import 'german_vocab_a2_b1.dart';
 import 'german_vocab_b2.dart';
 import 'german_vocab_c1.dart';
+import 'german_vocab_c2.dart';
+import 'german_vocab_daily_ext.dart';
 import 'german_vocab_extra_a1_b1.dart';
+import 'german_vocab_tech_full.dart';
 
-/// Giáo trình Tiếng Đức trọn bộ tích hợp sẵn chuẩn **Goethe CEFR A1 → A2 → B1 → B2 → C1**:
-/// - **28 chủ đề thực tế & học thuật** (9 A1 · 7 A2 · 5 B1 · 4 B2 · 3 C1).
-/// - **614 từ vựng chọn lọc** đầy đủ `der/die/das`, số nhiều / chia động từ,
-///   phiên âm IPA, nhiều nghĩa tiếng Việt, giải thích chuẩn trình độ & ví dụ phát âm `de-DE`.
+/// Giáo trình Tiếng Đức trọn bộ tích hợp sẵn chuẩn **Goethe CEFR A1 → A2 → B1 → B2 → C1 → C2**:
+/// - **40 chủ đề thực tế, công nghệ & học thuật** (11 A1 · 10 A2 · 6 B1 · 6 B2 · 4 C1 · 3 C2).
+/// - **870 từ vựng chọn lọc** đầy đủ `der/die/das`, số nhiều / chia động từ,
+///   phiên âm IPA, nhiều nghĩa tiếng Việt, giải thích chuẩn trình độ & nhiều câu ghép/ví dụ phát âm `de-DE`.
 abstract final class GermanCurriculum {
   static const List<GermanTopic> topics = <GermanTopic>[
-    // ---- A1 (9 chủ đề · 198 từ) ----
+    // ---- A1 (11 chủ đề · 238 từ) ----
     GermanTopic(
       id: 'a1_greetings',
       title: 'Chào hỏi & Giao tiếp',
@@ -93,8 +96,26 @@ abstract final class GermanCurriculum {
       iconKey: 'star',
       colorHex: '#EAB308',
     ),
+    GermanTopic(
+      id: 'a1_weather_nature',
+      title: 'Thời tiết, Mùa & Thiên nhiên',
+      germanSubtitle: 'Wetter, Jahreszeiten & Natur',
+      cefrLevel: GermanCefrLevel.a1,
+      description: 'Nắng, mưa, tuyết, gió, 4 mùa xuân-hạ-thu-đông & cây cối, sông núi.',
+      iconKey: 'sun',
+      colorHex: '#F59E0B',
+    ),
+    GermanTopic(
+      id: 'a1_clothing_appearance',
+      title: 'Quần áo & Thời trang A1',
+      germanSubtitle: 'Kleidung, Mode & Aussehen',
+      cefrLevel: GermanCefrLevel.a1,
+      description: 'Trang phục hằng ngày, thử đồ tại cửa hàng & động từ anziehen/ausziehen.',
+      iconKey: 'heart',
+      colorHex: '#EC4899',
+    ),
 
-    // ---- A2 (7 chủ đề · 144 từ) ----
+    // ---- A2 (10 chủ đề · 206 từ) ----
     GermanTopic(
       id: 'a2_work',
       title: 'Công việc & Nghề nghiệp',
@@ -158,8 +179,35 @@ abstract final class GermanCurriculum {
       iconKey: 'cake',
       colorHex: '#E11D48',
     ),
+    GermanTopic(
+      id: 'a2_digital_apps',
+      title: 'Điện thoại, Internet & App',
+      germanSubtitle: 'Smartphone, WLAN & Apps',
+      cefrLevel: GermanCefrLevel.a2,
+      description: 'Công nghệ hằng ngày: laptop, sạc, WLAN, mật khẩu, tải xuống, lưu & cập nhật.',
+      iconKey: 'code',
+      colorHex: '#0284C7',
+    ),
+    GermanTopic(
+      id: 'a2_sports_fitness',
+      title: 'Thể thao, Gym & Rèn luyện',
+      germanSubtitle: 'Sport, Fitness & Training',
+      cefrLevel: GermanCefrLevel.a2,
+      description: 'Phòng gym, khởi động, giãn cơ, chạy bộ, bóng đá, chiến thắng & sức bền.',
+      iconKey: 'run',
+      colorHex: '#10B981',
+    ),
+    GermanTopic(
+      id: 'a2_banking_admin',
+      title: 'Ngân hàng & Thủ tục Đức',
+      germanSubtitle: 'Bank, Ausweis & Behörden',
+      cefrLevel: GermanCefrLevel.a2,
+      description: 'Mở tài khoản, chuyển khoản, hộ chiếu, visa, Anmeldung, biểu mẫu & chữ ký.',
+      iconKey: 'money',
+      colorHex: '#0F766E',
+    ),
 
-    // ---- B1 (5 chủ đề · 104 từ) ----
+    // ---- B1 (6 chủ đề · 124 từ) ----
     GermanTopic(
       id: 'b1_tech',
       title: 'Công nghệ & Truyền thông',
@@ -205,8 +253,17 @@ abstract final class GermanCurriculum {
       iconKey: 'rocket',
       colorHex: '#14B8A6',
     ),
+    GermanTopic(
+      id: 'b1_relationships_communication',
+      title: 'Giao tiếp & Mối quan hệ',
+      germanSubtitle: 'Beziehungen & Kommunikation',
+      cefrLevel: GermanCefrLevel.b1,
+      description: 'Niềm tin, thỏa hiệp, lắng nghe, góp ý, hòa giải, tin cậy & kiên nhẫn.',
+      iconKey: 'heart',
+      colorHex: '#EA580C',
+    ),
 
-    // ---- B2 (4 chủ đề · 96 từ) ----
+    // ---- B2 (6 chủ đề · 140 từ) ----
     GermanTopic(
       id: 'b2_science_innovation',
       title: 'Khoa học, AI & Sáng tạo',
@@ -243,8 +300,26 @@ abstract final class GermanCurriculum {
       iconKey: 'compass',
       colorHex: '#991B1B',
     ),
+    GermanTopic(
+      id: 'b2_software_dev',
+      title: 'Lập trình & Phần mềm IT',
+      germanSubtitle: 'Programmierung, Cloud & IT',
+      cefrLevel: GermanCefrLevel.b2,
+      description: 'Quellcode, API Schnittstelle, Datenbank, Server, Git, CPU, mã hóa & triển khai.',
+      iconKey: 'code',
+      colorHex: '#DC2626',
+    ),
+    GermanTopic(
+      id: 'b2_law_politics',
+      title: 'Pháp luật, Chính trị & Công dân',
+      germanSubtitle: 'Recht, Demokratie & Gesetz',
+      cefrLevel: GermanCefrLevel.b2,
+      description: 'Hiến pháp Đức, Quốc hội, bầu cử, luật sư, bản quyền & quyền tự do ngôn luận.',
+      iconKey: 'shield',
+      colorHex: '#B91C1C',
+    ),
 
-    // ---- C1 (3 chủ đề · 72 từ) ----
+    // ---- C1 (4 chủ đề · 96 từ) ----
     GermanTopic(
       id: 'c1_academic_discourse',
       title: 'Học thuật & Luận văn C1',
@@ -272,6 +347,44 @@ abstract final class GermanCurriculum {
       iconKey: 'book',
       colorHex: '#92400E',
     ),
+    GermanTopic(
+      id: 'c1_ai_cybersecurity',
+      title: 'AI & An ninh mạng C1',
+      germanSubtitle: 'Künstliche Intelligenz & Cyber',
+      cefrLevel: GermanCefrLevel.c1,
+      description: 'LLM Sprachmodell, mạng nơ-ron, 2FA, lỗ hổng, mã độc, DSGVO & thời gian thực.',
+      iconKey: 'shield',
+      colorHex: '#B45309',
+    ),
+
+    // ---- C2 (3 chủ đề · 66 từ) ----
+    GermanTopic(
+      id: 'c2_tech_ethics_future',
+      title: 'Đạo đức Công nghệ & Lượng tử C2',
+      germanSubtitle: 'Tech-Ethik, Quanten & Zukunft',
+      cefrLevel: GermanCefrLevel.c2,
+      description: 'Thuật toán hóa, ưu thế lượng tử, chủ quyền dữ liệu, Explainable AI & mật mã học.',
+      iconKey: 'code',
+      colorHex: '#991B1B',
+    ),
+    GermanTopic(
+      id: 'c2_rhetoric_idioms',
+      title: 'Thành ngữ & Hùng biện C2',
+      germanSubtitle: 'Redewendungen & Rhetorik C2',
+      cefrLevel: GermanCefrLevel.c2,
+      description: 'auf den Punkt bringen, Fingerspitzengefühl, mitnichten, nichtsdestoweniger & sắc thái.',
+      iconKey: 'star',
+      colorHex: '#7C2D12',
+    ),
+    GermanTopic(
+      id: 'c2_philosophy_critique',
+      title: 'Phản biện, Luật & Học thuật C2',
+      germanSubtitle: 'Philosophie, Recht & Diskurs',
+      cefrLevel: GermanCefrLevel.c2,
+      description: 'Paradigmenwechsel, Dialektik, Verhältnismäßigkeit, Präzedenzfall & lập luận C2.',
+      iconKey: 'study',
+      colorHex: '#14161A',
+    ),
   ];
 
   static final List<GermanVocabWord> words = List<GermanVocabWord>.unmodifiable(
@@ -279,10 +392,25 @@ abstract final class GermanCurriculum {
       ...kGermanVocabA1,
       ...kGermanVocabA2B1,
       ...kGermanVocabExtraA1B1,
+      ...kGermanVocabDailyExt,
+      ...kGermanVocabTechFull,
       ...kGermanVocabB2,
       ...kGermanVocabC1,
+      ...kGermanVocabC2,
     ],
   );
+
+  /// Gộp danh sách chủ đề tích hợp sẵn (40 chủ đề) + chủ đề thủ công của người dùng.
+  static List<GermanTopic> allTopicsWith(List<GermanTopic> customTopics) {
+    if (customTopics.isEmpty) return topics;
+    return <GermanTopic>[...customTopics, ...topics];
+  }
+
+  /// Gộp danh sách từ vựng tích hợp sẵn (870 từ) + từ vựng thủ công của người dùng.
+  static List<GermanVocabWord> allWordsWith(List<GermanVocabWord> customWords) {
+    if (customWords.isEmpty) return words;
+    return <GermanVocabWord>[...customWords, ...words];
+  }
 
   static final Map<String, GermanTopic> _topicMap = <String, GermanTopic>{
     for (final t in topics) t.id: t,

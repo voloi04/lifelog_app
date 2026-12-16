@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
+import 'color_picker_row.dart';
 
 /// Kiểu khối cho từng dòng văn bản (giống Word: Thường, Tiêu đề H1, H2, Trích dẫn).
 enum RichBlockType { normal, h1, h2, quote }
@@ -402,6 +403,24 @@ class RichTextFormatter {
       dark: Color(0xFFFB7185),
     ),
     (
+      name: 'Đỏ cờ Đức',
+      hex: '#DC2626',
+      light: Color(0xFFDC2626),
+      dark: Color(0xFFF87171),
+    ),
+    (
+      name: 'Đỏ rượu vang',
+      hex: '#9F1239',
+      light: Color(0xFF9F1239),
+      dark: Color(0xFFFDA4AF),
+    ),
+    (
+      name: 'San hô tươi',
+      hex: '#F43F5E',
+      light: Color(0xFFF43F5E),
+      dark: Color(0xFFFB7185),
+    ),
+    (
       name: 'Cam ấm',
       hex: '#EA580C',
       light: Color(0xFFEA580C),
@@ -414,10 +433,28 @@ class RichTextFormatter {
       dark: Color(0xFFFBBF24),
     ),
     (
+      name: 'Vàng kim',
+      hex: '#CA8A04',
+      light: Color(0xFFCA8A04),
+      dark: Color(0xFFFACC15),
+    ),
+    (
+      name: 'Xanh ô-liu',
+      hex: '#65A30D',
+      light: Color(0xFF65A30D),
+      dark: Color(0xFFA3E635),
+    ),
+    (
       name: 'Xanh lá',
       hex: '#059669',
       light: Color(0xFF059669),
       dark: Color(0xFF34D399),
+    ),
+    (
+      name: 'Xanh rừng sâu',
+      hex: '#0F766E',
+      light: Color(0xFF0F766E),
+      dark: Color(0xFF2DD4BF),
     ),
     (
       name: 'Xanh ngọc',
@@ -426,10 +463,22 @@ class RichTextFormatter {
       dark: Color(0xFF22D3EE),
     ),
     (
+      name: 'Xanh Baby Blue',
+      hex: '#0284C7',
+      light: Color(0xFF0284C7),
+      dark: Color(0xFF38BDF8),
+    ),
+    (
       name: 'Xanh dương',
       hex: '#2563EB',
       light: Color(0xFF2563EB),
       dark: Color(0xFF60A5FA),
+    ),
+    (
+      name: 'Xanh chàm',
+      hex: '#4338CA',
+      light: Color(0xFF4338CA),
+      dark: Color(0xFF818CF8),
     ),
     (
       name: 'Tím mộng mơ',
@@ -438,10 +487,34 @@ class RichTextFormatter {
       dark: Color(0xFFA78BFA),
     ),
     (
+      name: 'Tím oải hương đậm',
+      hex: '#9333EA',
+      light: Color(0xFF9333EA),
+      dark: Color(0xFFC084FC),
+    ),
+    (
+      name: 'Tím hồng cánh sen',
+      hex: '#C026D3',
+      light: Color(0xFFC026D3),
+      dark: Color(0xFFE879F9),
+    ),
+    (
       name: 'Hồng điểm nhấn',
       hex: '#DB2777',
       light: Color(0xFFDB2777),
       dark: Color(0xFFF472B6),
+    ),
+    (
+      name: 'Nâu gỗ trầm',
+      hex: '#92400E',
+      light: Color(0xFF92400E),
+      dark: Color(0xFFF59E0B),
+    ),
+    (
+      name: 'Xám than đậm',
+      hex: '#334155',
+      light: Color(0xFF334155),
+      dark: Color(0xFFCBD5E1),
     ),
   ];
 
@@ -1978,6 +2051,57 @@ class _WysiwygFormattingToolbarState extends State<WysiwygFormattingToolbar> {
                                     ),
                                   ),
                                 ),
+                              InkWell(
+                                canRequestFocus: false,
+                                onTap: () async {
+                                  final picked =
+                                      await showFullSpectrumColorPicker(
+                                    context,
+                                    initialHex: activeColorHex ?? '#0284C7',
+                                  );
+                                  if (picked != null && mounted) {
+                                    _run(() => ctrl.applyColor(picked));
+                                    setState(() => _showColors = false);
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(99),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(99),
+                                    color: widget.accent.withValues(
+                                      alpha: isDark ? 0.20 : 0.10,
+                                    ),
+                                    border: Border.all(
+                                      color: widget.accent.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.palette_rounded,
+                                        size: 13,
+                                        color: widget.accent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '16M màu',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: widget.accent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                               InkWell(
                                 canRequestFocus: false,
                                 onTap: () {

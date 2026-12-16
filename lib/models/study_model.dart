@@ -49,6 +49,15 @@ enum GermanCefrLevel {
     color: Color(0xFFB45309),
     description:
         'Trình độ cao cấp học thuật: từ vựng sắc bén cho luận văn, phản biện, triết học, luật pháp & TestDaF.',
+  ),
+  c2(
+    code: 'C2',
+    shortLabel: 'C2',
+    fullLabel: 'C2 · Thành thạo',
+    goetheBadge: 'Chuẩn Goethe C2 / GDS',
+    color: Color(0xFF991B1B),
+    description:
+        'Trình độ cao nhất (Großes Deutsches Sprachdiplom): sắc thái bản ngữ, thành ngữ tinh tế, công nghệ tương lai & hùng biện học thuật.',
   );
 
   const GermanCefrLevel({
@@ -77,6 +86,8 @@ enum GermanCefrLevel {
         return GermanCefrLevel.b2;
       case 'C1':
         return GermanCefrLevel.c1;
+      case 'C2':
+        return GermanCefrLevel.c2;
       default:
         return GermanCefrLevel.a1;
     }
@@ -203,6 +214,14 @@ enum StudyWordType {
   final String germanLabel;
   final String shortLabel;
   final Color color;
+
+  static StudyWordType fromKey(String? raw) {
+    final lower = (raw ?? '').trim().toLowerCase();
+    for (final v in StudyWordType.values) {
+      if (v.key == lower) return v;
+    }
+    return StudyWordType.noun;
+  }
 }
 
 /// Mức đánh giá lặp lại ngắt quãng (SRS) sau mỗi lượt ôn từ.
@@ -250,7 +269,7 @@ const List<String> kGermanQuickChars = <String>[
   'Ü',
 ];
 
-/// Một câu ví dụ tiếng Đức kèm bản dịch tiếng Việt.
+/// Một câu ví dụ tiếng Đức (hoặc câu ghép mở rộng) kèm bản dịch tiếng Việt.
 class StudyExampleSentence {
   const StudyExampleSentence({
     required this.sentence,
@@ -259,9 +278,21 @@ class StudyExampleSentence {
 
   final String sentence;
   final String translation;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'sentence': sentence.trim(),
+        'translation': translation.trim(),
+      };
+
+  factory StudyExampleSentence.fromMap(Map<String, dynamic> data) {
+    return StudyExampleSentence(
+      sentence: (data['sentence'] as String? ?? '').trim(),
+      translation: (data['translation'] as String? ?? '').trim(),
+    );
+  }
 }
 
-/// Chủ đề từ vựng tiếng Đức trong giáo trình tích hợp sẵn.
+/// Chủ đề từ vựng tiếng Đức (hỗ trợ cả giáo trình tích hợp sẵn lẫn chủ đề thêm thủ công).
 class GermanTopic {
   const GermanTopic({
     required this.id,
@@ -271,6 +302,7 @@ class GermanTopic {
     required this.description,
     required this.iconKey,
     required this.colorHex,
+    this.isCustom = false,
   });
 
   final String id;
@@ -280,9 +312,45 @@ class GermanTopic {
   final String description;
   final String iconKey;
   final String colorHex;
+  final bool isCustom;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'title': title.trim(),
+        'germanSubtitle': germanSubtitle.trim(),
+        'cefrLevel': cefrLevel.code,
+        'description': description.trim(),
+        'iconKey': iconKey.trim().isEmpty ? 'study' : iconKey.trim(),
+        'colorHex': colorHex.trim().isEmpty ? '#DC2626' : colorHex.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory GermanTopic.fromMap(
+    String id,
+    Map<String, dynamic> data, {
+    bool isCustom = true,
+  }) {
+    return GermanTopic(
+      id: id,
+      title: (data['title'] as String? ?? 'Chủ đề mới').trim(),
+      germanSubtitle: (data['germanSubtitle'] as String? ?? '').trim(),
+      cefrLevel: GermanCefrLevel.fromCode(data['cefrLevel'] as String?),
+      description: (data['description'] as String? ?? '').trim(),
+      iconKey: (data['iconKey'] as String? ?? 'study').trim(),
+      colorHex: (data['colorHex'] as String? ?? '#DC2626').trim(),
+      isCustom: isCustom,
+    );
+  }
+
+  factory GermanTopic.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    return GermanTopic.fromMap(
+      doc.id,
+      doc.data() ?? const <String, dynamic>{},
+      isCustom: true,
+    );
+  }
 }
 
-/// Một mục từ vựng tiếng Đức chuẩn CEFR tích hợp sẵn đầy đủ giải thích, ngữ pháp & ví dụ.
+/// Một mục từ vựng tiếng Đức chuẩn CEFR (tích hợp sẵn hoặc thêm thủ công với nhiều câu ghép/ví dụ).
 class GermanVocabWord {
   const GermanVocabWord({
     required this.id,
@@ -296,6 +364,7 @@ class GermanVocabWord {
     required this.meanings,
     required this.explanation,
     required this.examples,
+    this.isCustom = false,
   });
 
   final String id;
@@ -309,6 +378,70 @@ class GermanVocabWord {
   final List<String> meanings;
   final String explanation;
   final List<StudyExampleSentence> examples;
+  final bool isCustom;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'topicId': topicId.trim(),
+        'cefrLevel': cefrLevel.code,
+        'word': word.trim(),
+        if (article != null) 'article': article!.label,
+        'wordType': wordType.key,
+        if (grammarForm != null && grammarForm!.trim().isNotEmpty)
+          'grammarForm': grammarForm!.trim(),
+        'phonetic': phonetic.trim(),
+        'meanings': meanings
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(),
+        'explanation': explanation.trim(),
+        'examples': examples
+            .where((e) => e.sentence.trim().isNotEmpty)
+            .map((e) => e.toMap())
+            .toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory GermanVocabWord.fromMap(
+    String id,
+    Map<String, dynamic> data, {
+    bool isCustom = true,
+  }) {
+    final rawMeanings = (data['meanings'] as List<dynamic>?) ?? const [];
+    final parsedMeanings = rawMeanings
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final rawExamples = (data['examples'] as List<dynamic>?) ?? const [];
+    final parsedExamples = <StudyExampleSentence>[];
+    for (final item in rawExamples) {
+      if (item is Map) {
+        final ex = StudyExampleSentence.fromMap(Map<String, dynamic>.from(item));
+        if (ex.sentence.isNotEmpty) parsedExamples.add(ex);
+      }
+    }
+    return GermanVocabWord(
+      id: id,
+      topicId: (data['topicId'] as String? ?? '').trim(),
+      cefrLevel: GermanCefrLevel.fromCode(data['cefrLevel'] as String?),
+      word: (data['word'] as String? ?? '').trim(),
+      article: GermanArticle.fromString(data['article'] as String?),
+      wordType: StudyWordType.fromKey(data['wordType'] as String?),
+      grammarForm: (data['grammarForm'] as String?)?.trim(),
+      phonetic: (data['phonetic'] as String? ?? '').trim(),
+      meanings: parsedMeanings.isEmpty ? const <String>['(Chưa có nghĩa)'] : parsedMeanings,
+      explanation: (data['explanation'] as String? ?? '').trim(),
+      examples: parsedExamples,
+      isCustom: isCustom,
+    );
+  }
+
+  factory GermanVocabWord.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    return GermanVocabWord.fromMap(
+      doc.id,
+      doc.data() ?? const <String, dynamic>{},
+      isCustom: true,
+    );
+  }
 
   /// Từ hiển thị đầy đủ kèm mạo từ `der/die/das` (nếu là danh từ đếm được).
   String get displayWordWithArticle {
@@ -533,6 +666,248 @@ class GermanGrammarQuizQuestion {
   final List<String> options;
   final int correctIndex;
   final String explanation;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'prompt': prompt.trim(),
+        'options': options.map((o) => o.trim()).toList(),
+        'correctIndex': correctIndex,
+        'explanation': explanation.trim(),
+      };
+
+  factory GermanGrammarQuizQuestion.fromMap(Map<String, dynamic> data) {
+    final opts = ((data['options'] as List<dynamic>?) ?? const <dynamic>[])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final safeOpts = opts.length >= 2 ? opts : const <String>['A', 'B'];
+    final idx = ((data['correctIndex'] as num?)?.toInt() ?? 0)
+        .clamp(0, safeOpts.length - 1);
+    return GermanGrammarQuizQuestion(
+      prompt: (data['prompt'] as String? ?? '').trim(),
+      options: safeOpts,
+      correctIndex: idx,
+      explanation: (data['explanation'] as String? ?? '').trim(),
+    );
+  }
+}
+
+/// Một câu hỏi Trắc nghiệm / Thử thách tùy chỉnh do Admin tạo cho Đấu trường Tiếng Đức.
+class AdminStudyQuizQuestion {
+  const AdminStudyQuizQuestion({
+    required this.id,
+    required this.cefrLevel,
+    required this.topicTag,
+    required this.prompt,
+    required this.options,
+    required this.correctIndex,
+    required this.explanation,
+    this.germanAudioText,
+  });
+
+  final String id;
+  final GermanCefrLevel cefrLevel;
+  final String topicTag;
+  final String prompt;
+  final List<String> options;
+  final int correctIndex;
+  final String explanation;
+  final String? germanAudioText;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'id': id,
+        'cefrLevel': cefrLevel.code,
+        'topicTag': topicTag.trim(),
+        'prompt': prompt.trim(),
+        'options': options.map((e) => e.trim()).toList(),
+        'correctIndex': correctIndex,
+        'explanation': explanation.trim(),
+        if (germanAudioText != null && germanAudioText!.trim().isNotEmpty)
+          'germanAudioText': germanAudioText!.trim(),
+      };
+
+  factory AdminStudyQuizQuestion.fromMap(Map<String, dynamic> data) {
+    final opts = ((data['options'] as List<dynamic>?) ?? const <dynamic>[])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final safeOpts = opts.length >= 2 ? opts : const <String>['Đáp án A', 'Đáp án B'];
+    final idx = ((data['correctIndex'] as num?)?.toInt() ?? 0)
+        .clamp(0, safeOpts.length - 1);
+    return AdminStudyQuizQuestion(
+      id: (data['id'] as String? ?? 'q_${DateTime.now().millisecondsSinceEpoch}')
+          .trim(),
+      cefrLevel: GermanCefrLevel.fromCode(data['cefrLevel'] as String?),
+      topicTag: (data['topicTag'] as String? ?? 'Tổng hợp').trim(),
+      prompt: (data['prompt'] as String? ?? '').trim(),
+      options: safeOpts,
+      correctIndex: idx,
+      explanation: (data['explanation'] as String? ?? '').trim(),
+      germanAudioText: (data['germanAudioText'] as String?)?.trim(),
+    );
+  }
+}
+
+/// Cấu hình Quản trị Admin cho toàn bộ Trò chơi, Câu hỏi Ngữ pháp & Câu hỏi Thử thách Tiếng Đức.
+class GermanStudyAdminConfig {
+  const GermanStudyAdminConfig({
+    this.artikelRoundCount = 15,
+    this.artikelHearts = 3,
+    this.artikelPointsPerHit = 100,
+    this.speedMatchSeconds = 60,
+    this.speedMatchPairsPerRound = 5,
+    this.speedMatchBonusSeconds = 5,
+    this.flashcardBatchSize = 15,
+    this.typingBatchSize = 12,
+    this.typingRequireArticleDefault = false,
+    this.quizBatchSize = 12,
+    this.minCardsForXp = 5,
+    this.grammarQuizOverrides = const <String, List<GermanGrammarQuizQuestion>>{},
+    this.customQuizQuestions = const <AdminStudyQuizQuestion>[],
+  });
+
+  static const GermanStudyAdminConfig defaults = GermanStudyAdminConfig();
+
+  final int artikelRoundCount;
+  final int artikelHearts;
+  final int artikelPointsPerHit;
+  final int speedMatchSeconds;
+  final int speedMatchPairsPerRound;
+  final int speedMatchBonusSeconds;
+  final int flashcardBatchSize;
+  final int typingBatchSize;
+  final bool typingRequireArticleDefault;
+  final int quizBatchSize;
+  final int minCardsForXp;
+  final Map<String, List<GermanGrammarQuizQuestion>> grammarQuizOverrides;
+  final List<AdminStudyQuizQuestion> customQuizQuestions;
+
+  bool hasGrammarOverride(String lessonId) =>
+      grammarQuizOverrides.containsKey(lessonId) &&
+      grammarQuizOverrides[lessonId]!.isNotEmpty;
+
+  /// Trả về bộ câu hỏi cho bài Ngữ pháp (ưu tiên bản Admin đã tùy chỉnh).
+  List<GermanGrammarQuizQuestion> quizForLesson(GermanGrammarLesson lesson) {
+    final override = grammarQuizOverrides[lesson.id];
+    if (override != null && override.isNotEmpty) return override;
+    return lesson.quiz;
+  }
+
+  GermanStudyAdminConfig copyWith({
+    int? artikelRoundCount,
+    int? artikelHearts,
+    int? artikelPointsPerHit,
+    int? speedMatchSeconds,
+    int? speedMatchPairsPerRound,
+    int? speedMatchBonusSeconds,
+    int? flashcardBatchSize,
+    int? typingBatchSize,
+    bool? typingRequireArticleDefault,
+    int? quizBatchSize,
+    int? minCardsForXp,
+    Map<String, List<GermanGrammarQuizQuestion>>? grammarQuizOverrides,
+    List<AdminStudyQuizQuestion>? customQuizQuestions,
+  }) {
+    return GermanStudyAdminConfig(
+      artikelRoundCount: (artikelRoundCount ?? this.artikelRoundCount).clamp(5, 30),
+      artikelHearts: (artikelHearts ?? this.artikelHearts).clamp(1, 5),
+      artikelPointsPerHit: (artikelPointsPerHit ?? this.artikelPointsPerHit).clamp(20, 500),
+      speedMatchSeconds: (speedMatchSeconds ?? this.speedMatchSeconds).clamp(20, 180),
+      speedMatchPairsPerRound:
+          (speedMatchPairsPerRound ?? this.speedMatchPairsPerRound).clamp(3, 7),
+      speedMatchBonusSeconds:
+          (speedMatchBonusSeconds ?? this.speedMatchBonusSeconds).clamp(0, 20),
+      flashcardBatchSize: (flashcardBatchSize ?? this.flashcardBatchSize).clamp(5, 40),
+      typingBatchSize: (typingBatchSize ?? this.typingBatchSize).clamp(5, 30),
+      typingRequireArticleDefault:
+          typingRequireArticleDefault ?? this.typingRequireArticleDefault,
+      quizBatchSize: (quizBatchSize ?? this.quizBatchSize).clamp(5, 30),
+      minCardsForXp: (minCardsForXp ?? this.minCardsForXp).clamp(1, 20),
+      grammarQuizOverrides: grammarQuizOverrides ?? this.grammarQuizOverrides,
+      customQuizQuestions: customQuizQuestions ?? this.customQuizQuestions,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    final gramMap = <String, dynamic>{};
+    for (final entry in grammarQuizOverrides.entries) {
+      if (entry.value.isNotEmpty) {
+        gramMap[entry.key] = entry.value.map((q) => q.toMap()).toList();
+      }
+    }
+    return <String, dynamic>{
+      'artikelRoundCount': artikelRoundCount,
+      'artikelHearts': artikelHearts,
+      'artikelPointsPerHit': artikelPointsPerHit,
+      'speedMatchSeconds': speedMatchSeconds,
+      'speedMatchPairsPerRound': speedMatchPairsPerRound,
+      'speedMatchBonusSeconds': speedMatchBonusSeconds,
+      'flashcardBatchSize': flashcardBatchSize,
+      'typingBatchSize': typingBatchSize,
+      'typingRequireArticleDefault': typingRequireArticleDefault,
+      'quizBatchSize': quizBatchSize,
+      'minCardsForXp': minCardsForXp,
+      'grammarQuizOverrides': gramMap,
+      'customQuizQuestions': customQuizQuestions.map((q) => q.toMap()).toList(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  factory GermanStudyAdminConfig.fromMap(Map<String, dynamic>? data) {
+    if (data == null || data.isEmpty) return GermanStudyAdminConfig.defaults;
+    final rawOverrides = data['grammarQuizOverrides'];
+    final overrides = <String, List<GermanGrammarQuizQuestion>>{};
+    if (rawOverrides is Map) {
+      for (final entry in rawOverrides.entries) {
+        final key = entry.key.toString().trim();
+        if (key.isEmpty || entry.value is! List) continue;
+        final list = <GermanGrammarQuizQuestion>[];
+        for (final item in (entry.value as List)) {
+          if (item is Map) {
+            final q = GermanGrammarQuizQuestion.fromMap(
+              Map<String, dynamic>.from(item),
+            );
+            if (q.prompt.isNotEmpty) list.add(q);
+          }
+        }
+        if (list.isNotEmpty) overrides[key] = list;
+      }
+    }
+
+    final rawCustom = (data['customQuizQuestions'] as List<dynamic>?) ?? const [];
+    final customList = <AdminStudyQuizQuestion>[];
+    for (final item in rawCustom) {
+      if (item is Map) {
+        final q = AdminStudyQuizQuestion.fromMap(
+          Map<String, dynamic>.from(item),
+        );
+        if (q.prompt.isNotEmpty) customList.add(q);
+      }
+    }
+
+    return GermanStudyAdminConfig(
+      artikelRoundCount:
+          ((data['artikelRoundCount'] as num?)?.toInt() ?? 15).clamp(5, 30),
+      artikelHearts: ((data['artikelHearts'] as num?)?.toInt() ?? 3).clamp(1, 5),
+      artikelPointsPerHit:
+          ((data['artikelPointsPerHit'] as num?)?.toInt() ?? 100).clamp(20, 500),
+      speedMatchSeconds:
+          ((data['speedMatchSeconds'] as num?)?.toInt() ?? 60).clamp(20, 180),
+      speedMatchPairsPerRound:
+          ((data['speedMatchPairsPerRound'] as num?)?.toInt() ?? 5).clamp(3, 7),
+      speedMatchBonusSeconds:
+          ((data['speedMatchBonusSeconds'] as num?)?.toInt() ?? 5).clamp(0, 20),
+      flashcardBatchSize:
+          ((data['flashcardBatchSize'] as num?)?.toInt() ?? 15).clamp(5, 40),
+      typingBatchSize:
+          ((data['typingBatchSize'] as num?)?.toInt() ?? 12).clamp(5, 30),
+      typingRequireArticleDefault:
+          data['typingRequireArticleDefault'] as bool? ?? false,
+      quizBatchSize: ((data['quizBatchSize'] as num?)?.toInt() ?? 12).clamp(5, 30),
+      minCardsForXp: ((data['minCardsForXp'] as num?)?.toInt() ?? 5).clamp(1, 20),
+      grammarQuizOverrides: overrides,
+      customQuizQuestions: customList,
+    );
+  }
 }
 
 /// Bài học Ngữ pháp tiếng Đức chuẩn CEFR (A1 → A2 → B1).

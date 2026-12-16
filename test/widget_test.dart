@@ -42,6 +42,7 @@ import 'package:lifelog_app/screens/settings/app_guide_sheet.dart';
 import 'package:lifelog_app/screens/settings/local_media_vault_sheet.dart';
 import 'package:lifelog_app/screens/settings/personal_bio_sheet.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
+import 'package:lifelog_app/screens/study/study_admin_config_sheet.dart';
 import 'package:lifelog_app/screens/study/study_practice_sheet.dart';
 import 'package:lifelog_app/screens/study/study_tab.dart';
 import 'package:lifelog_app/services/app_lock_service.dart';
@@ -6393,11 +6394,18 @@ void main() {
   );
 
   test(
-    'v1.3.0 GermanCurriculum A1-C1 (614 words, 28 topics), 24 Grammar lessons (72 quizzes), SRS, typing & Global Search',
+    'v1.3.0 GermanCurriculum A1-C2 (870 words, 40 topics), 27 Grammar lessons (81 quizzes), 20+16M WYSIWYG colors, AdminConfig & Global Search',
     () {
-      // 1. Tính toàn vẹn giáo trình Tiếng Đức trọn bộ A1-C1 (28 chủ đề · 614 từ · 24 bài ngữ pháp)
-      expect(GermanCurriculum.topics.length, 28);
-      expect(GermanCurriculum.words.length, 614);
+      // 0. Bảng màu chữ WYSIWYG mở rộng từ 8 lên 20 màu chuẩn + hỗ trợ mã HEX 16 triệu màu
+      expect(RichTextFormatter.paletteColors.length, 20);
+      expect(
+        RichTextFormatter.resolveColorHex('#1A2B3C', isDark: false),
+        const Color(0xFF1A2B3C),
+      );
+
+      // 1. Tính toàn vẹn giáo trình Tiếng Đức trọn bộ A1-C2 (40 chủ đề · 870 từ · 27 bài ngữ pháp)
+      expect(GermanCurriculum.topics.length, 40);
+      expect(GermanCurriculum.words.length, 870);
       final seenWordIds = <String>{};
       for (final w in GermanCurriculum.words) {
         expect(seenWordIds.add(w.id), isTrue, reason: 'Duplicate word ${w.id}');
@@ -6406,14 +6414,15 @@ void main() {
         expect(w.explanation.trim(), isNotEmpty);
         expect(w.examples, isNotEmpty);
       }
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a1).length, 198);
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a2).length, 144);
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.b1).length, 104);
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.b2).length, 96);
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.c1).length, 72);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a1).length, 238);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a2).length, 206);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.b1).length, 124);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.b2).length, 140);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.c1).length, 96);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.c2).length, 66);
 
-      // 2. 24 bài Ngữ pháp A1 -> C1 kèm 72 câu bài tập mini-quiz hợp lệ
-      expect(GermanGrammarCatalog.lessons.length, 24);
+      // 2. 27 bài Ngữ pháp A1 -> C2 kèm 81 câu bài tập mini-quiz hợp lệ
+      expect(GermanGrammarCatalog.lessons.length, 27);
       int totalQuizQuestions = 0;
       for (final l in GermanGrammarCatalog.lessons) {
         expect(l.sections, isNotEmpty);
@@ -6424,7 +6433,46 @@ void main() {
           expect(q.explanation.trim(), isNotEmpty);
         }
       }
-      expect(totalQuizQuestions, 72);
+      expect(totalQuizQuestions, 81);
+
+      // 2B. Serialization GermanStudyAdminConfig & grammar quiz override
+      const adminCfg = GermanStudyAdminConfig(
+        artikelRoundCount: 20,
+        artikelHearts: 5,
+        artikelPointsPerHit: 150,
+        speedMatchSeconds: 90,
+        speedMatchPairsPerRound: 4,
+        speedMatchBonusSeconds: 8,
+        grammarQuizOverrides: {
+          'gram_a1_01_articles': [
+            GermanGrammarQuizQuestion(
+              prompt: 'Câu hỏi tùy chỉnh của Admin',
+              options: ['der', 'die'],
+              correctIndex: 0,
+              explanation: 'Giải thích Admin',
+            ),
+          ],
+        },
+        customQuizQuestions: [
+          AdminStudyQuizQuestion(
+            id: 'q_tech_1',
+            cefrLevel: GermanCefrLevel.b2,
+            topicTag: 'Công nghệ',
+            prompt: 'Nghĩa của "die Schnittstelle" trong IT?',
+            options: ['Giao diện API', 'Ổ cứng'],
+            correctIndex: 0,
+            explanation: 'Programmierschnittstelle = API.',
+          ),
+        ],
+      );
+      final restoredCfg = GermanStudyAdminConfig.fromMap(adminCfg.toMap());
+      expect(restoredCfg.artikelHearts, 5);
+      expect(restoredCfg.speedMatchSeconds, 90);
+      expect(restoredCfg.customQuizQuestions.length, 1);
+      expect(
+        restoredCfg.quizForLesson(GermanGrammarCatalog.lessons.first).length,
+        1,
+      );
 
       // 3. Kiểm tra der/die/das & khớp chính tả tiếng Đức
       final apfel = GermanCurriculum.wordById('de_a1_food_11')!;
@@ -6611,11 +6659,90 @@ void main() {
         ),
         isTrue,
       );
+      // 9. Global Search tìm từ vựng Công nghệ (Quellcode), C2 (Algorithmisierung), Ngữ pháp C2 (Modalpartikeln) & Từ thủ công
+      final techC2Hits = runGlobalAppSearch(
+        query: 'Algorithmisierung',
+        journalEntries: const [],
+        permanentNotes: const [],
+        permanentNoteSections: const [],
+        moments: const [],
+        lifeGoals: const [],
+        futureLetters: const [],
+        goals: const [],
+        todos: const [],
+        activities: const [],
+        counters: const [],
+        metrics: const [],
+        calendarEvents: const [],
+      );
+      expect(
+        techC2Hits.any(
+          (h) => h.id == 'german_vocab_de_c2_tec_01' && h.targetTabIndex == 3,
+        ),
+        isTrue,
+      );
+      final customHits = runGlobalAppSearch(
+        query: 'Containerisierung',
+        journalEntries: const [],
+        permanentNotes: const [],
+        permanentNoteSections: const [],
+        moments: const [],
+        lifeGoals: const [],
+        futureLetters: const [],
+        goals: const [],
+        todos: const [],
+        activities: const [],
+        counters: const [],
+        metrics: const [],
+        calendarEvents: const [],
+        customGermanTopics: const [
+          GermanTopic(
+            id: 'custom_devops',
+            title: 'DevOps cá nhân',
+            germanSubtitle: 'Mein DevOps',
+            cefrLevel: GermanCefrLevel.c1,
+            description: 'Tự thêm',
+            iconKey: 'code',
+            colorHex: '#DC2626',
+            isCustom: true,
+          ),
+        ],
+        customGermanWords: const [
+          GermanVocabWord(
+            id: 'custom_w_1',
+            topicId: 'custom_devops',
+            cefrLevel: GermanCefrLevel.c1,
+            word: 'Containerisierung',
+            article: GermanArticle.die,
+            wordType: StudyWordType.noun,
+            phonetic: '/kɔnteɪ̯nəʁiˈziːʁʊŋ/',
+            meanings: ['Đóng gói container Docker'],
+            explanation: 'Từ tự thêm',
+            examples: [
+              StudyExampleSentence(
+                sentence: 'Die Containerisierung vereinfacht das Deployment.',
+                translation: 'Đóng gói container giúp triển khai dễ dàng hơn.',
+              ),
+              StudyExampleSentence(
+                sentence: 'Dank Docker läuft jeder Dienst isoliert.',
+                translation: 'Nhờ Docker mỗi dịch vụ chạy tách biệt.',
+              ),
+            ],
+            isCustom: true,
+          ),
+        ],
+      );
+      expect(
+        customHits.any(
+          (h) => h.id == 'german_vocab_custom_w_1' && h.targetTabIndex == 3,
+        ),
+        isTrue,
+      );
     },
   );
 
   testWidgets(
-    'v1.3.0 StudyTab renders German Flag theme, A1-C1 chips, Vocab sort/filter, 5 Games Hub & 24 Grammar Lessons with search/filter/sort',
+    'v1.3.0 StudyTab renders German Flag A1-C2, manual Topic/Word with multiple examples, Admin controls, sort/filter & 27 Grammar Lessons',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2280);
       tester.view.devicePixelRatio = 2.5;
@@ -6624,6 +6751,42 @@ void main() {
       final spoken = <String>[];
       final starredIds = <String>[];
       final completedGramIds = <String>[];
+      final createdTopics = <GermanTopic>[];
+      final createdWords = <GermanVocabWord>[];
+
+      const customTopic = GermanTopic(
+        id: 'custom_t_it',
+        title: 'IT Tự Thêm',
+        germanSubtitle: 'Mein IT-Wortschatz',
+        cefrLevel: GermanCefrLevel.c2,
+        description: 'Chủ đề thủ công về kiến trúc hệ thống',
+        iconKey: 'code',
+        colorHex: '#DC2626',
+        isCustom: true,
+      );
+      const customWord = GermanVocabWord(
+        id: 'custom_w_it',
+        topicId: 'custom_t_it',
+        cefrLevel: GermanCefrLevel.c2,
+        word: 'Fehlertoleranz',
+        article: GermanArticle.die,
+        wordType: StudyWordType.noun,
+        grammarForm: 'Singular',
+        phonetic: '/ˈfeːlɐtoleˌʁants/',
+        meanings: ['Khả năng chịu lỗi hệ thống', 'Độ bền vững trước sự cố'],
+        explanation: 'Từ công nghệ tự thêm kèm nhiều câu ghép ví dụ.',
+        examples: [
+          StudyExampleSentence(
+            sentence: 'Hohe Fehlertoleranz schützt die App bei Serverausfällen.',
+            translation: 'Khả năng chịu lỗi cao bảo vệ app khi máy chủ gặp sự cố.',
+          ),
+          StudyExampleSentence(
+            sentence: 'Obwohl ein Knoten ausfiel, blieb der Dienst dank Fehlertoleranz aktiv.',
+            translation: 'Mặc dù một nút gặp lỗi, dịch vụ vẫn hoạt động nhờ khả năng chịu lỗi.',
+          ),
+        ],
+        isCustom: true,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -6632,9 +6795,15 @@ void main() {
             body: StudyTab(
               progress: GermanStudyProgress.empty,
               sessions: const [],
+              customTopics: const [customTopic],
+              customWords: const [customWord],
+              isAdmin: true,
               onToggleWordStar: (id) async => starredIds.add(id),
               onReviewWord: (_, _) async {},
               onToggleGrammarCompleted: (id) async => completedGramIds.add(id),
+              onCreateCustomTopic: (t) async => createdTopics.add(t),
+              onCreateCustomWord: (w) async => createdWords.add(w),
+              onSaveAdminConfig: (_) async {},
               onCompletePracticeSession: ({
                 required mode,
                 required totalItems,
@@ -6649,30 +6818,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Giao diện Quốc kỳ Đức A1->C1, không có nút thêm thủ công
+      // 1. Giao diện Quốc kỳ Đức A1->C2, có nút Thêm chủ đề & Thêm từ & ví dụ + từ tự tạo (870 + 1 = 871)
       expect(find.text('Tiếng Đức · Deutsch Studio'), findsOneWidget);
-      expect(find.text('Thêm chi tiết'), findsNothing);
-      expect(find.text('Thêm chủ đề'), findsNothing);
-      expect(find.text('Tất cả (614)'), findsOneWidget);
-      expect(find.text('Hallo'), findsOneWidget);
+      expect(find.text('Thêm chủ đề'), findsOneWidget);
+      expect(find.text('Thêm từ & ví dụ'), findsOneWidget);
+      expect(find.text('Tất cả (871)'), findsOneWidget);
+      expect(find.text('die Fehlertoleranz'), findsOneWidget);
+      expect(find.text('Tự tạo'), findsWidgets);
 
-      // Cuộn thanh CEFR để kiểm tra chip B2 (96) & C1 (72), chuyển thử sang C1 xem từ C1
+      // Cuộn thanh CEFR để kiểm tra chip C1 (96) & C2 (67 gồm 66 sẵn + 1 tự tạo)
       final cefrStripScroll = find.byWidgetPredicate(
         (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
       ).first;
       await tester.scrollUntilVisible(
-        find.text('C1 (72)'),
+        find.text('C2 (67)'),
         150,
         scrollable: cefrStripScroll,
       );
       await tester.pumpAndSettle();
-      expect(find.text('B2 (96)'), findsOneWidget);
-      expect(find.text('C1 (72)'), findsOneWidget);
-      await tester.tap(find.text('C1 (72)'));
+      expect(find.text('C1 (96)'), findsOneWidget);
+      expect(find.text('C2 (67)'), findsOneWidget);
+      await tester.tap(find.text('C2 (67)'));
       await tester.pumpAndSettle();
-      expect(find.text('die Hypothese'), findsOneWidget);
+      expect(find.text('die Algorithmisierung'), findsOneWidget);
 
-      // Kiểm tra Sắp xếp & Lọc từ vựng (Sắp xếp Z -> A + Lọc mạo từ der)
+      // Kiểm tra Sắp xếp & Lọc từ vựng (Chữ cái A -> Z + Lọc mạo từ der)
       await tester.ensureVisible(find.text('Sắp xếp'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sắp xếp'));
@@ -6689,16 +6859,16 @@ void main() {
       await tester.tap(find.text('Đặt lại lọc'));
       await tester.pumpAndSettle();
 
-      // Quay về Tất cả (614) & kiểm tra phát âm + popup chi tiết A1
+      // Quay về Tất cả (871) & kiểm tra phát âm + mở chi tiết từ tự tạo hiển thị đủ 2 câu ghép
       await tester.drag(find.byType(ListView).first, const Offset(0, 600));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Tất cả (614)'),
+        find.text('Tất cả (871)'),
         -180,
         scrollable: cefrStripScroll,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tất cả (614)'));
+      await tester.tap(find.text('Tất cả (871)'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.byTooltip('Nghe tiếng Đức').first);
@@ -6707,44 +6877,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(spoken, isNotEmpty);
 
-      await tester.ensureVisible(find.text('Hallo'));
+      await tester.ensureVisible(find.text('die Fehlertoleranz'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hallo'));
+      await tester.tap(find.text('die Fehlertoleranz'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Chuẩn Goethe A1'), findsWidgets);
-      expect(find.text('Nghĩa tiếng Việt'), findsOneWidget);
+      expect(find.textContaining('Chuẩn Goethe C2'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.textContaining('Obwohl ein Knoten ausfiel'),
+        250,
+        scrollable: find.descendant(
+          of: find.byType(CustomScrollView).last,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Obwohl ein Knoten ausfiel'),
+        findsOneWidget,
+      );
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
 
-      // 2. Cuộn lại đầu trang -> chuyển sang tab Chơi & Test -> hiển thị đủ 5 chế độ chơi
+      // 2. Chuyển sang tab Chơi & Test -> hiển thị đủ 5 chế độ + nút Admin tùy chỉnh
       await tester.drag(find.byType(ListView).first, const Offset(0, 600));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chơi & Test'));
       await tester.pumpAndSettle();
+      expect(find.text('Admin tùy chỉnh Trò chơi & Câu hỏi'), findsOneWidget);
       expect(find.text('Săn Mạo Từ der/die/das'), findsOneWidget);
       expect(find.text('Ghép Cặp Tốc Độ 60s'), findsOneWidget);
       expect(find.text('Flashcard 3D'), findsOneWidget);
 
-      // 3. Chuyển sang tab Ngữ pháp -> hiển thị 24 bài + tìm kiếm bài C1 Konjunktiv I + mở bài 1
+      // 3. Chuyển sang tab Ngữ pháp -> hiển thị 27 bài + sắp xếp C2 -> A1 thấy Modalpartikeln + mở bài 1
       await tester.tap(find.text('Ngữ pháp'));
       await tester.pumpAndSettle();
-      expect(find.text('24 bài'), findsOneWidget);
+      expect(find.text('27 bài'), findsOneWidget);
       expect(
         find.text('Mạo từ der / die / das & Quy tắc nhớ giống'),
         findsOneWidget,
       );
 
-      // Kiểm tra Sắp xếp Ngữ pháp C1 -> A1 đưa bài 24/C1 lên đầu
       await tester.tap(find.text('Sắp xếp'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Nâng cao C1 → A1'));
+      await tester.tap(find.text('Nâng cao C2 → A1'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Konjunktiv I'), findsWidgets);
+      expect(find.textContaining('Modalpartikeln'), findsWidgets);
 
-      // Đưa về Bài 1 -> 24 rồi mở Bài 1 & đánh dấu đã học xong
       await tester.tap(find.text('Sắp xếp'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Lộ trình Bài 1 → 24'));
+      await tester.tap(find.text('Lộ trình Bài 1 → 27'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(
@@ -6868,6 +7049,96 @@ void main() {
       await tester.tap(find.text('Ghép cặp'));
       await tester.pump();
       expect(find.textContaining('Vòng 1'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'v1.3.0 WYSIWYG 20+16M color picker, StudyAdminConfigSheet & GermanPracticeSheet custom admin rules',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+
+      // 1. Thanh định dạng WYSIWYG mở bảng 20 màu chữ + nút 16M màu
+      final richCtrl = WysiwygRichTextController(richText: 'Nhật ký đẹp');
+      addTearDown(richCtrl.dispose);
+      GermanStudyAdminConfig? savedConfig;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Column(
+                children: [
+                  WysiwygFormattingToolbar(controller: richCtrl),
+                  FilledButton(
+                    onPressed: () => showStudyAdminConfigSheet(
+                      context: ctx,
+                      initialConfig: GermanStudyAdminConfig.defaults,
+                      onSaveConfig: (next) async => savedConfig = next,
+                    ),
+                    child: const Text('Mở Admin Game'),
+                  ),
+                  FilledButton(
+                    onPressed: () => showGermanPracticeSheet(
+                      context: ctx,
+                      deckTitle: 'Test Admin Config',
+                      words: GermanCurriculum.wordsForTopic('b2_software_dev'),
+                      initialMode: GermanPracticeMode.artikelSprint,
+                      progress: GermanStudyProgress.empty,
+                      adminConfig: const GermanStudyAdminConfig(
+                        artikelHearts: 5,
+                        artikelRoundCount: 10,
+                        speedMatchSeconds: 90,
+                      ),
+                      onSpeak: (_, {rate = 0.92}) async {},
+                    ),
+                    child: const Text('Mở Game 5 Tim'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Màu chữ'));
+      await tester.pumpAndSettle();
+      expect(find.text('16M màu'), findsOneWidget);
+      expect(find.byTooltip('Đỏ cờ Đức'), findsOneWidget);
+      expect(find.byTooltip('Xám than đậm'), findsOneWidget);
+
+      // 2. Admin tùy chỉnh Game & lưu cấu hình
+      await tester.tap(find.text('Mở Admin Game'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quản trị Admin · Game & Câu hỏi'), findsOneWidget);
+      expect(find.text('15 câu'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.add_circle_outline_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.text('16 câu'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Lưu cài đặt Game'),
+        280,
+        scrollable: find.descendant(
+          of: find.byType(CustomScrollView).last,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu cài đặt Game'));
+      await tester.pumpAndSettle();
+      expect(savedConfig?.artikelRoundCount, 16);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+
+      // 3. GermanPracticeSheet áp dụng đúng cấu hình 5 trái tim từ Admin
+      await tester.tap(find.text('Mở Game 5 Tim'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.favorite_rounded), findsNWidgets(5));
       await tester.tap(find.byTooltip('Đóng'));
       await tester.pumpAndSettle();
     },

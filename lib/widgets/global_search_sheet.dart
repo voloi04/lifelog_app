@@ -16,6 +16,7 @@ import '../models/life_goal_model.dart';
 import '../models/metric_model.dart';
 import '../models/moment_model.dart';
 import '../models/permanent_note_model.dart';
+import '../models/study_model.dart';
 import 'premium_ui.dart';
 import 'rich_text_editor.dart';
 
@@ -138,6 +139,8 @@ List<GlobalSearchHit> runGlobalAppSearch({
   required List<DayCounterModel> counters,
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
+  List<GermanTopic> customGermanTopics = const <GermanTopic>[],
+  List<GermanVocabWord> customGermanWords = const <GermanVocabWord>[],
 }) {
   if (_normalizeSearchPhrase(query).isEmpty) return const <GlobalSearchHit>[];
 
@@ -420,9 +423,13 @@ List<GlobalSearchHit> runGlobalAppSearch({
     }
   }
 
-  // 10. Học Tiếng Đức — 614 từ vựng CEFR A1–C1 & 24 bài Ngữ pháp (Tab 3)
-  for (final w in GermanCurriculum.words) {
-    final topicName = GermanCurriculum.topicById(w.topicId)?.title ?? 'Tiếng Đức';
+  // 10. Học Tiếng Đức — 870 từ vựng CEFR A1–C2 + Từ thủ công & 27 bài Ngữ pháp (Tab 3)
+  final allStudyTopics = GermanCurriculum.allTopicsWith(customGermanTopics);
+  final topicTitleById = <String, String>{
+    for (final t in allStudyTopics) t.id: t.title,
+  };
+  for (final w in GermanCurriculum.allWordsWith(customGermanWords)) {
+    final topicName = topicTitleById[w.topicId] ?? 'Tiếng Đức';
     if (matchesPhrase([
       w.word,
       w.displayWordWithArticle,
@@ -499,6 +506,8 @@ Future<void> showGlobalSearchSheet({
   required List<DayCounterModel> counters,
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
+  List<GermanTopic> customGermanTopics = const <GermanTopic>[],
+  List<GermanVocabWord> customGermanWords = const <GermanVocabWord>[],
   required void Function(int tabIndex, {String? isoDate, bool openMailbox})
       onNavigateToHit,
 }) {
@@ -522,6 +531,8 @@ Future<void> showGlobalSearchSheet({
       counters: counters,
       metrics: metrics,
       calendarEvents: calendarEvents,
+      customGermanTopics: customGermanTopics,
+      customGermanWords: customGermanWords,
       onNavigateToHit: onNavigateToHit,
     ),
   );
@@ -541,6 +552,8 @@ class _GlobalSearchSheet extends StatefulWidget {
     required this.counters,
     required this.metrics,
     required this.calendarEvents,
+    required this.customGermanTopics,
+    required this.customGermanWords,
     required this.onNavigateToHit,
   });
 
@@ -556,6 +569,8 @@ class _GlobalSearchSheet extends StatefulWidget {
   final List<DayCounterModel> counters;
   final List<MetricModel> metrics;
   final List<CalendarEventModel> calendarEvents;
+  final List<GermanTopic> customGermanTopics;
+  final List<GermanVocabWord> customGermanWords;
   final void Function(int tabIndex, {String? isoDate, bool openMailbox})
       onNavigateToHit;
 
@@ -643,6 +658,8 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
       counters: widget.counters,
       metrics: widget.metrics,
       calendarEvents: widget.calendarEvents,
+      customGermanTopics: widget.customGermanTopics,
+      customGermanWords: widget.customGermanWords,
     );
 
     final filteredHits = _selectedCat == SearchResultCategory.all

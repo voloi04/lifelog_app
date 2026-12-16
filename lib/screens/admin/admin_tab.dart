@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/social_model.dart';
+import '../../models/study_model.dart';
 import '../../widgets/global_search_sheet.dart' show matchesExactSearchPhrase;
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
+import '../study/study_admin_config_sheet.dart';
 
 const Color kAdminRed = Color(0xFFDC2626);
 const Color kAdminRedDeep = Color(0xFFB91C1C);
@@ -35,6 +37,8 @@ class AdminTab extends StatefulWidget {
     this.onToggleSupportMessageDone,
     this.onDeleteSupportMessage,
     this.loadSharedMediaBytes,
+    this.studyAdminConfig = GermanStudyAdminConfig.defaults,
+    this.onSaveStudyAdminConfig,
   });
 
   final String currentUid;
@@ -58,6 +62,9 @@ class AdminTab extends StatefulWidget {
       onToggleSupportMessageDone;
   final Future<void> Function(String messageId)? onDeleteSupportMessage;
   final Future<Uint8List?> Function(String mediaId)? loadSharedMediaBytes;
+  final GermanStudyAdminConfig studyAdminConfig;
+  final Future<void> Function(GermanStudyAdminConfig next)?
+      onSaveStudyAdminConfig;
 
   @override
   State<AdminTab> createState() => _AdminTabState();
@@ -481,6 +488,128 @@ class _AdminTabState extends State<AdminTab> {
           ),
         ),
         const SizedBox(height: 14),
+
+        // =====================================================================
+        // 1B. QUẢN TRỊ HỌC TIẾNG ĐỨC (CHỈNH LUẬT TRÒ CHƠI & CÂU HỎI A1–C2)
+        // =====================================================================
+        if (widget.onSaveStudyAdminConfig != null) ...[
+          StaggeredFadeSlide(
+            index: 1,
+            child: DepthCard(
+              accentGlow: kAdminRed,
+              borderColor: const Color(0xFFCA8A04)
+                  .withValues(alpha: isDark ? 0.45 : 0.35),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Color(0xFF14161A),
+                        child: Icon(
+                          Icons.school_rounded,
+                          color: Color(0xFFFACC15),
+                          size: 19,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Quản trị Học Tiếng Đức · Game & Câu hỏi',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            Text(
+                              'Săn mạo từ ${widget.studyAdminConfig.artikelRoundCount} câu/${widget.studyAdminConfig.artikelHearts} tim · Ghép cặp ${widget.studyAdminConfig.speedMatchSeconds}s · ${widget.studyAdminConfig.customQuizQuestions.length} câu thử thách · ${widget.studyAdminConfig.grammarQuizOverrides.length} bài ngữ pháp đã sửa',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => showStudyAdminConfigSheet(
+                          context: context,
+                          initialConfig: widget.studyAdminConfig,
+                          onSaveConfig: widget.onSaveStudyAdminConfig!,
+                          initialTab: 0,
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF14161A),
+                          foregroundColor: const Color(0xFFFACC15),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                        ),
+                        icon: const Icon(Icons.sports_esports_rounded, size: 16),
+                        label: const Text(
+                          'Chỉnh Trò chơi',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => showStudyAdminConfigSheet(
+                          context: context,
+                          initialConfig: widget.studyAdminConfig,
+                          onSaveConfig: widget.onSaveStudyAdminConfig!,
+                          initialTab: 1,
+                        ),
+                        icon: const Icon(Icons.quiz_rounded, size: 16),
+                        label: Text(
+                          'Câu hỏi riêng (${widget.studyAdminConfig.customQuizQuestions.length})',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => showStudyAdminConfigSheet(
+                          context: context,
+                          initialConfig: widget.studyAdminConfig,
+                          onSaveConfig: widget.onSaveStudyAdminConfig!,
+                          initialTab: 2,
+                        ),
+                        icon: const Icon(Icons.auto_stories_rounded, size: 16),
+                        label: const Text(
+                          'Sửa 27 bài Ngữ pháp',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // =====================================================================
         // 2. SOẠN & PHÁT THÔNG BÁO HỆ THỐNG (MÀU ĐỎ)

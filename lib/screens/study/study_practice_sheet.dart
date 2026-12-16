@@ -76,6 +76,8 @@ Future<void> showGermanPracticeSheet({
   required List<GermanVocabWord> words,
   required GermanPracticeMode initialMode,
   required GermanStudyProgress progress,
+  GermanStudyAdminConfig adminConfig = GermanStudyAdminConfig.defaults,
+  List<GermanVocabWord>? allAvailableWords,
   Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)?
       onReviewWord,
   Future<void> Function(
@@ -97,6 +99,8 @@ Future<void> showGermanPracticeSheet({
       words: words,
       initialMode: initialMode,
       progress: progress,
+      adminConfig: adminConfig,
+      allAvailableWords: allAvailableWords,
       onReviewWord: onReviewWord,
       onSessionComplete: onSessionComplete,
       onSpeak: onSpeak,
@@ -111,6 +115,8 @@ class GermanPracticeSheet extends StatefulWidget {
     required this.words,
     required this.initialMode,
     required this.progress,
+    this.adminConfig = GermanStudyAdminConfig.defaults,
+    this.allAvailableWords,
     this.onReviewWord,
     this.onSessionComplete,
     this.onSpeak,
@@ -120,6 +126,8 @@ class GermanPracticeSheet extends StatefulWidget {
   final List<GermanVocabWord> words;
   final GermanPracticeMode initialMode;
   final GermanStudyProgress progress;
+  final GermanStudyAdminConfig adminConfig;
+  final List<GermanVocabWord>? allAvailableWords;
   final Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)?
       onReviewWord;
   final Future<void> Function(
@@ -193,10 +201,16 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   int? _quizSelectedIdx;
   bool _quizAnswered = false;
 
+  GermanStudyAdminConfig get _cfg => widget.adminConfig;
+
+  List<GermanVocabWord> get _wordPool =>
+      widget.allAvailableWords ?? GermanCurriculum.words;
+
   @override
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _requireArticle = _cfg.typingRequireArticleDefault;
     _flipCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 340),
@@ -224,25 +238,32 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
         // Tự động mở rộng cùng trình độ CEFR hoặc toàn bộ danh từ Đức để luôn chơi được!
         final preferredLevel =
             source.isNotEmpty ? source.first.cefrLevel : null;
-        nouns = GermanCurriculum.nounsWithArticle(level: preferredLevel);
+        nouns = _wordPool
+            .where(
+              (w) =>
+                  w.article != null &&
+                  (preferredLevel == null || w.cefrLevel == preferredLevel),
+            )
+            .toList();
         if (nouns.length < 4) {
-          nouns = GermanCurriculum.nounsWithArticle();
+          nouns = _wordPool.where((w) => w.article != null).toList();
         }
       }
       nouns.shuffle(_rng);
-      return nouns.take(15).toList();
+      return nouns.take(_cfg.artikelRoundCount).toList();
     }
 
     if (mode == GermanPracticeMode.speedMatch) {
+      final pairsPerRound = _cfg.speedMatchPairsPerRound;
       source.shuffle(_rng);
-      if (source.length < 5) {
-        final extras = GermanCurriculum.words
+      if (source.length < pairsPerRound) {
+        final extras = _wordPool
             .where((w) => !source.any((s) => s.id == w.id))
             .toList()
           ..shuffle(_rng);
-        source.addAll(extras.take(5 - source.length));
+        source.addAll(extras.take(pairsPerRound - source.length));
       }
-      return source.take(25).toList();
+      return source.take(pairsPerRound * 5).toList();
     }
 
     // Ưu tiên từ đến hạn SRS trước rồi trộn đều
@@ -259,10 +280,13 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     due.shuffle(_rng);
     rest.shuffle(_rng);
     final combined = <GermanVocabWord>[...due, ...rest];
-    if (mode == GermanPracticeMode.quiz || mode == GermanPracticeMode.typing) {
-      return combined.take(15).toList();
+    if (mode == GermanPracticeMode.quiz) {
+      return combined.take(_cfg.quizBatchSize).toList();
     }
-    return combined.take(20).toList();
+    if (mode == GermanPracticeMode.typing) {
+      return combined.take(_cfg.typingBatchSize).toList();
+    }
+    return combined.take(_cfg.flashcardBatchSize).toList();
   }
 
   void _startSession({List<GermanVocabWord>? onlyWords}) {
@@ -283,7 +307,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     _isFlipped = false;
     _flipCtrl.value = 0;
 
-    _hearts = 3;
+    _hearts = _cfg.artikelHearts;
     _pickedArticle = null;
     _articleAnswered = false;
     _articleCorrect = false;
@@ -298,7 +322,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     _quizOptions = <GermanVocabWord>[];
 
     if (_mode == GermanPracticeMode.speedMatch) {
-      _matchSecondsLeft = 60;
+      _matchSecondsLeft = _cfg.speedMatchSeconds;
       _matchRound = 0;
       _matchTotalPairsCleared = 0;
       _matchTotalAttempts = 0;
@@ -347,7 +371,10 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       _combo += 1;
       if (_combo > _bestCombo) _bestCombo = _combo;
       final multiplier = _combo >= 6 ? 3 : (_combo >= 3 ? 2 : 1);
-      _score += 100 * multiplier;
+      final basePts = _mode == GermanPracticeMode.artikelSprint
+          ? _cfg.artikelPointsPerHit
+          : 100;
+      _score += basePts * multiplier;
     } else {
       _combo = 0;
     }
@@ -450,7 +477,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       _pickedArticle = picked;
       _articleAnswered = true;
       _articleCorrect = ok;
-      if (!ok) _hearts = (_hearts - 1).clamp(0, 3);
+      if (!ok) _hearts = (_hearts - 1).clamp(0, _cfg.artikelHearts);
     });
   }
 
@@ -489,12 +516,13 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   }
 
   void _setupMatchRound() {
-    final start = _matchRound * 5;
+    final pairsPerRound = _cfg.speedMatchPairsPerRound;
+    final start = _matchRound * pairsPerRound;
     if (start >= _queue.length) {
       _finishSession();
       return;
     }
-    final slice = _queue.skip(start).take(5).toList();
+    final slice = _queue.skip(start).take(pairsPerRound).toList();
     _matchLeft = List<GermanVocabWord>.from(slice);
     _matchRight = List<GermanVocabWord>.from(slice)..shuffle(_rng);
     _selectedLeftId = null;
@@ -540,17 +568,19 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
           _selectedRightId = null;
         });
 
-        // Hết vòng hiện tại → mở vòng kế tiếp + thưởng +5 giây!
+        // Hết vòng hiện tại → mở vòng kế tiếp + thưởng giây theo cấu hình Admin!
         if (_matchedRoundIds.length >= _matchLeft.length) {
           final nextRound = _matchRound + 1;
-          if (nextRound * 5 >= _queue.length) {
+          if (nextRound * _cfg.speedMatchPairsPerRound >= _queue.length) {
             // Bonus điểm thời gian còn thừa!
             _score += _matchSecondsLeft * 10;
             _finishSession();
           } else {
             setState(() {
               _matchRound = nextRound;
-              _matchSecondsLeft = (_matchSecondsLeft + 5).clamp(1, 99);
+              _matchSecondsLeft =
+                  (_matchSecondsLeft + _cfg.speedMatchBonusSeconds)
+                      .clamp(1, 240);
               _setupMatchRound();
             });
           }
@@ -657,7 +687,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   void _prepareQuizQuestion() {
     if (_index >= _queue.length) return;
     final current = _queue[_index];
-    final distractors = GermanCurriculum.words
+    final distractors = _wordPool
         .where(
           (w) =>
               w.id != current.id &&
@@ -1416,7 +1446,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < _cfg.artikelHearts; i++)
                   Padding(
                     padding: const EdgeInsets.only(right: 4),
                     child: Icon(
@@ -2625,13 +2655,16 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   }
 
   Widget _cefrPill(GermanCefrLevel level) {
-    final isC1 = level == GermanCefrLevel.c1;
+    final isDarkBadge =
+        level == GermanCefrLevel.c1 || level == GermanCefrLevel.c2;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(99),
-        color: isC1
-            ? const Color(0xFF14161A)
+        color: isDarkBadge
+            ? (level == GermanCefrLevel.c2
+                ? const Color(0xFF7C2D12)
+                : const Color(0xFF14161A))
             : level.color.withValues(alpha: 0.15),
       ),
       child: Text(
@@ -2639,7 +2672,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w900,
-          color: isC1 ? const Color(0xFFFACC15) : level.color,
+          color: isDarkBadge ? const Color(0xFFFACC15) : level.color,
         ),
       ),
     );

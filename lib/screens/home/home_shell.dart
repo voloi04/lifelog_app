@@ -116,6 +116,9 @@ class _HomeShellState extends State<HomeShell>
   List<String> _lifeGoalTabOrder = const [];
   List<LifeGoalModel> _lifeGoals = const [];
   GermanStudyProgress _germanProgress = GermanStudyProgress.empty;
+  List<GermanTopic> _customGermanTopics = const [];
+  List<GermanVocabWord> _customGermanWords = const [];
+  GermanStudyAdminConfig _studyAdminConfig = GermanStudyAdminConfig.defaults;
   List<StudyPracticeSessionModel> _studySessions = const [];
   List<MomentModel> _moments = const [];
   List<FriendshipModel> _friendships = const [];
@@ -316,6 +319,28 @@ class _HomeShellState extends State<HomeShell>
     _subs.add(
       _repo.watchGermanStudyProgress().listen((progress) {
         if (mounted) setState(() => _germanProgress = progress);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchCustomGermanTopics().listen((items) {
+        if (mounted) setState(() => _customGermanTopics = items);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchCustomGermanWords().listen((items) {
+        if (mounted) setState(() => _customGermanWords = items);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchGermanStudyAdminConfig().listen((cfg) {
+        if (mounted) setState(() => _studyAdminConfig = cfg);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchSystemGermanStudyAdminConfig().listen((cfg) {
+        if (mounted && cfg != null) {
+          setState(() => _studyAdminConfig = cfg);
+        }
       }, onError: (_) {}),
     );
     _subs.add(
@@ -629,6 +654,8 @@ class _HomeShellState extends State<HomeShell>
       counters: _counters,
       metrics: _metrics,
       calendarEvents: _calendarEvents,
+      customGermanTopics: _customGermanTopics,
+      customGermanWords: _customGermanWords,
       onNavigateToHit: (tabIndex, {isoDate, openMailbox = false}) {
         if (isoDate != null && isoDate.isNotEmpty) {
           setState(() => _selectedDate = isoDate);
@@ -2387,6 +2414,10 @@ class _HomeShellState extends State<HomeShell>
       StudyTab(
         progress: _germanProgress,
         sessions: _studySessions,
+        customTopics: _customGermanTopics,
+        customWords: _customGermanWords,
+        adminConfig: _studyAdminConfig,
+        isAdmin: _isAdmin,
         onToggleWordStar: (wordId) async {
           final next = await _repo.toggleGermanWordStar(
             current: _germanProgress,
@@ -2409,6 +2440,48 @@ class _HomeShellState extends State<HomeShell>
           );
           if (mounted) setState(() => _germanProgress = next);
         },
+        onCreateCustomTopic: (topic) async {
+          await _repo.createCustomGermanTopic(topic);
+          _showNotice(
+            'Đã tạo chủ đề "${topic.title}"!',
+            color: const Color(0xFFDC2626),
+          );
+        },
+        onUpdateCustomTopic: (topic) async {
+          await _repo.updateCustomGermanTopic(topic);
+          _showNotice(
+            'Đã cập nhật chủ đề "${topic.title}"!',
+            color: const Color(0xFFDC2626),
+          );
+        },
+        onDeleteCustomTopic: (topicId) async {
+          await _repo.deleteCustomGermanTopic(topicId);
+          _showNotice('Đã xóa chủ đề thủ công', color: const Color(0xFFDC2626));
+        },
+        onCreateCustomWord: (word) async {
+          await _repo.createCustomGermanWord(word);
+          _showNotice(
+            'Đã thêm từ "${word.displayWordWithArticle}"!',
+            color: const Color(0xFFDC2626),
+          );
+        },
+        onUpdateCustomWord: (word) async {
+          await _repo.updateCustomGermanWord(word);
+          _showNotice(
+            'Đã cập nhật từ "${word.displayWordWithArticle}"!',
+            color: const Color(0xFFDC2626),
+          );
+        },
+        onDeleteCustomWord: (wordId) async {
+          await _repo.deleteCustomGermanWord(wordId);
+          _showNotice('Đã xóa từ vựng thủ công', color: const Color(0xFFDC2626));
+        },
+        onSaveAdminConfig: _isAdmin
+            ? (cfg) async {
+                await _repo.saveGermanStudyAdminConfig(cfg);
+                if (mounted) setState(() => _studyAdminConfig = cfg);
+              }
+            : null,
         onCompletePracticeSession: ({
           required mode,
           required totalItems,
@@ -2855,6 +2928,11 @@ class _HomeShellState extends State<HomeShell>
           systemAnnouncements: _systemAnnouncements,
           userSupportMessages: _adminSupportMessages,
           loadSharedMediaBytes: _repo.loadSharedMediaBytes,
+          studyAdminConfig: _studyAdminConfig,
+          onSaveStudyAdminConfig: (cfg) async {
+            await _repo.saveGermanStudyAdminConfig(cfg);
+            if (mounted) setState(() => _studyAdminConfig = cfg);
+          },
           onPublishSystemAnnouncement: ({
             required title,
             required content,
@@ -3238,8 +3316,8 @@ const List<_LifeLogModuleSpec> _kLifeLogModules = [
     icon: Icons.school_outlined,
     activeIcon: Icons.school_rounded,
     shortLabel: 'Học tập',
-    fullTitle: 'Học Tiếng Đức (A1–C1)',
-    subtitle: '614 từ A1–C1, 5 Game test & 24 bài Ngữ pháp',
+    fullTitle: 'Học Tiếng Đức (A1–C2)',
+    subtitle: '870+ từ A1–C2, Từ thủ công & 27 Ngữ pháp',
     accent: Color(0xFFDC2626),
   ),
   _LifeLogModuleSpec(
