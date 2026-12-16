@@ -1,0 +1,783 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/utils/date_utils.dart';
+
+/// Khung tham chiếu trình độ tiếng Đức chuẩn châu Âu (Goethe-Zertifikat CEFR).
+enum GermanCefrLevel {
+  a1(
+    code: 'A1',
+    shortLabel: 'A1',
+    fullLabel: 'A1 · Sơ cấp',
+    goetheBadge: 'Chuẩn Goethe A1',
+    color: Color(0xFF10B981),
+    description:
+        'Trình độ sơ cấp (Start Deutsch 1): từ vựng & cấu trúc nền tảng nhất để giao tiếp hằng ngày.',
+  ),
+  a2(
+    code: 'A2',
+    shortLabel: 'A2',
+    fullLabel: 'A2 · Cơ bản',
+    goetheBadge: 'Chuẩn Goethe A2',
+    color: Color(0xFF0284C7),
+    description:
+        'Trình độ cơ bản: mở rộng vốn từ về công việc, học tập, sức khỏe, du lịch và cảm xúc.',
+  ),
+  b1(
+    code: 'B1',
+    shortLabel: 'B1',
+    fullLabel: 'B1 · Trung cấp',
+    goetheBadge: 'Chuẩn Goethe B1',
+    color: Color(0xFFD97706),
+    description:
+        'Trình độ trung cấp: diễn đạt quan điểm, thảo luận công nghệ, kinh tế, xã hội và tương lai.',
+  ),
+  b2(
+    code: 'B2',
+    shortLabel: 'B2',
+    fullLabel: 'B2 · Trung cao cấp',
+    goetheBadge: 'Chuẩn Goethe B2',
+    color: Color(0xFFDC2626),
+    description:
+        'Trình độ trung cao cấp: thảo luận khoa học, quản trị, tâm lý, chính sách & toàn cầu hóa trôi chảy.',
+  ),
+  c1(
+    code: 'C1',
+    shortLabel: 'C1',
+    fullLabel: 'C1 · Cao cấp',
+    goetheBadge: 'Chuẩn Goethe C1 / TestDaF',
+    color: Color(0xFFB45309),
+    description:
+        'Trình độ cao cấp học thuật: từ vựng sắc bén cho luận văn, phản biện, triết học, luật pháp & TestDaF.',
+  );
+
+  const GermanCefrLevel({
+    required this.code,
+    required this.shortLabel,
+    required this.fullLabel,
+    required this.goetheBadge,
+    required this.color,
+    required this.description,
+  });
+
+  final String code;
+  final String shortLabel;
+  final String fullLabel;
+  final String goetheBadge;
+  final Color color;
+  final String description;
+
+  static GermanCefrLevel fromCode(String? raw) {
+    switch ((raw ?? '').trim().toUpperCase()) {
+      case 'A2':
+        return GermanCefrLevel.a2;
+      case 'B1':
+        return GermanCefrLevel.b1;
+      case 'B2':
+        return GermanCefrLevel.b2;
+      case 'C1':
+        return GermanCefrLevel.c1;
+      default:
+        return GermanCefrLevel.a1;
+    }
+  }
+}
+
+/// Mạo từ xác định tiếng Đức phân màu trực quan chuẩn:
+/// - `der` (Maskulinum — giống đực): Xanh dương
+/// - `die` (Femininum — giống cái): Đỏ hồng
+/// - `das` (Neutrum — giống trung): Xanh ngọc
+enum GermanArticle {
+  der(
+    label: 'der',
+    indefinite: 'ein',
+    genderVi: 'Giống đực',
+    genderDe: 'Maskulinum',
+    color: Color(0xFF0284C7),
+  ),
+  die(
+    label: 'die',
+    indefinite: 'eine',
+    genderVi: 'Giống cái',
+    genderDe: 'Femininum',
+    color: Color(0xFFE11D48),
+  ),
+  das(
+    label: 'das',
+    indefinite: 'ein',
+    genderVi: 'Giống trung',
+    genderDe: 'Neutrum',
+    color: Color(0xFF10B981),
+  );
+
+  const GermanArticle({
+    required this.label,
+    required this.indefinite,
+    required this.genderVi,
+    required this.genderDe,
+    required this.color,
+  });
+
+  final String label;
+  final String indefinite;
+  final String genderVi;
+  final String genderDe;
+  final Color color;
+
+  static GermanArticle? fromString(String? raw) {
+    switch ((raw ?? '').trim().toLowerCase()) {
+      case 'der':
+        return GermanArticle.der;
+      case 'die':
+        return GermanArticle.die;
+      case 'das':
+        return GermanArticle.das;
+      default:
+        return null;
+    }
+  }
+}
+
+/// Phân loại từ vựng tiếng Đức.
+enum StudyWordType {
+  noun(
+    key: 'noun',
+    label: 'Danh từ',
+    germanLabel: 'Nomen',
+    shortLabel: 'Nomen',
+    color: Color(0xFF0284C7),
+  ),
+  verb(
+    key: 'verb',
+    label: 'Động từ',
+    germanLabel: 'Verb',
+    shortLabel: 'Verb',
+    color: Color(0xFF10B981),
+  ),
+  adjective(
+    key: 'adjective',
+    label: 'Tính từ',
+    germanLabel: 'Adjektiv',
+    shortLabel: 'Adj.',
+    color: Color(0xFFD97706),
+  ),
+  adverb(
+    key: 'adverb',
+    label: 'Trạng từ',
+    germanLabel: 'Adverb',
+    shortLabel: 'Adv.',
+    color: Color(0xFF0EA5E9),
+  ),
+  phrase(
+    key: 'phrase',
+    label: 'Cụm giao tiếp',
+    germanLabel: 'Redewendung',
+    shortLabel: 'Cụm',
+    color: Color(0xFFE11D48),
+  ),
+  preposition(
+    key: 'preposition',
+    label: 'Giới từ',
+    germanLabel: 'Präposition',
+    shortLabel: 'Präp.',
+    color: Color(0xFF14B8A6),
+  ),
+  conjunction(
+    key: 'conjunction',
+    label: 'Liên từ',
+    germanLabel: 'Konjunktion',
+    shortLabel: 'Konj.',
+    color: Color(0xFF0369A1),
+  );
+
+  const StudyWordType({
+    required this.key,
+    required this.label,
+    required this.germanLabel,
+    required this.shortLabel,
+    required this.color,
+  });
+
+  final String key;
+  final String label;
+  final String germanLabel;
+  final String shortLabel;
+  final Color color;
+}
+
+/// Mức đánh giá lặp lại ngắt quãng (SRS) sau mỗi lượt ôn từ.
+enum StudyReviewGrade {
+  again(
+    label: 'Chưa nhớ',
+    hint: 'Ôn lại ngay',
+    color: Color(0xFFE11D48),
+    icon: Icons.refresh_rounded,
+  ),
+  good(
+    label: 'Hơi nhớ',
+    hint: 'Nhắc sau 1–3 ngày',
+    color: Color(0xFFD97706),
+    icon: Icons.thumb_up_alt_rounded,
+  ),
+  mastered(
+    label: 'Đã thuộc',
+    hint: 'Giãn 7–30 ngày',
+    color: Color(0xFF10B981),
+    icon: Icons.verified_rounded,
+  );
+
+  const StudyReviewGrade({
+    required this.label,
+    required this.hint,
+    required this.color,
+    required this.icon,
+  });
+
+  final String label;
+  final String hint;
+  final Color color;
+  final IconData icon;
+}
+
+/// Ký tự đặc biệt tiếng Đức dùng trên thanh gõ nhanh.
+const List<String> kGermanQuickChars = <String>[
+  'ä',
+  'ö',
+  'ü',
+  'ß',
+  'Ä',
+  'Ö',
+  'Ü',
+];
+
+/// Một câu ví dụ tiếng Đức kèm bản dịch tiếng Việt.
+class StudyExampleSentence {
+  const StudyExampleSentence({
+    required this.sentence,
+    required this.translation,
+  });
+
+  final String sentence;
+  final String translation;
+}
+
+/// Chủ đề từ vựng tiếng Đức trong giáo trình tích hợp sẵn.
+class GermanTopic {
+  const GermanTopic({
+    required this.id,
+    required this.title,
+    required this.germanSubtitle,
+    required this.cefrLevel,
+    required this.description,
+    required this.iconKey,
+    required this.colorHex,
+  });
+
+  final String id;
+  final String title;
+  final String germanSubtitle;
+  final GermanCefrLevel cefrLevel;
+  final String description;
+  final String iconKey;
+  final String colorHex;
+}
+
+/// Một mục từ vựng tiếng Đức chuẩn CEFR tích hợp sẵn đầy đủ giải thích, ngữ pháp & ví dụ.
+class GermanVocabWord {
+  const GermanVocabWord({
+    required this.id,
+    required this.topicId,
+    required this.cefrLevel,
+    required this.word,
+    this.article,
+    required this.wordType,
+    this.grammarForm,
+    required this.phonetic,
+    required this.meanings,
+    required this.explanation,
+    required this.examples,
+  });
+
+  final String id;
+  final String topicId;
+  final GermanCefrLevel cefrLevel;
+  final String word;
+  final GermanArticle? article;
+  final StudyWordType wordType;
+  final String? grammarForm;
+  final String phonetic;
+  final List<String> meanings;
+  final String explanation;
+  final List<StudyExampleSentence> examples;
+
+  /// Từ hiển thị đầy đủ kèm mạo từ `der/die/das` (nếu là danh từ đếm được).
+  String get displayWordWithArticle {
+    if (article == null) return word;
+    final lower = word.toLowerCase();
+    if (lower.startsWith('der ') ||
+        lower.startsWith('die ') ||
+        lower.startsWith('das ')) {
+      return word;
+    }
+    return '${article!.label} $word';
+  }
+
+  /// Phần từ lõi không có mạo từ `der/die/das`.
+  String get bareWordWithoutArticle {
+    final trimmed = word.trim();
+    final lower = trimmed.toLowerCase();
+    for (final prefix in const <String>['der ', 'die ', 'das ']) {
+      if (lower.startsWith(prefix)) {
+        return trimmed.substring(prefix.length).trim();
+      }
+    }
+    return trimmed;
+  }
+
+  String get primaryMeaning => meanings.isNotEmpty ? meanings.first : '';
+
+  Color get accentColor => article?.color ?? wordType.color;
+
+  /// Kiểm tra đáp án người dùng gõ trong chế độ **Xem nghĩa viết chữ**.
+  /// - Không phân biệt hoa/thường và khoảng trắng thừa.
+  /// - Khi `requireArticle == true` (và từ có `der/die/das`), bắt buộc đúng cả mạo từ.
+  /// - Khi `requireArticle == false`, chấp nhận gõ đúng phần từ lõi HOẶC kèm mạo từ đúng.
+  bool matchesTypedAnswer(
+    String userInput, {
+    bool requireArticle = false,
+  }) {
+    String norm(String s) =>
+        s.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+    final typed = norm(userInput);
+    if (typed.isEmpty) return false;
+
+    final fullTarget = norm(displayWordWithArticle);
+    final bareTarget = norm(bareWordWithoutArticle);
+
+    if (requireArticle && article != null) {
+      return typed == fullTarget;
+    }
+    return typed == fullTarget || typed == bareTarget;
+  }
+}
+
+/// Tiến độ học tập cá nhân của người dùng cho từng từ vựng tiếng Đức (SRS + đánh sao).
+class GermanWordProgress {
+  const GermanWordProgress({
+    required this.wordId,
+    this.isStarred = false,
+    this.masteryLevel = 0,
+    this.reviewCount = 0,
+    this.correctCount = 0,
+    this.nextReviewAt,
+    this.lastReviewedAt,
+  });
+
+  final String wordId;
+  final bool isStarred;
+  final int masteryLevel; // 0..5 (3+ = Đã thuộc)
+  final int reviewCount;
+  final int correctCount;
+  final DateTime? nextReviewAt;
+  final DateTime? lastReviewedAt;
+
+  bool get isMastered => masteryLevel >= 3;
+
+  bool get isDefault =>
+      !isStarred &&
+      masteryLevel == 0 &&
+      reviewCount == 0 &&
+      correctCount == 0 &&
+      nextReviewAt == null &&
+      lastReviewedAt == null;
+
+  /// Từ cần ôn nếu đã từng chạm tới nhưng chưa thuộc hoặc đã đến hạn SRS.
+  bool isDueForReview(DateTime now) {
+    if (nextReviewAt == null) return reviewCount > 0 && masteryLevel < 3;
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(
+      nextReviewAt!.year,
+      nextReviewAt!.month,
+      nextReviewAt!.day,
+    );
+    return !dueDay.isAfter(today);
+  }
+
+  /// Áp dụng SRS chuẩn:
+  /// - `again` → level 0, ôn lại ngay trong ngày.
+  /// - `good` → +1 ngày (lv 1) hoặc +3 ngày (lv 2).
+  /// - `mastered` → +7 ngày (lv 3), +14 ngày (lv 4), +30 ngày (lv 5).
+  GermanWordProgress applyGrade(StudyReviewGrade grade, DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    int nextMastery = masteryLevel;
+    int intervalDays = 0;
+    int nextCorrect = correctCount;
+
+    switch (grade) {
+      case StudyReviewGrade.again:
+        nextMastery = 0;
+        intervalDays = 0;
+        break;
+      case StudyReviewGrade.good:
+        nextMastery = (masteryLevel + 1).clamp(1, 2);
+        intervalDays = nextMastery == 1 ? 1 : 3;
+        nextCorrect = correctCount + 1;
+        break;
+      case StudyReviewGrade.mastered:
+        nextMastery = (masteryLevel + 1).clamp(3, 5);
+        intervalDays = nextMastery == 3
+            ? 7
+            : (nextMastery == 4 ? 14 : 30);
+        nextCorrect = correctCount + 1;
+        break;
+    }
+
+    return GermanWordProgress(
+      wordId: wordId,
+      isStarred: isStarred,
+      masteryLevel: nextMastery,
+      reviewCount: reviewCount + 1,
+      correctCount: nextCorrect,
+      nextReviewAt: today.add(Duration(days: intervalDays)),
+      lastReviewedAt: now,
+    );
+  }
+
+  GermanWordProgress copyWith({
+    bool? isStarred,
+    int? masteryLevel,
+    int? reviewCount,
+    int? correctCount,
+    DateTime? nextReviewAt,
+    DateTime? lastReviewedAt,
+  }) {
+    return GermanWordProgress(
+      wordId: wordId,
+      isStarred: isStarred ?? this.isStarred,
+      masteryLevel: masteryLevel ?? this.masteryLevel,
+      reviewCount: reviewCount ?? this.reviewCount,
+      correctCount: correctCount ?? this.correctCount,
+      nextReviewAt: nextReviewAt ?? this.nextReviewAt,
+      lastReviewedAt: lastReviewedAt ?? this.lastReviewedAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        if (isStarred) 's': true,
+        if (masteryLevel > 0) 'm': masteryLevel,
+        if (reviewCount > 0) 'r': reviewCount,
+        if (correctCount > 0) 'c': correctCount,
+        if (nextReviewAt != null) 'n': AppDateUtils.toIsoDate(nextReviewAt!),
+        if (lastReviewedAt != null) 'l': lastReviewedAt!.millisecondsSinceEpoch,
+      };
+
+  static GermanWordProgress fromMap(String wordId, Map<String, dynamic> data) {
+    DateTime? parseIso(dynamic raw) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        return DateTime.tryParse(raw.trim());
+      }
+      if (raw is Timestamp) return raw.toDate();
+      return null;
+    }
+
+    DateTime? parseEpoch(dynamic raw) {
+      if (raw is int && raw > 0) {
+        return DateTime.fromMillisecondsSinceEpoch(raw);
+      }
+      if (raw is Timestamp) return raw.toDate();
+      return null;
+    }
+
+    return GermanWordProgress(
+      wordId: wordId,
+      isStarred: data['s'] as bool? ?? false,
+      masteryLevel: ((data['m'] as num?)?.toInt() ?? 0).clamp(0, 5),
+      reviewCount: (data['r'] as num?)?.toInt() ?? 0,
+      correctCount: (data['c'] as num?)?.toInt() ?? 0,
+      nextReviewAt: parseIso(data['n']),
+      lastReviewedAt: parseEpoch(data['l']),
+    );
+  }
+}
+
+/// Một phần nội dung cấu trúc bên trong Bài Ngữ pháp tiếng Đức.
+class GermanGrammarSection {
+  const GermanGrammarSection({
+    required this.heading,
+    required this.body,
+    this.tableHeaders = const <String>[],
+    this.tableRows = const <List<String>>[],
+    this.examples = const <StudyExampleSentence>[],
+    this.tip,
+  });
+
+  final String heading;
+  final String body;
+  final List<String> tableHeaders;
+  final List<List<String>> tableRows;
+  final List<StudyExampleSentence> examples;
+  final String? tip;
+}
+
+/// Một câu hỏi kiểm tra nhanh cuối bài Ngữ pháp.
+class GermanGrammarQuizQuestion {
+  const GermanGrammarQuizQuestion({
+    required this.prompt,
+    required this.options,
+    required this.correctIndex,
+    required this.explanation,
+  });
+
+  final String prompt;
+  final List<String> options;
+  final int correctIndex;
+  final String explanation;
+}
+
+/// Bài học Ngữ pháp tiếng Đức chuẩn CEFR (A1 → A2 → B1).
+class GermanGrammarLesson {
+  const GermanGrammarLesson({
+    required this.id,
+    required this.cefrLevel,
+    required this.order,
+    required this.title,
+    required this.germanTitle,
+    required this.summary,
+    required this.readMinutes,
+    required this.iconKey,
+    required this.colorHex,
+    required this.sections,
+    required this.quiz,
+  });
+
+  final String id;
+  final GermanCefrLevel cefrLevel;
+  final int order;
+  final String title;
+  final String germanTitle;
+  final String summary;
+  final int readMinutes;
+  final String iconKey;
+  final String colorHex;
+  final List<GermanGrammarSection> sections;
+  final List<GermanGrammarQuizQuestion> quiz;
+}
+
+/// Trạng thái học tiếng Đức tổng hợp của người dùng (lưu gọn 1 tài liệu Firestore
+/// `users/{uid}/study_state/german_progress` để chỉ tốn 1 lượt đọc mỗi khi mở app).
+class GermanStudyProgress {
+  const GermanStudyProgress({
+    this.wordProgress = const <String, GermanWordProgress>{},
+    this.completedGrammarIds = const <String>{},
+    this.gameHighScores = const <String, int>{},
+    this.totalGamesPlayed = 0,
+  });
+
+  static const GermanStudyProgress empty = GermanStudyProgress();
+
+  final Map<String, GermanWordProgress> wordProgress;
+  final Set<String> completedGrammarIds;
+  final Map<String, int> gameHighScores;
+  final int totalGamesPlayed;
+
+  GermanWordProgress progressFor(String wordId) =>
+      wordProgress[wordId] ?? GermanWordProgress(wordId: wordId);
+
+  bool isStarred(String wordId) => wordProgress[wordId]?.isStarred ?? false;
+
+  bool isMastered(String wordId) => wordProgress[wordId]?.isMastered ?? false;
+
+  bool isDue(String wordId, DateTime now) =>
+      wordProgress[wordId]?.isDueForReview(now) ?? false;
+
+  bool isGrammarCompleted(String lessonId) =>
+      completedGrammarIds.contains(lessonId);
+
+  int highScoreFor(String modeKey) => gameHighScores[modeKey] ?? 0;
+
+  int get starredCount =>
+      wordProgress.values.where((p) => p.isStarred).length;
+
+  int get masteredCount =>
+      wordProgress.values.where((p) => p.isMastered).length;
+
+  int dueCount(DateTime now) =>
+      wordProgress.values.where((p) => p.isDueForReview(now)).length;
+
+  GermanStudyProgress copyWith({
+    Map<String, GermanWordProgress>? wordProgress,
+    Set<String>? completedGrammarIds,
+    Map<String, int>? gameHighScores,
+    int? totalGamesPlayed,
+  }) {
+    return GermanStudyProgress(
+      wordProgress: wordProgress ?? this.wordProgress,
+      completedGrammarIds: completedGrammarIds ?? this.completedGrammarIds,
+      gameHighScores: gameHighScores ?? this.gameHighScores,
+      totalGamesPlayed: totalGamesPlayed ?? this.totalGamesPlayed,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    final compactWords = <String, dynamic>{};
+    for (final entry in wordProgress.entries) {
+      if (!entry.value.isDefault) {
+        compactWords[entry.key] = entry.value.toMap();
+      }
+    }
+    return <String, dynamic>{
+      'words': compactWords,
+      'completedGrammarIds': completedGrammarIds.toList(),
+      'gameHighScores': gameHighScores,
+      'totalGamesPlayed': totalGamesPlayed,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  factory GermanStudyProgress.fromMap(Map<String, dynamic>? data) {
+    if (data == null) return GermanStudyProgress.empty;
+    final wordsMap = <String, GermanWordProgress>{};
+    final rawWords = data['words'];
+    if (rawWords is Map) {
+      for (final entry in rawWords.entries) {
+        final key = entry.key.toString();
+        if (entry.value is Map) {
+          wordsMap[key] = GermanWordProgress.fromMap(
+            key,
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        }
+      }
+    }
+
+    final grammarIds = ((data['completedGrammarIds'] as List<dynamic>?) ??
+            const <dynamic>[])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+
+    final highScores = <String, int>{};
+    final rawScores = data['gameHighScores'];
+    if (rawScores is Map) {
+      for (final entry in rawScores.entries) {
+        final score = (entry.value as num?)?.toInt() ?? 0;
+        if (score > 0) highScores[entry.key.toString()] = score;
+      }
+    }
+
+    return GermanStudyProgress(
+      wordProgress: wordsMap,
+      completedGrammarIds: grammarIds,
+      gameHighScores: highScores,
+      totalGamesPlayed: (data['totalGamesPlayed'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Một phiên luyện tập / trò chơi tiếng Đức đã hoàn thành — phục vụ cộng XP (+10 XP/phiên,
+/// tối đa 3 phiên nhận XP/ngày chống spam) & đồng bộ Streak / Ngày hoạt động.
+class StudyPracticeSessionModel {
+  const StudyPracticeSessionModel({
+    required this.id,
+    required this.mode,
+    required this.cardsReviewed,
+    required this.correctCount,
+    required this.score,
+    required this.dateKey,
+    this.topicId,
+    required this.completedAt,
+  });
+
+  static const int kMinCardsForXp = 5;
+  static const int kMaxXpSessionsPerDay = 3;
+
+  final String id;
+  final String mode;
+  final int cardsReviewed;
+  final int correctCount;
+  final int score;
+  final String dateKey;
+  final String? topicId;
+  final DateTime completedAt;
+
+  bool get isEligibleForXp => cardsReviewed >= kMinCardsForXp;
+
+  /// Alias tương thích ngược với StatsTab / Wrapped / Gamification.
+  bool get isXpEligible => isEligibleForXp;
+  String get practicedDate => dateKey;
+  int get totalCards => cardsReviewed;
+
+  double get accuracy =>
+      cardsReviewed <= 0 ? 0.0 : (correctCount / cardsReviewed).clamp(0.0, 1.0);
+
+  String get modeDisplayName {
+    switch (mode) {
+      case 'flashcard':
+        return 'Flashcard 3D';
+      case 'artikel_sprint':
+        return 'Săn mạo từ der/die/das';
+      case 'typing':
+        return 'Xem nghĩa gõ chữ';
+      case 'quiz':
+        return 'Trắc nghiệm & Nghe';
+      case 'speed_match':
+        return 'Ghép cặp tốc độ';
+      case 'grammar_quiz':
+        return 'Kiểm tra Ngữ pháp';
+      default:
+        return 'Luyện tiếng Đức';
+    }
+  }
+
+  /// Đếm tổng số phiên luyện hợp lệ được tính XP sau khi áp trần 3 phiên/ngày.
+  static int computeCappedXpSessions(
+    List<StudyPracticeSessionModel> sessions,
+  ) {
+    final perDay = <String, int>{};
+    for (final s in sessions) {
+      if (!s.isEligibleForXp) continue;
+      final key = s.dateKey.trim().isNotEmpty
+          ? s.dateKey.trim()
+          : AppDateUtils.toIsoDate(s.completedAt);
+      final current = perDay[key] ?? 0;
+      if (current < kMaxXpSessionsPerDay) {
+        perDay[key] = current + 1;
+      }
+    }
+    int total = 0;
+    for (final count in perDay.values) {
+      total += count;
+    }
+    return total;
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'mode': mode,
+        'cardsReviewed': cardsReviewed,
+        'correctCount': correctCount,
+        'score': score,
+        'dateKey': dateKey,
+        'topicId': topicId,
+        'completedAt': Timestamp.fromDate(completedAt),
+      };
+
+  factory StudyPracticeSessionModel.fromDoc(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    final completed = (data['completedAt'] as Timestamp?)?.toDate() ??
+        DateTime.now();
+    return StudyPracticeSessionModel(
+      id: doc.id,
+      mode: (data['mode'] as String?) ?? 'flashcard',
+      cardsReviewed: (data['cardsReviewed'] as num?)?.toInt() ?? 0,
+      correctCount: (data['correctCount'] as num?)?.toInt() ?? 0,
+      score: (data['score'] as num?)?.toInt() ?? 0,
+      dateKey:
+          (data['dateKey'] as String?) ?? AppDateUtils.toIsoDate(completed),
+      topicId: data['topicId'] as String?,
+      completedAt: completed,
+    );
+  }
+}

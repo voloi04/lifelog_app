@@ -179,7 +179,7 @@ class OnThisDayCard extends StatelessWidget {
                 FilledButton.icon(
                   onPressed: () {
                     Navigator.pop(sheetCtx);
-                    onOpenTab!(mem.isMoment ? 4 : 2, isoDate: mem.isoDate);
+                    onOpenTab!(mem.isMoment ? 5 : 2, isoDate: mem.isoDate);
                   },
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTheme.cutePinkDeep,

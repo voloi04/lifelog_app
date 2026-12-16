@@ -18,6 +18,7 @@ import '../../models/metric_model.dart';
 import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
+import '../../models/study_model.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/lifelog_wrapped_sheet.dart';
 import '../../widgets/premium_ui.dart';
@@ -105,6 +106,7 @@ class StatsTab extends StatefulWidget {
     this.friendships = const <FriendshipModel>[],
     this.friendMessages = const <FriendMessageModel>[],
     this.disciplineGroups = const <DisciplineGroupModel>[],
+    this.allStudySessions = const <StudyPracticeSessionModel>[],
     this.currentUid,
     this.displayName,
   });
@@ -128,6 +130,7 @@ class StatsTab extends StatefulWidget {
   final List<FriendshipModel> friendships;
   final List<FriendMessageModel> friendMessages;
   final List<DisciplineGroupModel> disciplineGroups;
+  final List<StudyPracticeSessionModel> allStudySessions;
   final String? currentUid;
   final String? displayName;
 
@@ -410,6 +413,11 @@ class _StatsTabState extends State<StatsTab> {
         if (b > myGroupBestStreak) myGroupBestStreak = b;
       }
     }
+    for (final st in widget.allStudySessions) {
+      if (st.isXpEligible && st.practicedDate.startsWith(yearPrefix)) {
+        activeDaysInYear.add(st.practicedDate);
+      }
+    }
 
     // Thư tương lai, Ghi chú Vĩnh viễn, Đếm ngày, Lịch, Bạn bè
     final deliveredLettersCount =
@@ -667,6 +675,7 @@ class _StatsTabState extends State<StatsTab> {
                 allGoals: widget.allGoals,
                 allMetricLogs: widget.allMetricLogs,
                 disciplineGroups: widget.disciplineGroups,
+                allStudySessions: widget.allStudySessions,
                 currentUid: widget.currentUid,
                 initialYear: _selectedYear,
                 initialMonth: _focusedMonth ?? DateTime.now().month,

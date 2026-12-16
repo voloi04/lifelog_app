@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../core/utils/date_utils.dart';
 import 'activity_model.dart';
+import 'study_model.dart';
 
 /// Trạng thái hiển thị từng ngày trên Lịch Streak kiểu Duolingo.
 enum StreakCalendarDayState {
@@ -70,6 +71,7 @@ class GamificationSummary {
   static const int kXpPerJournal = 12;
   static const int kXpPerMoment = 20;
   static const int kXpPerLifeGoal = 50;
+  static const int kXpPerStudySession = 10;
 
   final int level;
   final int maxLevel;
@@ -296,16 +298,21 @@ class GamificationSummary {
     required int journalEntriesCount,
     required int momentsCount,
     required int completedLifeGoalsCount,
+    List<StudyPracticeSessionModel> allStudySessions =
+        const <StudyPracticeSessionModel>[],
   }) {
     final cappedActivityUnits =
         ActivityAntiSpamGuard.computeCappedActivityXpUnits(allActivityLogs);
+    final cappedStudySessions =
+        StudyPracticeSessionModel.computeCappedXpSessions(allStudySessions);
     return completedTodosCount * kXpPerTodo +
         cappedActivityUnits * kXpPerActivity +
         completedGoalsCount * kXpPerGoal +
         metricLogsCount * kXpPerMetricLog +
         journalEntriesCount * kXpPerJournal +
         momentsCount * kXpPerMoment +
-        completedLifeGoalsCount * kXpPerLifeGoal;
+        completedLifeGoalsCount * kXpPerLifeGoal +
+        cappedStudySessions * kXpPerStudySession;
   }
 
   /// Phần XP cần bảo lưu vào `bankedXp` trước khi xóa dữ liệu,

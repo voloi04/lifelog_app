@@ -215,10 +215,11 @@ class DeviceBridgeService {
     return null;
   }
 
-  /// Đọc văn bản thành tiếng (Text-to-Speech tiếng Việt native trên Android — không cần plugin ngoài).
+  /// Đọc văn bản thành tiếng đa ngôn ngữ (Text-to-Speech native trên Android — hỗ trợ `vi-VN`, `de-DE`, `en-US`, `ja-JP`, `ko-KR`, `zh-CN`, `fr-FR`...).
   Future<bool> speakText(
     String text, {
     double speechRate = 0.92,
+    String languageTag = 'vi-VN',
   }) async {
     final clean = text.trim();
     if (clean.isEmpty) return false;
@@ -229,6 +230,7 @@ class DeviceBridgeService {
           {
             'text': clean,
             'speechRate': speechRate,
+            'languageTag': languageTag,
           },
         );
         return ok ?? false;

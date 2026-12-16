@@ -312,18 +312,32 @@ Future<void> showDetailInfoSheet(
                               text: mainTitle,
                               accent: accent,
                               selectable: true,
-                              baseStyle: const TextStyle(
+                              baseStyle: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
                                 height: 1.45,
+                                color: Color.lerp(
+                                  isDark
+                                      ? const Color(0xFFF1F5F9)
+                                      : const Color(0xFF0F172A),
+                                  accent,
+                                  isDark ? 0.30 : 0.34,
+                                ),
                               ),
                             )
                           : SelectableText(
                               mainTitle,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
                                 height: 1.45,
+                                color: Color.lerp(
+                                  isDark
+                                      ? const Color(0xFFF1F5F9)
+                                      : const Color(0xFF0F172A),
+                                  accent,
+                                  isDark ? 0.30 : 0.34,
+                                ),
                               ),
                             ),
                     ),
@@ -416,12 +430,30 @@ Future<void> showDetailInfoSheet(
                                 text: bodyText.trim(),
                                 accent: accent,
                                 selectable: true,
+                                baseStyle: TextStyle(
+                                  fontSize: 14,
+                                  height: 1.58,
+                                  color: Color.lerp(
+                                    isDark
+                                        ? const Color(0xFFF1F5F9)
+                                        : const Color(0xFF0F172A),
+                                    accent,
+                                    isDark ? 0.22 : 0.26,
+                                  ),
+                                ),
                               )
                             : SelectableText(
                                 bodyText.trim(),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14,
                                   height: 1.58,
+                                  color: Color.lerp(
+                                    isDark
+                                        ? const Color(0xFFF1F5F9)
+                                        : const Color(0xFF0F172A),
+                                    accent,
+                                    isDark ? 0.22 : 0.26,
+                                  ),
                                 ),
                               ),
                       ),

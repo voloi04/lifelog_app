@@ -94,9 +94,26 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     ],
   ),
   _GuideSectionSpec(
+    icon: Icons.school_rounded,
+    color: Color(0xFFDC2626),
+    title: '5. Trang Học tập — Tiếng Đức Chuyên Nghiệp (A1 → C1)',
+    summary:
+        'Phong cách Quốc kỳ Đức Schwarz · Rot · Gold với 614 từ vựng (28 chủ đề), 24 bài Ngữ pháp & 5 trò chơi test.',
+    howToUse: [
+      'Từ vựng chuẩn Goethe A1 → C1 (28 chủ đề · 614 từ): Không cần nhập thủ công — mở lên học ngay theo đủ 5 trình độ (A1: 198 · A2: 144 · B1: 104 · B2: 96 · C1: 72) hoặc từng chủ đề thực tế. Mỗi từ đều phân màu mạo từ der (xanh dương) / die (đỏ) / das (xanh ngọc), số nhiều / chia động từ, phiên âm IPA, nhiều nghĩa tiếng Việt, giải thích chuẩn trình độ & câu ví dụ có giọng đọc Tiếng Đức (de-DE) chế độ chuẩn và chậm.',
+      'Sắp xếp & Lọc chuyên sâu cho cả Từ vựng lẫn Ngữ pháp: Sắp xếp 6 kiểu (Giáo trình A1 → C1, Chữ cái A → Z / Z → A, Trình độ C1 → A1, Ưu tiên Cần ôn SRS, Ưu tiên Đánh sao) kết hợp 13 bộ lọc (der, die, das, Danh từ, Động từ, Tính từ, Trạng từ, Cụm / Nối, Cần ôn, Chưa học, Đã thuộc, Đánh sao) & tìm kiếm theo cụm chính xác.',
+      'Đấu trường 5 chế độ Chơi & Test từ vựng: (1) Săn mạo từ der/die/das với 3 trái tim & nhân điểm Combo, (2) Ghép cặp tốc độ 60 giây đua kỷ lục điểm cao, (3) Flashcard 3D lật thẻ tự lên lịch ôn ngắt quãng SRS (1 → 30 ngày), (4) Xem nghĩa gõ chữ Đức có thanh ký tự ä ö ü ß và (5) Trắc nghiệm 4 đáp án + Chế độ chỉ nghe (Listening Mode).',
+      '24 bài Ngữ pháp Tiếng Đức A1 → C1 (72 câu hỏi): Lộ trình trọn bộ từ cơ bản (Mạo từ, Präsens, V2, Akkusativ, Dativ, Modalverben, Động từ tách, Perfekt, Giới từ 2 chiều, Câu phụ, So sánh, Đuôi tính từ, Konjunktiv II, Mệnh đề quan hệ, Passiv) tới nâng cao B2–C1 (Genitiv, Liên từ đôi, Plusquamperfekt, Động từ + Giới từ & da(r)-/wo(r)-, Phân từ I & II, Danh từ hóa, Konjunktiv I, Funktionsverbgefüge, Passiversatzformen) kèm tìm kiếm, lọc trạng thái & sắp xếp.',
+      'Thưởng XP & Streak: Hoàn thành phiên luyện từ 5 từ/câu hỏi trở lên tự cộng +10 XP (tối đa 3 phiên XP/ngày chống spam) & tính Streak hằng ngày.',
+    ],
+    dailyExamples: [
+      'Mỗi ngày chọn 1 chủ đề theo trình độ mục tiêu (A1–C1), lọc nhanh các từ "Cần ôn" hoặc "der/die/das", chơi 1 ván Săn mạo từ hoặc Ghép cặp 60s rồi học 1 bài Ngữ pháp 5 phút.',
+    ],
+  ),
+  _GuideSectionSpec(
     icon: Icons.photo_library_rounded,
     color: AppTheme.cutePinkDeep,
-    title: '5. Khoảnh khắc (Nhật ký Ảnh & Video HD)',
+    title: '6. Khoảnh khắc (Nhật ký Ảnh & Video HD)',
     summary: 'Album kỷ niệm riêng tư lưu 100% HD ngay trên thiết bị.',
     howToUse: [
       'Bấm "Đăng mới" để chọn tối đa 10 ảnh/video cho một kỷ niệm kèm ngày giờ và câu chuyện ngắn.',
@@ -110,7 +127,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.monitor_weight_rounded,
     color: AppTheme.accentTeal,
-    title: '6. Hồ sơ Chỉ số & Lịch LifeLog',
+    title: '7. Hồ sơ Chỉ số & Lịch LifeLog',
     summary: 'Theo dõi đường cong Sức khỏe / Tài chính & Lịch Âm–Dương VN.',
     howToUse: [
       'Hồ sơ Chỉ số: Tạo chỉ số như Cân nặng (kg), Chiều cao (cm hoặc m -> tự tính BMI), Quỹ tiết kiệm (VND), Thời gian ngủ (giờ)... rồi cập nhật định kỳ để xem biểu đồ biến thiên.',
@@ -123,7 +140,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.people_rounded,
     color: Color(0xFF6366F1),
-    title: '7. Bạn bè & Nhóm Thử thách Kỷ luật',
+    title: '8. Bạn bè & Nhóm Thử thách Kỷ luật',
     summary: 'Đồng hành cùng bạn bè, gửi thư hẹn ngày & check-in nhóm.',
     howToUse: [
       'Tìm kết bạn bằng @username hoặc kết nối nhanh ở mục Đề xuất kết bạn. Danh sách bạn bè hiển thị trực tiếp Level, khung bậc danh hiệu, chuỗi Streak và ảnh đại diện mới nhất.',
@@ -137,7 +154,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.bar_chart_rounded,
     color: AppTheme.accentEmerald,
-    title: '8. Thống kê All, Lịch nhiệt Cảm xúc & LifeLog Wrapped',
+    title: '9. Thống kê All, Lịch nhiệt Cảm xúc & LifeLog Wrapped',
     summary: 'Nhìn lại bức tranh tổng thể theo tháng, năm & xuất thẻ khoe đẹp.',
     howToUse: [
       'Lịch nhiệt Cảm xúc (30 ngày): Mỗi ô đại diện cho 1 ngày trong 30 ngày qua. Nếu ngày đó bạn viết nhiều dòng nhật ký với cảm xúc khác nhau, ô ngày sẽ tự hiển thị cảm xúc xuất hiện NHIỀU NHẤT trong ngày đó (chạm vào ô để xem chi tiết phân bố cảm xúc).',
@@ -150,7 +167,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.settings_rounded,
     color: AppTheme.primaryDeep,
-    title: '9. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
+    title: '10. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
     summary: 'Tìm mọi dữ liệu trong 1 giây & bảo vệ trọn vẹn ký ức khi đổi máy.',
     howToUse: [
       'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',

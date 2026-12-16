@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/constants/german_curriculum.dart';
+import '../core/constants/german_grammar_data.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
 import '../models/activity_model.dart';
@@ -21,6 +23,7 @@ enum SearchResultCategory {
   all('Tất cả', Icons.search_rounded, AppTheme.aquaSplashDeep),
   journal('Nhật ký', Icons.menu_book_rounded, AppTheme.accentLavender),
   notes('Ghi chú', Icons.push_pin_rounded, AppTheme.accentAmber),
+  study('Tiếng Đức', Icons.school_rounded, Color(0xFFDC2626)),
   moments('Khoảnh khắc', Icons.photo_library_rounded, AppTheme.cutePinkDeep),
   goals('Mục tiêu', Icons.flag_rounded, AppTheme.accentCoral),
   letters('Thư', Icons.mail_rounded, AppTheme.accentPink),
@@ -200,7 +203,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
     }
   }
 
-  // 3. Khoảnh khắc (Tab 4)
+  // 3. Khoảnh khắc (Tab 5)
   for (final m in moments) {
     final vnDate = AppDateUtils.formatVn(m.momentDate);
     if (matchesPhrase([m.caption, vnDate, m.momentDate])) {
@@ -219,7 +222,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: vnDate,
           icon: Icons.photo_library_rounded,
           accent: AppTheme.cutePinkDeep,
-          targetTabIndex: 4,
+          targetTabIndex: 5,
           targetIsoDate: m.momentDate,
         ),
       );
@@ -390,13 +393,13 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: 'Chỉ số',
           icon: Icons.monitor_weight_rounded,
           accent: AppTheme.accentEmerald,
-          targetTabIndex: 3,
+          targetTabIndex: 4,
         ),
       );
     }
   }
 
-  // 9. Sự kiện Lịch (Tab 5)
+  // 9. Sự kiện Lịch (Tab 6)
   for (final ev in calendarEvents) {
     final vnDate = AppDateUtils.formatVn(ev.eventDate);
     if (matchesPhrase([ev.title, ev.note ?? '', vnDate, ev.eventDate])) {
@@ -410,8 +413,69 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: vnDate,
           icon: Icons.calendar_month_rounded,
           accent: AppTheme.accentOrange,
-          targetTabIndex: 5,
+          targetTabIndex: 6,
           targetIsoDate: ev.eventDate,
+        ),
+      );
+    }
+  }
+
+  // 10. Học Tiếng Đức — 614 từ vựng CEFR A1–C1 & 24 bài Ngữ pháp (Tab 3)
+  for (final w in GermanCurriculum.words) {
+    final topicName = GermanCurriculum.topicById(w.topicId)?.title ?? 'Tiếng Đức';
+    if (matchesPhrase([
+      w.word,
+      w.displayWordWithArticle,
+      w.cefrLevel.code,
+      w.cefrLevel.fullLabel,
+      w.grammarForm ?? '',
+      ...w.meanings,
+      w.explanation,
+      for (final ex in w.examples) ex.sentence,
+      for (final ex in w.examples) ex.translation,
+      topicName,
+    ])) {
+      hits.add(
+        GlobalSearchHit(
+          id: 'german_vocab_${w.id}',
+          category: SearchResultCategory.study,
+          title: '${w.displayWordWithArticle} (${w.cefrLevel.code})',
+          subtitle: 'Tiếng Đức ${w.cefrLevel.code} · ${w.primaryMeaning} · $topicName',
+          fullText: [
+            'Trình độ: ${w.cefrLevel.goetheBadge} · ${w.wordType.label}',
+            'Nghĩa: ${w.meanings.join(' · ')}',
+            if (w.grammarForm != null && w.grammarForm!.isNotEmpty)
+              'Ngữ pháp: ${w.grammarForm}',
+            w.explanation,
+            for (final ex in w.examples) '• ${ex.sentence} — ${ex.translation}',
+          ].join('\n'),
+          dateLabel: '${w.cefrLevel.code} · $topicName',
+          icon: Icons.translate_rounded,
+          accent: w.accentColor,
+          targetTabIndex: 3,
+        ),
+      );
+    }
+  }
+  for (final lesson in GermanGrammarCatalog.lessons) {
+    if (matchesPhrase([
+      lesson.title,
+      lesson.germanTitle,
+      lesson.cefrLevel.code,
+      lesson.summary,
+      for (final sec in lesson.sections) '${sec.heading} ${sec.body}',
+    ])) {
+      hits.add(
+        GlobalSearchHit(
+          id: 'german_grammar_${lesson.id}',
+          category: SearchResultCategory.study,
+          title: '${lesson.title} (${lesson.cefrLevel.code})',
+          subtitle: 'Ngữ pháp Tiếng Đức · ${lesson.germanTitle}',
+          fullText: '${lesson.germanTitle}\n${lesson.summary}',
+          dateLabel: 'Ngữ pháp ${lesson.cefrLevel.code}',
+          icon: Icons.auto_stories_rounded,
+          accent: lesson.cefrLevel.color,
+          targetTabIndex: 3,
         ),
       );
     }

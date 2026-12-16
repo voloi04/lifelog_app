@@ -41,6 +41,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var ttsReady: Boolean = false
     private var pendingSpeechText: String? = null
     private var pendingSpeechRate: Float = 0.92f
+    private var pendingSpeechLocale: String = "vi-VN"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -197,12 +198,14 @@ class MainActivity : FlutterFragmentActivity() {
                     "speakText" -> {
                         val text = (call.argument<String>("text") ?: "").trim()
                         val rate = (call.argument<Double>("speechRate") ?: 0.92).toFloat()
-                            .coerceIn(0.5f, 1.5f)
+                            .coerceIn(0.45f, 1.5f)
+                        val languageTag = (call.argument<String>("languageTag") ?: "vi-VN").trim()
+                            .ifEmpty { "vi-VN" }
                         if (text.isEmpty()) {
                             result.success(false)
                             return@setMethodCallHandler
                         }
-                        speakTextNative(text, rate)
+                        speakTextNative(text, rate, languageTag)
                         result.success(true)
                     }
 
@@ -518,11 +521,29 @@ class MainActivity : FlutterFragmentActivity() {
         return out
     }
 
-    private fun speakTextNative(text: String, rate: Float) {
+    private fun applyTtsLanguage(tts: TextToSpeech, languageTag: String) {
+        val primary = Locale.forLanguageTag(languageTag)
+        val res = tts.setLanguage(primary)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            val baseLang = languageTag.substringBefore('-').substringBefore('_')
+            if (baseLang.isNotEmpty() && baseLang != languageTag) {
+                val baseRes = tts.setLanguage(Locale(baseLang))
+                if (baseRes != TextToSpeech.LANG_MISSING_DATA &&
+                    baseRes != TextToSpeech.LANG_NOT_SUPPORTED
+                ) {
+                    return
+                }
+            }
+            tts.setLanguage(Locale.getDefault())
+        }
+    }
+
+    private fun speakTextNative(text: String, rate: Float, languageTag: String) {
         runOnUiThread {
             if (textToSpeech == null) {
                 pendingSpeechText = text
                 pendingSpeechRate = rate
+                pendingSpeechLocale = languageTag
                 textToSpeech = TextToSpeech(applicationContext) { status ->
                     if (status == TextToSpeech.SUCCESS) {
                         ttsReady = true
@@ -533,13 +554,7 @@ class MainActivity : FlutterFragmentActivity() {
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build()
                         )
-                        val viLocale = Locale.forLanguageTag("vi-VN")
-                        val langRes = tts.setLanguage(viLocale)
-                        if (langRes == TextToSpeech.LANG_MISSING_DATA ||
-                            langRes == TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            tts.setLanguage(Locale.getDefault())
-                        }
+                        applyTtsLanguage(tts, pendingSpeechLocale)
                         val queued = pendingSpeechText
                         pendingSpeechText = null
                         if (!queued.isNullOrBlank()) {
@@ -562,12 +577,15 @@ class MainActivity : FlutterFragmentActivity() {
             if (!ttsReady) {
                 pendingSpeechText = text
                 pendingSpeechRate = rate
+                pendingSpeechLocale = languageTag
                 return@runOnUiThread
             }
 
             try {
-                textToSpeech?.setSpeechRate(rate)
-                textToSpeech?.speak(
+                val tts = textToSpeech ?: return@runOnUiThread
+                applyTtsLanguage(tts, languageTag)
+                tts.setSpeechRate(rate)
+                tts.speak(
                     text,
                     TextToSpeech.QUEUE_FLUSH,
                     null,

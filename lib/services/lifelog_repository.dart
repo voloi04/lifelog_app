@@ -20,6 +20,7 @@ import '../models/permanent_note_model.dart';
 import '../models/personal_bio_model.dart';
 import '../models/quote_model.dart';
 import '../models/social_model.dart';
+import '../models/study_model.dart';
 import 'auth_service.dart';
 import 'device_bridge_service.dart';
 import 'local_media_store.dart';
@@ -93,6 +94,15 @@ class LifeLogRepository {
 
   CollectionReference<Map<String, dynamic>> get _momentsCol =>
       _userDoc.collection('moments');
+
+  CollectionReference<Map<String, dynamic>> get _studyStateCol =>
+      _userDoc.collection('study_state');
+
+  DocumentReference<Map<String, dynamic>> get _germanProgressDoc =>
+      _studyStateCol.doc('german_progress');
+
+  CollectionReference<Map<String, dynamic>> get _studySessionsCol =>
+      _userDoc.collection('study_sessions');
 
   CollectionReference<Map<String, dynamic>> get _momentPhotosCol =>
       _userDoc.collection('moment_photos');
@@ -2504,6 +2514,8 @@ class LifeLogRepository {
     'life_goal_sections',
     'life_goals',
     'moments',
+    'study_state',
+    'study_sessions',
   ];
 
   /// Chuyển đổi Firestore value (`Timestamp`, `Map`, `List`) thành JSON an toàn.
@@ -2862,6 +2874,116 @@ class LifeLogRepository {
     );
   }
 
+  // ===========================================================================
+  // PHẦN 8C: TRANG HỌC TIẾNG ĐỨC (DEUTSCH STUDIO — TIẾN ĐỘ SRS, NGỮ PHÁP & GAME)
+  // ===========================================================================
+
+  /// Theo dõi toàn bộ tiến độ học Tiếng Đức trong 1 tài liệu duy nhất (`study_state/german_progress`),
+  /// giúp mở app cực nhanh (chỉ tốn 1 lượt đọc Firestore cho toàn bộ ~300 từ + 15 bài ngữ pháp).
+  Stream<GermanStudyProgress> watchGermanStudyProgress() {
+    return _germanProgressDoc.snapshots().map((snap) {
+      if (!snap.exists) return GermanStudyProgress.empty;
+      return GermanStudyProgress.fromMap(snap.data());
+    });
+  }
+
+  Future<void> saveGermanStudyProgress(GermanStudyProgress progress) async {
+    await _germanProgressDoc.set(progress.toMap());
+  }
+
+  Future<GermanStudyProgress> toggleGermanWordStar({
+    required GermanStudyProgress current,
+    required String wordId,
+  }) async {
+    final existing = current.progressFor(wordId);
+    final updatedWord = existing.copyWith(isStarred: !existing.isStarred);
+    final nextMap = Map<String, GermanWordProgress>.from(current.wordProgress);
+    if (updatedWord.isDefault) {
+      nextMap.remove(wordId);
+    } else {
+      nextMap[wordId] = updatedWord;
+    }
+    final next = current.copyWith(wordProgress: nextMap);
+    await saveGermanStudyProgress(next);
+    return next;
+  }
+
+  Future<GermanStudyProgress> recordGermanWordReview({
+    required GermanStudyProgress current,
+    required String wordId,
+    required StudyReviewGrade grade,
+  }) async {
+    final existing = current.progressFor(wordId);
+    final updatedWord = existing.applyGrade(grade, DateTime.now());
+    final nextMap = Map<String, GermanWordProgress>.from(current.wordProgress)
+      ..[wordId] = updatedWord;
+    final next = current.copyWith(wordProgress: nextMap);
+    await saveGermanStudyProgress(next);
+    return next;
+  }
+
+  Future<GermanStudyProgress> toggleGermanGrammarCompleted({
+    required GermanStudyProgress current,
+    required String lessonId,
+  }) async {
+    final nextSet = Set<String>.from(current.completedGrammarIds);
+    if (nextSet.contains(lessonId)) {
+      nextSet.remove(lessonId);
+    } else {
+      nextSet.add(lessonId);
+    }
+    final next = current.copyWith(completedGrammarIds: nextSet);
+    await saveGermanStudyProgress(next);
+    return next;
+  }
+
+  Future<GermanStudyProgress> recordGermanGameScore({
+    required GermanStudyProgress current,
+    required String modeKey,
+    required int score,
+  }) async {
+    final nextScores = Map<String, int>.from(current.gameHighScores);
+    final prevBest = nextScores[modeKey] ?? 0;
+    if (score > prevBest) {
+      nextScores[modeKey] = score;
+    }
+    final next = current.copyWith(
+      gameHighScores: nextScores,
+      totalGamesPlayed: current.totalGamesPlayed + 1,
+    );
+    await saveGermanStudyProgress(next);
+    return next;
+  }
+
+  Stream<List<StudyPracticeSessionModel>> watchAllStudySessions() {
+    return _studySessionsCol
+        .orderBy('completedAt', descending: true)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(StudyPracticeSessionModel.fromDoc).toList(),
+        );
+  }
+
+  Future<void> logStudyPracticeSession({
+    required String mode,
+    required String dateKey,
+    required int cardsReviewed,
+    required int correctCount,
+    int score = 0,
+    String? topicId,
+  }) async {
+    if (cardsReviewed <= 0) return;
+    await _studySessionsCol.add({
+      'mode': mode,
+      'dateKey': dateKey,
+      'cardsReviewed': cardsReviewed,
+      'correctCount': correctCount,
+      'score': score,
+      'topicId': topicId,
+      'completedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   /// Theo dõi quỹ XP vĩnh viễn đã bảo lưu khi xóa dữ liệu cũ (`users/{uid}.bankedXp`),
   /// bảo đảm xóa mục tiêu / nhật ký / việc làm cũ không bao giờ làm tụt XP hoặc rớt Cấp.
   Stream<int> watchBankedXp() {
@@ -2923,6 +3045,8 @@ class LifeLogRepository {
     List<JournalEntryModel> allJournalEntries = const <JournalEntryModel>[],
     List<MomentModel> allMoments = const <MomentModel>[],
     List<LifeGoalModel> allLifeGoals = const <LifeGoalModel>[],
+    List<StudyPracticeSessionModel> allStudySessions =
+        const <StudyPracticeSessionModel>[],
     int bankedXp = 0,
   }) {
     final completedTodos = allTodos.where((t) => t.isCompleted).toList();
@@ -2938,6 +3062,7 @@ class LifeLogRepository {
       journalEntriesCount: allJournalEntries.length,
       momentsCount: allMoments.length,
       completedLifeGoalsCount: completedLifeGoals.length,
+      allStudySessions: allStudySessions,
     );
     final int totalXp = liveXp + (bankedXp > 0 ? bankedXp : 0);
 
@@ -2975,6 +3100,11 @@ class LifeLogRepository {
     for (final lg in completedLifeGoals) {
       if (lg.completedAt != null) {
         activeDates.add(AppDateUtils.toIsoDate(lg.completedAt!));
+      }
+    }
+    for (final st in allStudySessions) {
+      if (st.isXpEligible && st.practicedDate.isNotEmpty) {
+        activeDates.add(st.practicedDate);
       }
     }
 

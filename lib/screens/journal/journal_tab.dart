@@ -47,6 +47,14 @@ enum _LifeGoalSort {
 /// Vật lý cuộn ngang đầm tay nhưng linh hoạt cho thanh Phần Ghi chú & Mục tiêu:
 /// - Kéo nhẹ / lướt chậm di chuyển êm và dễ căn.
 /// - Lướt mạnh / vuốt nhanh tăng tốc mượt lên tối đa.
+/// Pha nhẹ màu chủ đạo vào màu mực chữ cho Nhật ký, Ghi chú & Mục tiêu
+/// để tạo bản sắc riêng của từng khu vực mà vẫn giữ độ tương phản sắc nét ở cả Sáng & Tối.
+Color _tintedSectionInk(Color accent, bool isDark, {double strength = 0.28}) {
+  final baseInk = isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+  final factor = isDark ? (strength * 0.92).clamp(0.0, 0.55) : strength.clamp(0.0, 0.55);
+  return Color.lerp(baseInk, accent, factor) ?? baseInk;
+}
+
 class _ProgressiveDragScrollPhysics extends ClampingScrollPhysics {
   const _ProgressiveDragScrollPhysics({super.parent});
 
@@ -2604,16 +2612,30 @@ class _JournalTabState extends State<JournalTab> {
                                   text: note.title,
                                   accent: accent,
                                   selectable: true,
-                                  baseStyle: const TextStyle(
+                                  baseStyle: TextStyle(
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.w800,
                                     height: 1.45,
+                                    color: _tintedSectionInk(
+                                      accent,
+                                      isDark,
+                                      strength: 0.36,
+                                    ),
                                   ),
                                 )
                               : FormattedRichTextView(
                                   text: note.content,
                                   accent: accent,
                                   selectable: true,
+                                  baseStyle: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.55,
+                                    color: _tintedSectionInk(
+                                      accent,
+                                      isDark,
+                                      strength: 0.24,
+                                    ),
+                                  ),
                                 ),
                         ),
                       if (hasSeparateTitle) ...[
@@ -2633,6 +2655,15 @@ class _JournalTabState extends State<JournalTab> {
                           ),
                           child: FormattedRichTextView(
                             text: note.content,
+                            baseStyle: TextStyle(
+                              fontSize: 14,
+                              height: 1.55,
+                              color: _tintedSectionInk(
+                                accent,
+                                isDark,
+                                strength: 0.24,
+                              ),
+                            ),
                             accent: accent,
                             selectable: true,
                           ),
@@ -3897,10 +3928,15 @@ class _JournalTabState extends State<JournalTab> {
                           ),
                           child: SelectableText(
                             goal.title,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800,
                               height: 1.45,
+                              color: _tintedSectionInk(
+                                accent,
+                                isDark,
+                                strength: 0.34,
+                              ),
                             ),
                           ),
                         ),
@@ -6218,9 +6254,14 @@ class _JournalTabState extends State<JournalTab> {
                                           RichTextFormatter
                                               .buildCompactPreviewSpan(
                                             note.title,
-                                            baseStyle: const TextStyle(
+                                            baseStyle: TextStyle(
                                               fontSize: 13.5,
                                               fontWeight: FontWeight.w800,
+                                              color: _tintedSectionInk(
+                                                accent,
+                                                isDark,
+                                                strength: 0.36,
+                                              ),
                                             ),
                                             isDark: isDark,
                                             accent: accent,
@@ -6243,10 +6284,16 @@ class _JournalTabState extends State<JournalTab> {
                                                 : FontWeight.w700,
                                             height: 1.4,
                                             color: note.title.isNotEmpty
-                                                ? (isDark
-                                                    ? Colors.grey.shade300
-                                                    : Colors.grey.shade700)
-                                                : null,
+                                                ? _tintedSectionInk(
+                                                    accent,
+                                                    isDark,
+                                                    strength: 0.22,
+                                                  )
+                                                : _tintedSectionInk(
+                                                    accent,
+                                                    isDark,
+                                                    strength: 0.30,
+                                                  ),
                                           ),
                                           isDark: isDark,
                                           accent: accent,
@@ -7152,7 +7199,11 @@ class _LifeGoalNotebookPage extends StatelessWidget {
                                                 : null,
                                             color: goal.isCompleted
                                                 ? Colors.grey.shade500
-                                                : null,
+                                                : _tintedSectionInk(
+                                                    accent,
+                                                    isDark,
+                                                    strength: 0.34,
+                                                  ),
                                           ),
                                         ),
                                       ),
@@ -7268,12 +7319,11 @@ class _LifeGoalNotebookPage extends StatelessWidget {
                                                         color: step.isDone
                                                             ? Colors
                                                                 .grey.shade500
-                                                            : (isDark
-                                                                ? Colors.grey
-                                                                    .shade300
-                                                                : const Color(
-                                                                    0xFF334155,
-                                                                  )),
+                                                            : _tintedSectionInk(
+                                                                accent,
+                                                                isDark,
+                                                                strength: 0.24,
+                                                              ),
                                                       ),
                                                     ),
                                                   ),
@@ -7509,10 +7559,15 @@ class _RuledNotebookPage extends StatelessWidget {
                                   child: Text.rich(
                                     RichTextFormatter.buildCompactPreviewSpan(
                                       entry.content,
-                                      baseStyle: const TextStyle(
+                                      baseStyle: TextStyle(
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w500,
                                         height: 1.45,
+                                        color: _tintedSectionInk(
+                                          AppTheme.accentLavender,
+                                          isDark,
+                                          strength: 0.28,
+                                        ),
                                       ),
                                       isDark: isDark,
                                       accent: AppTheme.accentLavender,

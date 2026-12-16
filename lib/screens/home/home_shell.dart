@@ -23,6 +23,7 @@ import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/quote_model.dart';
 import '../../models/social_model.dart';
+import '../../models/study_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/backup_service.dart';
 import '../../services/lifelog_repository.dart';
@@ -43,6 +44,7 @@ import '../metrics/metrics_tab.dart';
 import '../moments/moments_tab.dart';
 import '../settings/settings_screen.dart';
 import '../stats/stats_tab.dart';
+import '../study/study_tab.dart';
 
 /// Khung chính của ứng dụng LifeLog Mobile (Baby Blue đa sắc):
 /// Thứ tự Taskbar: Tổng quan → Ma trận → Nhật ký → Chỉ số → Khoảnh khắc → Lịch → Thống kê (cuối cùng),
@@ -113,6 +115,8 @@ class _HomeShellState extends State<HomeShell>
   List<LifeGoalSectionModel> _lifeGoalSections = const [];
   List<String> _lifeGoalTabOrder = const [];
   List<LifeGoalModel> _lifeGoals = const [];
+  GermanStudyProgress _germanProgress = GermanStudyProgress.empty;
+  List<StudyPracticeSessionModel> _studySessions = const [];
   List<MomentModel> _moments = const [];
   List<FriendshipModel> _friendships = const [];
   List<PublicProfileModel> _publicProfiles = const [];
@@ -307,6 +311,16 @@ class _HomeShellState extends State<HomeShell>
     _subs.add(
       _repo.watchLifeGoalTabOrder().listen((order) {
         if (mounted) setState(() => _lifeGoalTabOrder = order);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchGermanStudyProgress().listen((progress) {
+        if (mounted) setState(() => _germanProgress = progress);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchAllStudySessions().listen((items) {
+        if (mounted) setState(() => _studySessions = items);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -516,7 +530,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (clean.startsWith(NotificationService.payloadFriendLetterPrefix) ||
         clean.startsWith(NotificationService.payloadFriendNudgePrefix)) {
-      _switchTab(6);
+      _switchTab(7);
       final prefix =
           clean.startsWith(NotificationService.payloadFriendLetterPrefix)
               ? NotificationService.payloadFriendLetterPrefix
@@ -559,7 +573,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (clean == NotificationService.payloadFriendRequest ||
         clean == NotificationService.payloadGroupInvite) {
-      _switchTab(6);
+      _switchTab(7);
       return;
     }
     if (clean.startsWith(NotificationService.payloadSystemAnnouncementPrefix)) {
@@ -568,7 +582,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (clean == NotificationService.payloadAdminSupport) {
       if (_isAdmin) {
-        _switchTab(7);
+        _switchTab(8);
       }
       return;
     }
@@ -974,9 +988,9 @@ class _HomeShellState extends State<HomeShell>
       },
       pendingFriendRequestCount: pendingReqCount,
       pendingGroupInviteCount: _invitedDisciplineGroups.length,
-      onOpenFriendsTab: () => _switchTab(6),
+      onOpenFriendsTab: () => _switchTab(7),
       onOpenJournalTab: () => _switchTab(2),
-      onOpenAdminTab: _isAdmin ? () => _switchTab(7) : null,
+      onOpenAdminTab: _isAdmin ? () => _switchTab(8) : null,
       onCreateLetter: ({
         required title,
         required content,
@@ -1321,6 +1335,7 @@ class _HomeShellState extends State<HomeShell>
       allJournalEntries: _journalEntries,
       allMoments: _moments,
       allLifeGoals: _lifeGoals,
+      allStudySessions: _studySessions,
       bankedXp: _bankedXp,
     );
     _syncPublicProfileIfNeeded(gamification);
@@ -2369,6 +2384,56 @@ class _HomeShellState extends State<HomeShell>
           await _repo.deleteLifeGoal(goalId);
         },
       ),
+      StudyTab(
+        progress: _germanProgress,
+        sessions: _studySessions,
+        onToggleWordStar: (wordId) async {
+          final next = await _repo.toggleGermanWordStar(
+            current: _germanProgress,
+            wordId: wordId,
+          );
+          if (mounted) setState(() => _germanProgress = next);
+        },
+        onReviewWord: (word, grade) async {
+          final next = await _repo.recordGermanWordReview(
+            current: _germanProgress,
+            wordId: word.id,
+            grade: grade,
+          );
+          if (mounted) setState(() => _germanProgress = next);
+        },
+        onToggleGrammarCompleted: (lessonId) async {
+          final next = await _repo.toggleGermanGrammarCompleted(
+            current: _germanProgress,
+            lessonId: lessonId,
+          );
+          if (mounted) setState(() => _germanProgress = next);
+        },
+        onCompletePracticeSession: ({
+          required mode,
+          required totalItems,
+          required correctCount,
+          required score,
+          topicId,
+        }) async {
+          if (score > 0) {
+            final next = await _repo.recordGermanGameScore(
+              current: _germanProgress,
+              modeKey: mode.key,
+              score: score,
+            );
+            if (mounted) setState(() => _germanProgress = next);
+          }
+          await _repo.logStudyPracticeSession(
+            mode: mode.key,
+            dateKey: AppDateUtils.todayIso(),
+            cardsReviewed: totalItems,
+            correctCount: correctCount,
+            score: score,
+            topicId: topicId,
+          );
+        },
+      ),
       MetricsTab(
         selectedDate: _selectedDate,
         metrics: _metrics,
@@ -2871,6 +2936,7 @@ class _HomeShellState extends State<HomeShell>
         friendships: _friendships,
         friendMessages: _friendMessages,
         disciplineGroups: _disciplineGroups,
+        allStudySessions: _studySessions,
         currentUid: widget.user.uid,
         displayName: currentDisplayName,
       ),
@@ -3167,6 +3233,14 @@ const List<_LifeLogModuleSpec> _kLifeLogModules = [
     fullTitle: 'Nhật ký & Tương lai',
     subtitle: 'Cuốn tập, Thư & Mục tiêu lớn',
     accent: AppTheme.accentLavender,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.school_outlined,
+    activeIcon: Icons.school_rounded,
+    shortLabel: 'Học tập',
+    fullTitle: 'Học Tiếng Đức (A1–C1)',
+    subtitle: '614 từ A1–C1, 5 Game test & 24 bài Ngữ pháp',
+    accent: Color(0xFFDC2626),
   ),
   _LifeLogModuleSpec(
     icon: Icons.monitor_weight_outlined,
