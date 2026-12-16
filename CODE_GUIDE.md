@@ -1,4 +1,4 @@
-# LifeLog — Tài liệu Hướng dẫn Mã nguồn & Chức năng Code (`CODE_GUIDE.md`)
+# LifeLog v1.4.0 — Tài liệu Hướng dẫn Mã nguồn & Chức năng Code (`CODE_GUIDE.md`)
 
 Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng file code, luồng dữ liệu **UI ↔ Repository ↔ Cloud Firestore / LocalMediaStore**, hệ thống phân quyền **3 cấp Admin** và cách mở rộng thêm tính năng mới trong **LifeLog**.
 

@@ -167,6 +167,15 @@ lifelog_app/
   - **Ghi chú Vĩnh viễn:** Hỗ trợ **tìm kiếm cụm chính xác, sắp xếp (`Mới cập nhật / Cũ nhất / Tên A → Z / Sao ưu tiên`), đánh dấu sao (`isStarred`) & lọc (`Tất cả / Đánh sao / Ảnh-Video / Có bổ sung / Mọi phần`)**, chuyển Phần dạng `Wrap`, nâng giới hạn ký tự (`5.000` nhanh / `20.000` chính), thêm ô **`extraContent` (`10.000` ký tự, tùy chọn)** hiển thị thành khối `NỘI DUNG BỔ SUNG` trong chi tiết & lập chỉ mục Tìm kiếm toàn app.
   - **Nâng phiên bản `1.3.0+4` (`v1.3.0`):** Cập nhật đồng bộ `pubspec.yaml`, `SettingsScreen`, `AppGuideSheet`, `README.md`, `CODE_GUIDE.md` và `AI_CONTEXT.md`.
 
+- [x] **Nhịp 18 — v1.4.0: Trang Học Tiếng Đức Quốc kỳ Đức (`A1 → C2`), 20+16M Màu chữ WYSIWYG, Chủ đề/Từ thủ công nhiều câu ghép & Quản trị Admin Game/Câu hỏi (Done):**
+  - **Mở rộng màu chữ WYSIWYG (`lib/widgets/rich_text_editor.dart`):** Tăng bảng màu chọn nhanh từ 8 → **20 màu chuẩn Sáng/Tối** + nút **`16M màu`** mở `showFullSpectrumColorPicker` (2D HSV + `#HEX`), kết hợp pha sắc chủ đạo nhẹ `_tintedSectionInk` cho chữ mặc định của Nhật ký, Ghi chú Vĩnh viễn & Mục tiêu.
+  - **Trang `Học tập` — Deutsch Studio `A1 → C2` (đặt ngay sau Nhật ký, giao diện Quốc kỳ Đức Đen · Đỏ · Vàng có hiệu ứng):**
+    - Tích hợp sẵn **40 chủ đề · 870 từ vựng A1–C2** (`A1: 238, A2: 206, B1: 124, B2: 140, C1: 96, C2: 66` — ưu tiên mạnh 5 chủ đề Công nghệ / App / Lập trình / AI / Bảo mật / Lượng tử + đời sống thực tế) và **27 bài Ngữ pháp (81 câu hỏi)** gồm 3 bài C2 (`Modalpartikeln`, `Konjunktiv II Vergangenheit & als ob`, `Erweiterte Partizipialattribute`).
+    - **Thêm Chủ đề & Từ vựng thủ công (`study_custom_editor_sheet.dart`):** Tự thêm/sửa/xóa chủ đề & từ vựng (nhiều nghĩa + không giới hạn câu ghép/ví dụ kèm nghe thử TTS `de-DE`), lưu trong `users/{uid}/study_custom_topics` & `study_custom_words` (đã vào `backupCollectionNames` & `GlobalSearchSheet`).
+    - **Sắp xếp & Lọc đa tiêu chí** (6 kiểu sắp xếp + 14 chip lọc từ vựng; tìm kiếm, lọc trạng thái & 4 kiểu sắp xếp ngữ pháp) và **Đấu trường 5 chế độ chơi + Bộ câu hỏi Thử thách của Admin**.
+  - **Quản trị Admin Game & Câu hỏi (`study_admin_config_sheet.dart` + `AdminTab` + `firestore.rules`):** Chỉnh thông số toàn bộ 5 trò chơi (số câu, số tim, điểm, thời gian, cặp/vòng, mặc định gõ mạo từ), tạo/sửa/xóa bộ câu hỏi thử thách riêng và sửa/thêm/khôi phục câu hỏi cho 27 bài ngữ pháp; lưu an toàn 2 tầng (`users/{uid}/study_state/admin_config` + `study_system_config/default`).
+  - **Nâng phiên bản `1.4.0+5` (`v1.4.0`):** Cập nhật đồng bộ `pubspec.yaml`, `SettingsScreen`, `AppGuideSheet`, `README.md`, `CODE_GUIDE.md`, `AI_CONTEXT.md` & 67/67 bài test.
+
 ## 6. Bảng giới hạn ký tự đầu vào (`maxLength` — 100% ô nhập)
 - **Khoảnh khắc:** Câu chuyện `2000` | tối đa `10` ảnh gốc HD/khoảnh khắc
 - **Ghi chú Vĩnh viễn:** Tên phần `40` | Tiêu đề `150` | Nhập nhanh `5000` | Nội dung chính `20000` | Nội dung bổ sung `10000` | tối đa `12` ảnh/video đính kèm

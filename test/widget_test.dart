@@ -3481,7 +3481,7 @@ void main() {
       );
       await tester.tap(find.text('Mở hướng dẫn'));
       await tester.pumpAndSettle();
-      expect(find.text('Hướng dẫn dùng LifeLog'), findsOneWidget);
+      expect(find.text('Hướng dẫn dùng LifeLog v1.4.0'), findsOneWidget);
       expect(
         find.text('1. Cấp độ RPG, Huy hiệu Ẩn, Streak & Khiên băng'),
         findsOneWidget,
@@ -6394,7 +6394,7 @@ void main() {
   );
 
   test(
-    'v1.3.0 GermanCurriculum A1-C2 (870 words, 40 topics), 27 Grammar lessons (81 quizzes), 20+16M WYSIWYG colors, AdminConfig & Global Search',
+    'v1.4.0 GermanCurriculum A1-C2 (870 words, 40 topics), 27 Grammar lessons (81 quizzes), 20+16M WYSIWYG colors, AdminConfig & Global Search',
     () {
       // 0. Bảng màu chữ WYSIWYG mở rộng từ 8 lên 20 màu chuẩn + hỗ trợ mã HEX 16 triệu màu
       expect(RichTextFormatter.paletteColors.length, 20);
@@ -6742,7 +6742,7 @@ void main() {
   );
 
   testWidgets(
-    'v1.3.0 StudyTab renders German Flag A1-C2, manual Topic/Word with multiple examples, Admin controls, sort/filter & 27 Grammar Lessons',
+    'v1.4.0 StudyTab renders German Flag A1-C2, manual Topic/Word with multiple examples, Admin controls, sort/filter & 27 Grammar Lessons',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2280);
       tester.view.devicePixelRatio = 2.5;
@@ -6951,7 +6951,7 @@ void main() {
   );
 
   testWidgets(
-    'v1.3.0 GermanPracticeSheet runs Flashcard 3D, Artikel-Sprint der/die/das, Speed Match, Typing & Quiz Listening',
+    'v1.4.0 GermanPracticeSheet runs Flashcard 3D, Artikel-Sprint der/die/das, Speed Match, Typing & Quiz Listening',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2280);
       tester.view.devicePixelRatio = 2.5;
@@ -7055,7 +7055,7 @@ void main() {
   );
 
   testWidgets(
-    'v1.3.0 WYSIWYG 20+16M color picker, StudyAdminConfigSheet & GermanPracticeSheet custom admin rules',
+    'v1.4.0 WYSIWYG 20+16M color picker, StudyAdminConfigSheet & GermanPracticeSheet custom admin rules',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2280);
       tester.view.devicePixelRatio = 2.5;

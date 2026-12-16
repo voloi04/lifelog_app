@@ -1,12 +1,12 @@
-# LifeLog v1.3.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc & Kết nối Bạn bè
+# LifeLog v1.4.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc, Học Tiếng Đức A1–C2 & Kết nối Bạn bè
 
-> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, sử dụng font mặc định **Quicksand** cùng **7 bộ Font chữ tiếng Việt offline** (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*) kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink**, giúp bạn xây dựng kỷ luật mỗi ngày, tự động hóa thói quen lặp, sưu tầm **44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn**, ghi chép nhật ký/ghi chú/thư với **trình định dạng kiểu Word**, nghe đọc giọng nói câu truyền cảm hứng mỗi ngày, xuất **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
+> **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, sử dụng font mặc định **Quicksand** cùng **7 bộ Font chữ tiếng Việt offline** (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*) kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink** và **Quốc kỳ Đức (`Schwarz · Rot · Gold`)** cho không gian học tập, giúp bạn xây dựng kỷ luật mỗi ngày, học **Tiếng Đức chuyên nghiệp A1 → C2**, sưu tầm **44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn**, viết nhật ký/ghi chú/thư với **trình định dạng kiểu Word (20 màu + 16 triệu màu)**, nghe giọng nói TTS, xuất **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
 
 ---
 
-## Điểm nổi bật trên phiên bản v1.3.0
+## Điểm nổi bật trên phiên bản v1.4.0
 
-- **Kho Câu truyền cảm hứng v1.3.0 (Tìm kiếm cụm chính xác, Đánh dấu sao, Xoay vòng mỗi ngày & Giọng nói TTS)**:
+- **Kho Câu truyền cảm hứng (Tìm kiếm cụm chính xác, Đánh dấu sao, Xoay vòng mỗi ngày & Giọng nói TTS)**:
   - **Xoay vòng 1 câu mỗi ngày không trùng lặp**: Tự động rút 1 câu mới mỗi ngày cho tới khi xuất hiện đủ toàn bộ kho rồi mới xáo trộn chu kỳ tiếp theo (không lặp liền ngày hôm trước).
   - **Giọng nói tiếng Việt (Android Text-to-Speech)**: Nút **loa** đặt gọn ở góc trên kế bên nhãn `Hệ thống / Cá nhân` (và trong từng dòng Kho câu nói / popup chi tiết), phát qua kênh `USAGE_MEDIA` nên nghe rõ cả khi máy bật chế độ Rung (bấm lại để dừng ngay).
   - **Tìm kiếm cụm chính xác & Đánh dấu sao (`⭐`)**: Tìm chính xác theo đúng cụm từ liên tiếp (không tách chữ đơn lẻ, đồng bộ toàn bộ ô tìm kiếm trong app); gắn sao ngay hàng dưới thẻ trang chủ & trong kho, lọc nhanh **`Tất cả` / `Đánh sao`**.
@@ -50,7 +50,7 @@
 ## Chi tiết từng phân khu
 
 ### 1. Tổng quan (Dashboard)
-- **Thẻ RPG Cấp độ & Streak**: Tích lũy XP tự động từ **7 nguồn kỷ luật** (Việc cần làm `+10 XP`, Hoạt động `+8 XP`, Ma Trận `+15 XP`, Chỉ số `+5 XP`, Nhật ký `+12 XP`, Khoảnh khắc `+20 XP`, Mục tiêu Cuộc đời `+50 XP`), hiển thị số **Khiên băng** & 5 ô ngày Streak.
+- **Thẻ RPG Cấp độ & Streak**: Tích lũy XP tự động từ **8 nguồn kỷ luật** (Việc cần làm `+10 XP`, Hoạt động `+8 XP`, Ma Trận `+15 XP`, Chỉ số `+5 XP`, Nhật ký `+12 XP`, Học Tiếng Đức `+10 XP`/phiên ≥ 5 mục, Khoảnh khắc `+20 XP`, Mục tiêu `+50 XP`), hiển thị số **Khiên băng** & 5 ô ngày Streak (chạm mở Lịch Streak kiểu Duolingo).
 - **Nghi thức 30 giây**: Buổi sáng nhắc nhập nhanh 1 mục tiêu ưu tiên số 1; buổi tối từ 17:00 nhắc chạm nhanh 1 trong 10 biểu tượng cảm xúc (gọn gàng không chữ) và ghi 1 câu khép ngày.
 - **Ngày này năm xưa (On This Day)**: Khơi gợi lại Nhật ký & Khoảnh khắc cùng ngày của các năm trước (hoặc 1 tháng trước).
 - **Kho Câu truyền cảm hứng**: Có sẵn 28 câu kèm lời giải thích ẩn trong nút **mắt xem**, xoay vòng **1 câu/ngày không lặp lại cho đến hết kho**, **đọc giọng nói tiếng Việt (loa TTS)**, **tìm kiếm không dấu**, **đánh dấu sao (`⭐`)** và **xóa 2 lần** (lần 1 vào **Khôi phục**, lần 2 **Xóa hẳn**).
@@ -66,23 +66,28 @@
 - **Thư gửi Tương lai**: Hỗ trợ **định dạng kiểu Word** (tối đa `20.000` ký tự), niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận; ảnh & video đính kèm **100% gốc HD** được lưu riêng tư trên **Cloud Firestore (`binary Blob`)** kèm cache cục bộ (tự xóa trên Cloud khi gỡ tệp hoặc xóa thư).
 - **Mục tiêu Cuộc đời**: Phân loại *Trong năm / 1–3 năm / Cả đời* + phần tùy chỉnh (tạo mới hiện đầu, giữ kéo sắp xếp, tên dài tự rút gọn `...`), hỗ trợ **tìm kiếm cụm chính xác, sắp xếp, đánh dấu sao (`⭐`), lọc** & Checklist tiến độ `%`.
 
-### 4. Hồ sơ Chỉ số
+### 4. Học Tiếng Đức (`Deutsch Studio A1 → C2` — đặt ngay sau Nhật ký)
+- **Giao diện Quốc kỳ Đức Đen · Đỏ · Vàng có hiệu ứng**, tích hợp sẵn **40 chủ đề · 870 từ vựng A1 → C2** (5 chủ đề Công nghệ / Lập trình / AI / Bảo mật / Lượng tử + đời sống thiết thực) & **27 bài Ngữ pháp (81 câu hỏi)**.
+- **Thêm Chủ đề & Từ vựng thủ công** hỗ trợ nhiều nghĩa tiếng Việt và **không giới hạn câu ghép / câu ví dụ** kèm nút nghe thử phát âm tiếng Đức (`de-DE`), tự động hòa nhập vào 5 chế độ chơi, Tìm kiếm toàn app & Sao lưu JSON.
+- **Sắp xếp & Lọc đa tiêu chí** (6 kiểu sắp xếp + 14 bộ lọc cho từ vựng; tìm kiếm, lọc trạng thái & 4 kiểu sắp xếp cho ngữ pháp), **5 trò chơi luyện tập** (*Săn mạo từ `der/die/das`, Ghép cặp tốc độ, Flashcard 3D SRS, Xem nghĩa gõ chữ `ä ö ü ß`, Trắc nghiệm & Nghe*) và **Bảng Quản trị Admin** tùy chỉnh luật trò chơi, câu hỏi thử thách riêng & câu hỏi 27 bài ngữ pháp.
+
+### 5. Hồ sơ Chỉ số
 - Theo dõi chỉ số Sức khỏe & Tài chính, tự tính **BMI** cho cả `cm` và `m`, vẽ biểu đồ biến thiên trực quan.
 
-### 5. Khoảnh khắc (Photo & Video Diary)
+### 6. Khoảnh khắc (Photo & Video Diary)
 - Đăng tối đa **10 ảnh/video HD** mỗi kỷ niệm (lưu 100% cục bộ không tốn dung lượng Cloud), xem dạng **Bình thường** hoặc **Ô lưới (3/4/5 ô)**, lọc nhanh theo **Năm (`2026`, `2025`...)** và tìm kiếm theo chú thích/ngày.
 
-### 6. Lịch LifeLog
+### 7. Lịch LifeLog
 - Lịch **Âm–Dương Việt Nam** động chính xác 1900–2100+, tích hợp **70+ ngày lễ Việt Nam & Quốc tế** (Ngày Văn hóa Việt Nam 24/11, Halloween 31/10, Quốc tế Nam giới 19/11...), đánh dấu sao ⭐, tự động **thu gọn** khi một ngày có quá nhiều mục (> 3 mục).
 
-### 7. Bạn bè & Nhóm Thử thách Kỷ luật
+### 8. Bạn bè & Nhóm Thử thách Kỷ luật
 - Kết bạn qua `@username` hoặc mục **Đề xuất kết bạn**, hiển thị đồng bộ **Level, khung bậc danh hiệu, chuỗi Streak & Avatar** mới nhất của bạn bè.
 - Lập **Nhóm Thử thách Kỷ luật** check-in chung hằng ngày kèm minh chứng ảnh/video **100% gốc HD**, gửi **Thư hẹn ngày** & **Gợi ý Hoạt động** 1 chạm; `shared_media` lưu dạng binary `Blob` tối ưu và **tự xóa hẳn trên Firestore khi cả 2 bên xóa thư** hoặc khi xóa nhóm.
 
-### 8. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
-- **Trung tâm Quản trị Admin** *(chỉ hiển thị với tài khoản Admin)*: Bảo vệ 2 lớp (UI & Cloud Firestore Rules) để phát Thông báo Hệ thống màu đỏ, quản lý vai trò tài khoản và xử lý thư hỗ trợ người dùng.
+### 9. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
+- **Trung tâm Quản trị Admin** *(chỉ hiển thị với tài khoản Admin)*: Bảo vệ 2 lớp (UI & Cloud Firestore Rules) để phát Thông báo Hệ thống màu đỏ, **quản trị Trò chơi & Câu hỏi Học Tiếng Đức**, quản lý vai trò tài khoản và xử lý thư hỗ trợ người dùng.
 
-### 9. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
+### 10. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
 - **Thống kê All**: Biểu đồ 12 tháng, **Lịch nhiệt Cảm xúc (30 ngày)** hiển thị cảm xúc chủ đạo mỗi ngày, và **LifeLog Wrapped** (Sáng/Tối).
 - **Thanh tiêu đề**: Chọn ngày nhanh, Hộp thư thông báo, **Kính lúp Tìm kiếm toàn app** và Avatar mở Cài đặt.
 - **Cài đặt**: Hồ sơ Lý lịch cá nhân, Đổi Avatar/Username, Xác thực Email & Mật khẩu, Hình nền & Dark Mode, Tùy chỉnh giờ nhắc & Âm thanh phản hồi, Khóa PIN + Vân tay, **Hướng dẫn sử dụng chi tiết**, Xuất/Nhập sao lưu JSON (`Downloads/LifeLog`), Đặt lại dữ liệu (`RESET`) và thông tin Admin (`17vovanloi@gmail.com`).
@@ -107,7 +112,7 @@ flutter pub get
 flutter run -d chrome
 flutter run
 
-# 3. Kiểm tra phân tích tĩnh & toàn bộ 50+ bài test
+# 3. Kiểm tra phân tích tĩnh & toàn bộ 67 bài test
 dart analyze
 flutter test
 

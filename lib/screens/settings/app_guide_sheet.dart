@@ -26,9 +26,9 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     icon: Icons.military_tech_rounded,
     color: Color(0xFF7C3AED),
     title: '1. Cấp độ RPG, Huy hiệu Ẩn, Streak & Khiên băng',
-    summary: 'Tự động tích XP từ 7 nguồn kỷ luật, 44 huy hiệu sưu tầm & Khiên băng cứu chuỗi.',
+    summary: 'Tự động tích XP từ 8 nguồn kỷ luật (gồm cả Học Tiếng Đức), 44 huy hiệu sưu tầm & Khiên băng cứu chuỗi.',
     howToUse: [
-      'Mỗi khi bạn tick Việc cần làm (+10 XP), bấm +1 Hoạt động (+8 XP), hoàn thành Ma Trận (+15 XP), cập nhật Chỉ số (+5 XP), viết Nhật ký (+12 XP), đăng Khoảnh khắc (+20 XP) hoặc chinh phục Mục tiêu Cuộc đời (+50 XP), điểm XP & Cấp độ sẽ tăng tức thì.',
+      'Mỗi khi bạn tick Việc cần làm (+10 XP), bấm +1 Hoạt động (+8 XP), hoàn thành Ma Trận (+15 XP), cập nhật Chỉ số (+5 XP), viết Nhật ký (+12 XP), luyện Tiếng Đức (+10 XP/phiên, tối đa 3 phiên/ngày), đăng Khoảnh khắc (+20 XP) hoặc chinh phục Mục tiêu (+50 XP), điểm XP & Cấp độ sẽ tăng tức thì.',
       'Bảo toàn XP vĩnh viễn khi xóa: Khi bạn xóa các mục tiêu, việc cần làm, nhật ký, hoạt động hay khoảnh khắc đã kiếm XP, app tự động bảo lưu toàn bộ XP đã đạt vào quỹ tài khoản — Cấp độ chỉ tăng chứ không bao giờ bị tụt về cấp thấp hơn (trừ khi bạn chủ động chọn Đặt lại toàn bộ dữ liệu).',
       'Có 100 Cấp độ chia thành 8 Bậc Danh hiệu (từ Tân binh Khởi hành tới Huyền thoại Kỷ luật màu Tím Hoàng Gia ở LV.90 và Đấng Sáng Tạo Kỷ Nguyên ở LV.100). Chạm vào khung Level để xem trọn bộ 8 bậc.',
       'Kho 44 Huy hiệu (10 Huy hiệu Ẩn hiếm): Bấm biểu tượng Ổ khóa cạnh thẻ Level để khám phá cách mở khóa và gắn 1 huy hiệu đã sở hữu lên khung Level kèm hiệu ứng tia sáng & sao lấp lánh.',
@@ -170,12 +170,12 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     title: '10. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
     summary: 'Tìm mọi dữ liệu trong 1 giây & bảo vệ trọn vẹn ký ức khi đổi máy.',
     howToUse: [
-      'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
+      'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Tiếng Đức (870+ từ A1–C2, từ tự tạo & 27 bài Ngữ pháp), Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
       'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (phát qua kênh Media nên chế độ Rung vẫn nghe rõ bình thường, chỉ tự im khi máy ở chế độ Im lặng hoàn toàn).',
       'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
       '7 Font chữ offline & Cỡ chữ: Mặc định dùng Quicksand bo tròn dễ chịu; tùy chỉnh sang 6 font khác (có JetBrains Mono, Nunito Sans, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
       'Phân tách lưu trữ HD (Máy vs Cloud): Nội dung chỉ của riêng bạn (Khoảnh khắc, ảnh/video Ghi chú vĩnh viễn, Avatar gốc HD) lưu trực tiếp 100% trên bộ nhớ điện thoại. Riêng ảnh/video Thư gửi Tương lai và dữ liệu có liên kết nhau (Thư bạn bè, Minh chứng nhóm kỷ luật, Thư Admin, Avatar công khai cho bạn bè) được lưu tối ưu dạng nhị phân Blob (giữ nguyên gốc HD, tự dọn trên Cloud khi xóa).',
-      'Sao lưu JSON & Theo dõi dung lượng Cloud: Xuất toàn bộ dữ liệu + ảnh gốc HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào Downloads/LifeLog; app hiển thị thanh dung lượng Cloud ước tính (MB / 1.024 MB) trong Cài đặt & Kho Media và nhắc nhẹ sao lưu mỗi 30 ngày (có nút tạm ẩn 7 ngày).',
+      'Sao lưu JSON & Theo dõi dung lượng Cloud: Xuất toàn bộ dữ liệu (gồm cả Chủ đề & Từ vựng Tiếng Đức tự tạo, quỹ XP bảo lưu) + ảnh gốc HD (Khoảnh khắc, Ghi chú & Thư) ra 1 file .json lưu thẳng vào Downloads/LifeLog; app hiển thị thanh dung lượng Cloud ước tính (MB / 1.024 MB) trong Cài đặt & Kho Media và nhắc nhẹ sao lưu mỗi 30 ngày (có nút tạm ẩn 7 ngày).',
     ],
     dailyExamples: [
       'Mỗi tháng xuất 1 file sao lưu JSON vào Downloads/LifeLog rồi tải lên Google Drive để yên tâm tuyệt đối khi đổi điện thoại.',
@@ -251,7 +251,7 @@ class _AppGuideSheetBodyState extends State<_AppGuideSheetBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Hướng dẫn dùng LifeLog',
+                        'Hướng dẫn dùng LifeLog v1.4.0',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
