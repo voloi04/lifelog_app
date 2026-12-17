@@ -77,6 +77,240 @@ enum GermanPracticeMode {
   final Color color;
 }
 
+/// Kết quả chọn & che chỗ trống hợp logic cho một từ vựng từ danh sách câu ví dụ.
+class GermanClozeSelection {
+  const GermanClozeSelection({
+    required this.fullSentence,
+    required this.maskedSentence,
+    required this.translation,
+    required this.expectedToken,
+    required this.matchedTargetWord,
+    required this.exampleIndex,
+    required this.totalExamples,
+  });
+
+  final String fullSentence;
+  final String maskedSentence;
+  final String translation;
+  final String expectedToken;
+  final bool matchedTargetWord;
+  final int exampleIndex;
+  final int totalExamples;
+
+  bool get isBlankAtStart => maskedSentence.trimLeft().startsWith('______');
+}
+
+const Set<String> _kGrammarHelperWords = <String>{
+  'der',
+  'die',
+  'das',
+  'den',
+  'dem',
+  'des',
+  'ein',
+  'eine',
+  'einen',
+  'einem',
+  'einer',
+  'er',
+  'sie',
+  'es',
+  'wir',
+  'ihr',
+  'ich',
+  'du',
+  'hat',
+  'ist',
+  'war',
+  'wird',
+  'am',
+  'im',
+  'zum',
+  'zur',
+  'mehr',
+  'als',
+  'sehr',
+  'nicht',
+};
+
+/// Tách và che đúng chỗ trống cho từ vựng mục tiêu trong 1 câu ví dụ tiếng Đức:
+/// - Ưu tiên dấu ngoặc vuông `[từ]` nếu Admin tự chỉ định rõ từ cần điền.
+/// - Sau đó khớp chính xác toàn từ (che TẤT CẢ lần xuất hiện để không lộ đáp án).
+/// - Sau đó khớp các biến thể trong `grammarForm` (VD: `Haus -> Häuser`, `gehen -> ging`) hoặc gốc chia động từ.
+/// - Nếu câu ví dụ KHÔNG hề chứa từ mục tiêu → trả về `matchedTarget: false` (TUYỆT ĐỐI không che nhầm từ khác).
+({String full, String masked, String token, bool matchedTarget})
+    extractGermanClozeFromSentence(
+  GermanVocabWord word,
+  String rawSentence,
+) {
+  final sentence = rawSentence.trim();
+  if (sentence.isEmpty) {
+    return (
+      full: '',
+      masked: '______',
+      token: word.bareWordWithoutArticle,
+      matchedTarget: false,
+    );
+  }
+
+  // 0. Hỗ trợ Admin tự đánh dấu ngoặc vuông [từ] để chỉ định đích danh vị trí đục lỗ
+  final bracketRe = RegExp(r'\[([^\[\]]+)\]');
+  final bracketMatch = bracketRe.firstMatch(sentence);
+  if (bracketMatch != null) {
+    final token = bracketMatch.group(1)!.trim();
+    if (token.isNotEmpty) {
+      final full = sentence.replaceAllMapped(bracketRe, (m) => m.group(1)!);
+      final tokenRe = RegExp(
+        '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(token)}(?![A-Za-zÄÖÜäöüß])',
+        caseSensitive: false,
+      );
+      final masked = full.replaceAll(tokenRe, '______');
+      return (full: full, masked: masked, token: token, matchedTarget: true);
+    }
+  }
+
+  final bare = word.bareWordWithoutArticle
+      .replaceAll(RegExp(r'\s*\(.*?\)'), '')
+      .trim();
+
+  if (bare.isNotEmpty) {
+    // 1. Khớp chính xác toàn từ (VD: Hallo trong "Hallo! Wie geht es dir?") — che MỌI lần xuất hiện
+    final exactRe = RegExp(
+      '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(bare)}(?![A-Za-zÄÖÜäöüß])',
+      caseSensitive: false,
+    );
+    final exactMatch = exactRe.firstMatch(sentence);
+    if (exactMatch != null) {
+      final found = exactMatch.group(0)!;
+      final masked = sentence.replaceAll(exactRe, '______');
+      return (full: sentence, masked: masked, token: found, matchedTarget: true);
+    }
+
+    // 2. Khớp các dạng biến cách / số nhiều / quá khứ liệt kê trong grammarForm
+    final rawForm = (word.grammarForm ?? '').trim();
+    if (rawForm.isNotEmpty) {
+      final tokens = rawForm
+          .split(RegExp(r'[·,/;()]+|\s+'))
+          .map((t) => t.trim())
+          .where(
+            (t) =>
+                t.length >= 3 &&
+                !_kGrammarHelperWords.contains(t.toLowerCase()),
+          )
+          .toList()
+        ..sort((a, b) => b.length.compareTo(a.length));
+      for (final form in tokens) {
+        final formRe = RegExp(
+          '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(form)}(?![A-Za-zÄÖÜäöüß])',
+          caseSensitive: false,
+        );
+        final formMatch = formRe.firstMatch(sentence);
+        if (formMatch != null) {
+          final found = formMatch.group(0)!;
+          final masked = sentence.replaceAll(formRe, '______');
+          return (
+            full: sentence,
+            masked: masked,
+            token: found,
+            matchedTarget: true,
+          );
+        }
+      }
+    }
+
+    // 3. Khớp theo gốc động từ / tính từ / danh từ khi chia đuôi trong câu
+    final firstPart = bare.split(' ').first;
+    String stem = firstPart;
+    if (stem.length > 4 && stem.toLowerCase().endsWith('en')) {
+      stem = stem.substring(0, stem.length - 2);
+    } else if (stem.length > 4 && stem.toLowerCase().endsWith('n')) {
+      stem = stem.substring(0, stem.length - 1);
+    }
+    if (stem.length >= 3) {
+      final stemRe = RegExp(
+        '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(stem)}[A-Za-zÄÖÜäöüß]*',
+        caseSensitive: false,
+      );
+      final stemMatch = stemRe.firstMatch(sentence);
+      if (stemMatch != null) {
+        final found = stemMatch.group(0)!;
+        final masked = sentence.replaceAll(stemRe, '______');
+        return (
+          full: sentence,
+          masked: masked,
+          token: found,
+          matchedTarget: true,
+        );
+      }
+    }
+  }
+
+  return (
+    full: sentence,
+    masked: sentence,
+    token: bare.isNotEmpty ? bare : word.bareWordWithoutArticle,
+    matchedTarget: false,
+  );
+}
+
+/// Chọn câu ví dụ hợp logic nhất trong `word.examples` cho trò chơi:
+/// - Lọc ra tất cả câu ví dụ thực sự chứa từ mục tiêu (hoặc dạng chia của nó).
+/// - Ưu tiên câu ví dụ MỚI NHẤT (thường là câu Admin vừa thêm ở cuối danh sách) xuất hiện ngay lượt đầu,
+///   sau đó xoay vòng lần lượt sang các câu ví dụ còn lại qua `visitIndex`.
+/// - Nếu không có câu nào chứa từ mục tiêu → tạo chỗ trống logic đúng bằng từ mục tiêu (KHÔNG bao giờ che sai từ).
+GermanClozeSelection selectLogicalClozeExample(
+  GermanVocabWord word, {
+  int visitIndex = 0,
+}) {
+  final examples = word.examples;
+  final matchedIndices = <int>[];
+  final extractedByIdx =
+      <int, ({String full, String masked, String token, bool matchedTarget})>{};
+
+  for (int i = 0; i < examples.length; i++) {
+    final res = extractGermanClozeFromSentence(word, examples[i].sentence);
+    extractedByIdx[i] = res;
+    if (res.matchedTarget) {
+      matchedIndices.add(i);
+    }
+  }
+
+  if (matchedIndices.isNotEmpty) {
+    // Đảo thứ tự để câu mới thêm (cuối danh sách) xuất hiện ngay lượt đầu, rồi xoay vòng đều
+    final ordered = matchedIndices.reversed.toList();
+    final chosenIdx = ordered[visitIndex % ordered.length];
+    final ex = examples[chosenIdx];
+    final res = extractedByIdx[chosenIdx]!;
+    return GermanClozeSelection(
+      fullSentence: res.full,
+      maskedSentence: res.masked,
+      translation: ex.translation,
+      expectedToken: res.token,
+      matchedTargetWord: true,
+      exampleIndex: chosenIdx,
+      totalExamples: examples.length,
+    );
+  }
+
+  // Fallback hợp logic: không che nhầm từ lạ, luôn yêu cầu điền đúng từ mục tiêu
+  final target = word.bareWordWithoutArticle
+      .replaceAll(RegExp(r'\s*\(.*?\)'), '')
+      .trim();
+  final safeTarget = target.isNotEmpty ? target : word.bareWordWithoutArticle;
+  final fallbackNote = examples.isNotEmpty
+      ? '${examples.last.translation} (${examples.last.sentence})'
+      : word.primaryMeaning;
+  return GermanClozeSelection(
+    fullSentence: '${word.displayWordWithArticle} — ${word.primaryMeaning}',
+    maskedSentence: '______ (${word.wordType.label})',
+    translation: fallbackNote,
+    expectedToken: safeTarget,
+    matchedTargetWord: false,
+    exampleIndex: -1,
+    totalExamples: examples.length,
+  );
+}
+
 /// Mở Đấu trường Luyện tập & Chơi Game kiểm tra từ vựng tiếng Đức.
 Future<void> showGermanPracticeSheet({
   required BuildContext context,
@@ -214,12 +448,14 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   bool _typingSubmitted = false;
   bool _typingCorrect = false;
   int _hintChars = 0;
+  GermanClozeSelection? _typingCloze;
 
   // Mode 5: Quiz & Listening
   bool _listeningOnly = false;
   List<GermanVocabWord> _quizOptions = <GermanVocabWord>[];
   int? _quizSelectedIdx;
   bool _quizAnswered = false;
+  StudyExampleSentence? _quizExample;
 
   // Mode 6: Điền từ vào câu (Cloze Sentence — 4 đáp án hoặc Tự gõ)
   bool _fillBlankTypingMode = false;
@@ -227,12 +463,31 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   String _fillBlankFullSentence = '';
   String _fillBlankTranslation = '';
   String _fillBlankExpectedToken = '';
+  int _fillBlankExampleIndex = -1;
+  int _fillBlankTotalExamples = 0;
   List<String> _fillBlankOptions = <String>[];
   int? _fillBlankSelectedIdx;
   bool _fillBlankAnswered = false;
   bool _fillBlankCorrect = false;
   int _fillBlankHintChars = 0;
   final TextEditingController _fillBlankCtrl = TextEditingController();
+
+  // Xoay vòng câu ví dụ (ưu tiên ví dụ mới nhất Admin vừa thêm xuất hiện ngay lượt đầu)
+  final Map<String, int> _exampleCursorByWord = <String, int>{};
+
+  int _nextExampleCursor(String wordId) {
+    final cur = _exampleCursorByWord[wordId] ?? 0;
+    _exampleCursorByWord[wordId] = cur + 1;
+    return cur;
+  }
+
+  StudyExampleSentence? _pickRotatingExample(GermanVocabWord word) {
+    if (word.examples.isEmpty) return null;
+    final cursor = _nextExampleCursor('${word.id}_ex');
+    // Ưu tiên câu mới nhất ở cuối danh sách trước rồi xoay vòng đều
+    final reversedIdx = word.examples.length - 1 - (cursor % word.examples.length);
+    return word.examples[reversedIdx];
+  }
 
   // Theo dõi vòng chơi không lặp từ đã làm đúng (mỗi chế độ tính vòng độc lập)
   late final Map<String, Set<String>> _cycleByMode;
@@ -496,16 +751,20 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     _typingSubmitted = false;
     _typingCorrect = false;
     _hintChars = 0;
+    _typingCloze = null;
 
     _quizSelectedIdx = null;
     _quizAnswered = false;
     _quizOptions = <GermanVocabWord>[];
+    _quizExample = null;
 
     _fillBlankCtrl.clear();
     _fillBlankSelectedIdx = null;
     _fillBlankAnswered = false;
     _fillBlankCorrect = false;
     _fillBlankHintChars = 0;
+    _fillBlankExampleIndex = -1;
+    _fillBlankTotalExamples = 0;
     _fillBlankOptions = <String>[];
 
     if (_mode == GermanPracticeMode.speedMatch) {
@@ -515,6 +774,8 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       _matchTotalAttempts = 0;
       _setupMatchRound();
       _startMatchTimer();
+    } else if (_mode == GermanPracticeMode.typing && _queue.isNotEmpty) {
+      _prepareTypingQuestion();
     } else if (_mode == GermanPracticeMode.quiz && _queue.isNotEmpty) {
       _prepareQuizQuestion();
     } else if (_mode == GermanPracticeMode.fillInBlank && _queue.isNotEmpty) {
@@ -868,6 +1129,14 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     });
   }
 
+  void _prepareTypingQuestion() {
+    if (_index >= _queue.length) return;
+    final card = _queue[_index];
+    final cursor = _nextExampleCursor('${card.id}_typing');
+    final sel = selectLogicalClozeExample(card, visitIndex: cursor);
+    _typingCloze = sel.matchedTargetWord ? sel : null;
+  }
+
   void _nextTypingCard() {
     if (_index + 1 >= _queue.length) {
       _finishSession();
@@ -879,6 +1148,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       _typingSubmitted = false;
       _typingCorrect = false;
       _hintChars = 0;
+      _prepareTypingQuestion();
     });
     _typingFocus.requestFocus();
   }
@@ -898,16 +1168,6 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     return '$shown$hidden';
   }
 
-  String? _buildMaskedExample(GermanVocabWord card) {
-    if (card.examples.isEmpty) return null;
-    final ex = card.examples.first.sentence;
-    final bare = card.bareWordWithoutArticle;
-    if (bare.length < 2) return null;
-    final pattern = RegExp(RegExp.escape(bare), caseSensitive: false);
-    if (!pattern.hasMatch(ex)) return null;
-    return ex.replaceFirst(pattern, '______');
-  }
-
   // ===========================================================================
   // MODE 5: TRẮC NGHIỆM & NGHE ĐỌC (QUIZ + LISTENING MODE)
   // ===========================================================================
@@ -915,6 +1175,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   void _prepareQuizQuestion() {
     if (_index >= _queue.length) return;
     final current = _queue[_index];
+    _quizExample = _pickRotatingExample(current);
     final distractors = _wordPool
         .where(
           (w) =>
@@ -981,88 +1242,30 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   // MODE 6: ĐIỀN TỪ VÀO CÂU (CLOZE SENTENCE — CHỌN 4 ĐÁP ÁN HOẶC TỰ GÕ)
   // ===========================================================================
 
-  ({String masked, String token}) _extractClozeBlank(
-    GermanVocabWord word,
-    String sentence,
-  ) {
-    final bare = word.bareWordWithoutArticle
-        .replaceAll(RegExp(r'\s*\(.*?\)'), '')
-        .trim();
-    if (bare.isNotEmpty) {
-      final exactRe = RegExp(
-        '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(bare)}(?![A-Za-zÄÖÜäöüß])',
-        caseSensitive: false,
-      );
-      final exactMatch = exactRe.firstMatch(sentence);
-      if (exactMatch != null) {
-        final found = exactMatch.group(0)!;
-        final masked = sentence.replaceRange(
-          exactMatch.start,
-          exactMatch.end,
-          '______',
-        );
-        return (masked: masked, token: found);
-      }
-
-      // Thử khớp theo gốc động từ/tính từ (bỏ -en / -n hoặc 4 ký tự đầu) để che đúng từ đã chia trong câu
-      final firstPart = bare.split(' ').first;
-      String stem = firstPart;
-      if (stem.length > 4 && stem.toLowerCase().endsWith('en')) {
-        stem = stem.substring(0, stem.length - 2);
-      } else if (stem.length > 4 && stem.toLowerCase().endsWith('n')) {
-        stem = stem.substring(0, stem.length - 1);
-      }
-      if (stem.length >= 3) {
-        final stemRe = RegExp(
-          '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(stem)}[A-Za-zÄÖÜäöüß]*',
-          caseSensitive: false,
-        );
-        final stemMatch = stemRe.firstMatch(sentence);
-        if (stemMatch != null) {
-          final found = stemMatch.group(0)!;
-          final masked = sentence.replaceRange(
-            stemMatch.start,
-            stemMatch.end,
-            '______',
-          );
-          return (masked: masked, token: found);
-        }
-      }
-    }
-
-    // Dự phòng nếu câu ví dụ dùng dạng bất quy tắc (VD: gehen -> ging)
-    final wordsInSentence =
-        RegExp(r'[A-Za-zÄÖÜäöüß-]{4,}').allMatches(sentence).toList();
-    if (wordsInSentence.isNotEmpty) {
-      final targetMatch = wordsInSentence[wordsInSentence.length ~/ 2];
-      final found = targetMatch.group(0)!;
-      final masked = sentence.replaceRange(
-        targetMatch.start,
-        targetMatch.end,
-        '______',
-      );
-      return (masked: masked, token: found);
-    }
-    return (masked: '______', token: word.bareWordWithoutArticle);
+  String _matchCaseForOption(String label, {required bool capitalizeStart}) {
+    final trimmed = label.trim();
+    if (!capitalizeStart || trimmed.isEmpty) return trimmed;
+    return '${trimmed[0].toUpperCase()}${trimmed.substring(1)}';
   }
 
   void _prepareFillBlankQuestion() {
     if (_index >= _queue.length) return;
     final current = _queue[_index];
-    final ex = current.examples.isNotEmpty
-        ? current.examples[_rng.nextInt(current.examples.length)]
-        : StudyExampleSentence(
-            sentence: '${current.displayWordWithArticle}.',
-            translation: current.primaryMeaning,
-          );
+    final cursor = _nextExampleCursor('${current.id}_cloze');
+    final selection = selectLogicalClozeExample(current, visitIndex: cursor);
 
-    final extracted = _extractClozeBlank(current, ex.sentence);
-    _fillBlankFullSentence = ex.sentence;
-    _fillBlankTranslation = ex.translation;
-    _fillBlankMaskedSentence = extracted.masked;
-    _fillBlankExpectedToken = extracted.token;
+    _fillBlankFullSentence = selection.fullSentence;
+    _fillBlankTranslation = selection.translation;
+    _fillBlankMaskedSentence = selection.maskedSentence;
+    _fillBlankExpectedToken = selection.expectedToken;
+    _fillBlankExampleIndex = selection.exampleIndex;
+    _fillBlankTotalExamples = selection.totalExamples;
 
-    // Tạo 3 đáp án nhiễu cùng loại từ & cùng trình độ CEFR (không trùng văn bản)
+    final capitalizeStart = selection.isBlankAtStart &&
+        _fillBlankExpectedToken.isNotEmpty &&
+        _fillBlankExpectedToken[0] == _fillBlankExpectedToken[0].toUpperCase();
+
+    // Tạo 3 đáp án nhiễu cùng loại từ & cùng trình độ CEFR (khớp kiểu viết hoa đầu câu để không lộ đáp án)
     final expectedLower = _fillBlankExpectedToken.toLowerCase();
     final distractorWords = _wordPool
         .where(
@@ -1078,10 +1281,14 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     void addCandidates(Iterable<GermanVocabWord> source) {
       for (final w in source) {
         if (pickedTexts.length >= 3) break;
-        final label = w.bareWordWithoutArticle
+        final rawLabel = w.bareWordWithoutArticle
             .replaceAll(RegExp(r'\s*\(.*?\)'), '')
             .trim();
-        if (label.isEmpty) continue;
+        if (rawLabel.isEmpty) continue;
+        final label = _matchCaseForOption(
+          rawLabel,
+          capitalizeStart: capitalizeStart,
+        );
         final lower = label.toLowerCase();
         if (seenLower.add(lower)) {
           pickedTexts.add(label);
@@ -2090,6 +2297,48 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                     color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
                   ),
                 ),
+                if (card.examples.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      IconButton(
+                        onPressed: () =>
+                            _speakGerman(card.examples.last.sentence),
+                        icon: Icon(
+                          Icons.volume_up_rounded,
+                          size: 18,
+                          color: card.accentColor,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Đọc câu ví dụ',
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              card.examples.last.sentence,
+                              style: const TextStyle(
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              card.examples.last.translation,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -2377,7 +2626,10 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   Widget _buildTypingView(bool isDark) {
     final card = _queue[_index];
     final accent = card.accentColor;
-    final maskedExample = _buildMaskedExample(card);
+    final cloze = _typingCloze;
+    final maskedExample = cloze == null
+        ? null
+        : (_typingSubmitted ? cloze.fullSentence : cloze.maskedSentence);
     final hintText = _buildTypingHint(card);
 
     return Column(
@@ -2424,16 +2676,33 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                         ? Colors.white.withValues(alpha: 0.06)
                         : Colors.white,
                   ),
-                  child: Text(
-                    maskedExample,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: isDark
-                          ? Colors.grey.shade300
-                          : Colors.grey.shade700,
-                    ),
+                  child: Column(
+                    children: [
+                      Text(
+                        maskedExample,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12.8,
+                          fontWeight: FontWeight.w800,
+                          color: isDark
+                              ? Colors.grey.shade200
+                              : Colors.grey.shade800,
+                        ),
+                      ),
+                      if (cloze != null && cloze.translation.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          cloze.translation,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isDark
+                                ? Colors.grey.shade400
+                                : Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -2784,13 +3053,59 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
               borderRadius: BorderRadius.circular(14),
               color: card.cefrLevel.color.withValues(alpha: 0.10),
             ),
-            child: Text(
-              card.explanation,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  card.explanation,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+                  ),
+                ),
+                if (_quizExample != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      IconButton(
+                        onPressed: () => _speakGerman(_quizExample!.sentence),
+                        icon: Icon(
+                          Icons.volume_up_rounded,
+                          size: 18,
+                          color: card.accentColor,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Đọc câu ví dụ',
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _quizExample!.sentence,
+                              style: const TextStyle(
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              _quizExample!.translation,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -2926,6 +3241,25 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
               children: [
                 _cefrPill(card.cefrLevel),
                 _wordTypePill(card.wordType),
+                if (_fillBlankExampleIndex >= 0 && _fillBlankTotalExamples > 1)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      color: const Color(0xFFCA8A04).withValues(alpha: 0.16),
+                    ),
+                    child: Text(
+                      'Ví dụ ${_fillBlankExampleIndex + 1}/$_fillBlankTotalExamples',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFCA8A04),
+                      ),
+                    ),
+                  ),
               ],
             ),
             InkWell(

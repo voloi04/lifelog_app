@@ -211,10 +211,13 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                               width: 1.5,
                             ),
                           ),
-                          child: const Icon(
-                            Icons.local_fire_department_rounded,
-                            color: Colors.white,
-                            size: 28,
+                          child: const Center(
+                            child: CustomPaint(
+                              size: Size(26, 30),
+                              painter: _DuolingoFlamePainter(
+                                highlightWhite: true,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -379,7 +382,7 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                     ),
                     const SizedBox(height: 8),
 
-                    // Lưới ngày kiểu Duolingo (dải lửa nối liền chuỗi liên tiếp)
+                    // Lưới ngày kiểu Duolingo (biểu tượng ngọn lửa + dải nối chuỗi vàng cam)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -388,12 +391,12 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                       decoration: BoxDecoration(
                         color: isDark
                             ? AppTheme.darkSubtleSurface
-                            : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(20),
+                            : const Color(0xFFFFFBF5),
+                        borderRadius: BorderRadius.circular(22),
                         border: Border.all(
                           color: isDark
                               ? AppTheme.darkBorder
-                              : AppTheme.lightBorder,
+                              : const Color(0xFFFDE68A).withValues(alpha: 0.65),
                         ),
                       ),
                       child: GridView.builder(
@@ -403,9 +406,9 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 7,
-                          mainAxisSpacing: 6,
+                          mainAxisSpacing: 4,
                           crossAxisSpacing: 0,
-                          childAspectRatio: 1.05,
+                          childAspectRatio: 0.90,
                         ),
                         itemBuilder: (ctx, index) {
                           final dayNum = index - leadingBlanks + 1;
@@ -441,10 +444,10 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
 
                           final ribbonColor =
                               state == StreakCalendarDayState.frozen
-                                  ? AppTheme.aquaSplash.withValues(
-                                      alpha: isDark ? 0.28 : 0.34,
+                                  ? const Color(0xFF38BDF8).withValues(
+                                      alpha: isDark ? 0.26 : 0.24,
                                     )
-                                  : AppTheme.streakDuoRedOrange.withValues(
+                                  : const Color(0xFFFF9600).withValues(
                                       alpha: isDark ? 0.26 : 0.20,
                                     );
 
@@ -457,31 +460,36 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                             child: Stack(
                               alignment: Alignment.center,
                               children: [
-                                // Dải nối liền chuỗi Streak giữa các ngày liên tiếp
+                                // Dải nối liền chuỗi Streak bo tròn hai đầu kiểu Duolingo
                                 if (inChain && (prevInChain || nextInChain))
                                   Positioned.fill(
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Container(
-                                            height: 30,
-                                            color: prevInChain
-                                                ? ribbonColor
-                                                : Colors.transparent,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 7),
+                                      child: Align(
+                                        alignment: Alignment.center,
+                                        child: Container(
+                                          height: 28,
+                                          margin: EdgeInsets.only(
+                                            left: prevInChain ? 0 : 6,
+                                            right: nextInChain ? 0 : 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: ribbonColor,
+                                            borderRadius:
+                                                BorderRadius.horizontal(
+                                              left: prevInChain
+                                                  ? Radius.zero
+                                                  : const Radius.circular(99),
+                                              right: nextInChain
+                                                  ? Radius.zero
+                                                  : const Radius.circular(99),
+                                            ),
                                           ),
                                         ),
-                                        Expanded(
-                                          child: Container(
-                                            height: 30,
-                                            color: nextInChain
-                                                ? ribbonColor
-                                                : Colors.transparent,
-                                          ),
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                // Viên tròn ngày
+                                // Biểu tượng ngày (Ngọn lửa Duolingo / Khiên băng / Bỏ lỡ)
                                 _StreakDayCellBadge(
                                   dayNum: dayNum,
                                   state: state,
@@ -658,21 +666,116 @@ class _StreakDayCellBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 1. NGÀY CÓ HOẠT ĐỘNG: Biểu tượng Ngọn lửa 2 tầng rực rỡ kiểu Duolingo
+    if (state == StreakCalendarDayState.active) {
+      return SizedBox(
+        width: 40,
+        height: 44,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            if (isToday || isSelected)
+              Positioned(
+                bottom: 0,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: (isToday
+                                ? const Color(0xFFFFB703)
+                                : const Color(0xFFFF6B00))
+                            .withValues(alpha: isDark ? 0.58 : 0.48),
+                        blurRadius: isToday ? 11 : 8,
+                        spreadRadius: isToday ? 1.5 : 0.5,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            CustomPaint(
+              size: const Size(34, 40),
+              painter: _DuolingoFlamePainter(
+                isSelected: isSelected,
+                isToday: isToday,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 11),
+              child: Text(
+                '$dayNum',
+                style: AppTheme.monoStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.white,
+                ).copyWith(
+                  shadows: const [
+                    Shadow(
+                      color: Color(0xAA7C2D12),
+                      blurRadius: 3,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (isToday)
+              const Positioned(
+                top: -1,
+                right: 1,
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 11,
+                  color: Color(0xFFFFD000),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    // 2. HÔM NAY CHƯA TICK: Viền ngọn lửa rỗng màu cam ấm kêu gọi giữ lửa
+    if (state == StreakCalendarDayState.todayPending) {
+      return SizedBox(
+        width: 40,
+        height: 44,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              size: const Size(34, 40),
+              painter: _DuolingoFlamePainter(
+                outlineOnly: true,
+                isSelected: isSelected,
+                isToday: true,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 11),
+              child: Text(
+                '$dayNum',
+                style: AppTheme.monoStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFFFF7A00),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 3. CÁC TRẠNG THÁI CÒN LẠI (Đóng băng / Bỏ lỡ / Chưa có dữ liệu)
     Gradient? gradient;
     Color? bgColor;
     Color textColor;
     Border? border;
 
     switch (state) {
-      case StreakCalendarDayState.active:
-        gradient = AppTheme.streakDuoGradient;
-        textColor = Colors.white;
-        border = isSelected
-            ? Border.all(color: Colors.white, width: 2.2)
-            : (isToday
-                ? Border.all(color: AppTheme.streakDuoYellow, width: 2)
-                : null);
-        break;
       case StreakCalendarDayState.frozen:
         gradient = const LinearGradient(
           colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
@@ -684,33 +787,25 @@ class _StreakDayCellBadge extends StatelessWidget {
           color: isSelected
               ? Colors.white
               : const Color(0xFFBAE6FD).withValues(alpha: 0.9),
-          width: isSelected ? 2.2 : 1.4,
+          width: isSelected ? 2.2 : 1.5,
         );
         break;
       case StreakCalendarDayState.missed:
         bgColor = isDark
-            ? AppTheme.accentCoral.withValues(alpha: 0.22)
-            : const Color(0xFFFFE4E6);
+            ? AppTheme.accentCoral.withValues(alpha: 0.14)
+            : const Color(0xFFFFF1F2);
         textColor =
-            isDark ? const Color(0xFFFDA4AF) : const Color(0xFFBE123C);
+            isDark ? const Color(0xFFFDA4AF) : const Color(0xFFE11D48);
         border = Border.all(
           color: isSelected
               ? AppTheme.accentCoral
-              : AppTheme.accentCoral.withValues(alpha: isDark ? 0.55 : 0.40),
-          width: isSelected ? 2 : 1.1,
-        );
-        break;
-      case StreakCalendarDayState.todayPending:
-        bgColor = isDark
-            ? AppTheme.streakDuoRedOrange.withValues(alpha: 0.16)
-            : const Color(0xFFFFF7ED);
-        textColor = AppTheme.streakDuoRedOrange;
-        border = Border.all(
-          color: AppTheme.streakDuoRedOrange,
-          width: isSelected ? 2.2 : 1.7,
+              : AppTheme.accentCoral.withValues(alpha: isDark ? 0.35 : 0.26),
+          width: isSelected ? 1.8 : 1.0,
         );
         break;
       case StreakCalendarDayState.inactive:
+      case StreakCalendarDayState.active:
+      case StreakCalendarDayState.todayPending:
         bgColor = isSelected
             ? AppTheme.primaryDeep.withValues(alpha: 0.14)
             : Colors.transparent;
@@ -721,50 +816,185 @@ class _StreakDayCellBadge extends StatelessWidget {
         break;
     }
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: gradient,
-        color: bgColor,
-        border: border,
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : null,
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Text(
-            '$dayNum',
-            style: AppTheme.monoStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: textColor,
-            ),
-          ),
-          if (state == StreakCalendarDayState.frozen)
-            const Positioned(
-              right: 2,
-              bottom: 1,
-              child: Icon(
-                Icons.ac_unit_rounded,
-                size: 9,
-                color: Colors.white,
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: gradient,
+          color: bgColor,
+          border: border,
+          boxShadow: (state == StreakCalendarDayState.frozen || isSelected)
+              ? [
+                  BoxShadow(
+                    color: (state == StreakCalendarDayState.frozen
+                            ? const Color(0xFF0EA5E9)
+                            : Colors.black)
+                        .withValues(alpha: 0.22),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              '$dayNum',
+              style: AppTheme.monoStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: textColor,
               ),
             ),
-        ],
+            if (state == StreakCalendarDayState.frozen)
+              const Positioned(
+                right: 1.5,
+                top: 1.5,
+                child: Icon(
+                  Icons.ac_unit_rounded,
+                  size: 9.5,
+                  color: Colors.white,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// Vẽ biểu tượng **Ngọn lửa 2 tầng kiểu Duolingo** sắc nét cho từng ngày Streak trên lịch.
+class _DuolingoFlamePainter extends CustomPainter {
+  const _DuolingoFlamePainter({
+    this.isSelected = false,
+    this.isToday = false,
+    this.outlineOnly = false,
+    this.highlightWhite = false,
+  });
+
+  final bool isSelected;
+  final bool isToday;
+  final bool outlineOnly;
+  final bool highlightWhite;
+
+  Path _buildOuterFlame(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..moveTo(w * 0.52, h * 0.03)
+      // Nhánh lửa chính uốn cong phải xuống bụng tròn
+      ..cubicTo(w * 0.72, h * 0.22, w * 0.96, h * 0.44, w * 0.92, h * 0.68)
+      ..cubicTo(w * 0.88, h * 0.88, w * 0.71, h * 0.98, w * 0.50, h * 0.98)
+      ..cubicTo(w * 0.27, h * 0.98, w * 0.10, h * 0.87, w * 0.08, h * 0.66)
+      // Nhánh lửa nhỏ bên trái tạo dáng tự nhiên kiểu Duolingo
+      ..cubicTo(w * 0.06, h * 0.50, w * 0.16, h * 0.36, w * 0.25, h * 0.28)
+      ..cubicTo(w * 0.24, h * 0.39, w * 0.31, h * 0.44, w * 0.36, h * 0.38)
+      ..cubicTo(w * 0.41, h * 0.24, w * 0.43, h * 0.11, w * 0.52, h * 0.03)
+      ..close();
+  }
+
+  Path _buildInnerFlame(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..moveTo(w * 0.51, h * 0.34)
+      ..cubicTo(w * 0.65, h * 0.48, w * 0.76, h * 0.60, w * 0.73, h * 0.75)
+      ..cubicTo(w * 0.70, h * 0.87, w * 0.61, h * 0.92, w * 0.50, h * 0.92)
+      ..cubicTo(w * 0.38, h * 0.92, w * 0.29, h * 0.86, w * 0.28, h * 0.74)
+      ..cubicTo(w * 0.27, h * 0.61, w * 0.39, h * 0.46, w * 0.51, h * 0.34)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = _buildOuterFlame(size);
+    final rect = Offset.zero & size;
+
+    if (highlightWhite) {
+      final whitePaint = Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFFFFF), Color(0xFFFFF3C4)],
+        ).createShader(rect);
+      canvas.drawPath(outer, whitePaint);
+      return;
+    }
+
+    if (outlineOnly) {
+      final fill = Paint()
+        ..color = const Color(0xFFFF9600).withValues(alpha: 0.12)
+        ..style = PaintingStyle.fill;
+      final stroke = Paint()
+        ..color = const Color(0xFFFF7A00)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isSelected ? 2.2 : 1.7
+        ..strokeJoin = StrokeJoin.round;
+      canvas.drawPath(outer, fill);
+      canvas.drawPath(outer, stroke);
+      return;
+    }
+
+    // Đổ bóng mềm ấm phía dưới ngọn lửa
+    canvas.drawShadow(
+      outer,
+      const Color(0xFFFF5A00).withValues(alpha: 0.45),
+      4.0,
+      false,
+    );
+
+    // Lớp lửa ngoài cam-vàng rực rỡ kiểu Duolingo
+    final outerPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0xFFFFD000), // Vàng nắng đỉnh lửa
+          Color(0xFFFF9600), // Cam Duolingo đặc trưng
+          Color(0xFFFF4D00), // Đỏ cam rực đáy lửa
+        ],
+        stops: [0.0, 0.48, 1.0],
+      ).createShader(rect);
+    canvas.drawPath(outer, outerPaint);
+
+    // Lõi lửa vàng sáng bên trong tạo chiều sâu 3D
+    final inner = _buildInnerFlame(size);
+    final innerPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0x88FFF6B7),
+          Color(0xAAFFC800),
+          Color(0x55FF8800),
+        ],
+      ).createShader(rect);
+    canvas.drawPath(inner, innerPaint);
+
+    // Viền nhấn sáng khi chọn ngày hoặc là Hôm nay
+    if (isSelected || isToday) {
+      final ringPaint = Paint()
+        ..color = isSelected
+            ? Colors.white.withValues(alpha: 0.95)
+            : const Color(0xFFFFE047)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isSelected ? 2.0 : 1.6
+        ..strokeJoin = StrokeJoin.round;
+      canvas.drawPath(outer, ringPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DuolingoFlamePainter oldDelegate) =>
+      oldDelegate.isSelected != isSelected ||
+      oldDelegate.isToday != isToday ||
+      oldDelegate.outlineOnly != outlineOnly ||
+      oldDelegate.highlightWhite != highlightWhite;
 }
 
 class _StreakLegendChip extends StatelessWidget {

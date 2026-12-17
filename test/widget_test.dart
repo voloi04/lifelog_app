@@ -7752,4 +7752,103 @@ void main() {
       expect(find.text('2 lần (100%)'), findsOneWidget);
     },
   );
+
+  test(
+    'v1.5.0+ logical cloze example selection prioritizes newly added Admin examples (e.g. Hallo), masks all occurrences & never masks unrelated words',
+    () {
+      const halloWord = GermanVocabWord(
+        id: 'a1_hallo',
+        topicId: 'a1_greetings',
+        cefrLevel: GermanCefrLevel.a1,
+        word: 'Hallo',
+        wordType: StudyWordType.phrase,
+        phonetic: '/ˈhalo/',
+        meanings: ['Xin chào'],
+        explanation: 'Lời chào thân mật.',
+        examples: [
+          StudyExampleSentence(
+            sentence: 'Hallo, wie geht es dir?',
+            translation: 'Xin chào, bạn khỏe không?',
+          ),
+          StudyExampleSentence(
+            sentence: 'Hallo! Ich sage immer Hallo.',
+            translation: 'Xin chào! Tôi luôn nói xin chào.',
+          ),
+        ],
+      );
+
+      // Lượt đầu ưu tiên câu ví dụ Admin vừa thêm ở cuối & che TẤT CẢ lần xuất hiện của Hallo
+      final firstPick = selectLogicalClozeExample(halloWord, visitIndex: 0);
+      expect(firstPick.matchedTargetWord, isTrue);
+      expect(firstPick.exampleIndex, 1);
+      expect(firstPick.expectedToken, 'Hallo');
+      expect(firstPick.maskedSentence, '______! Ich sage immer ______.');
+      expect(firstPick.isBlankAtStart, isTrue);
+
+      // Lượt tiếp theo xoay vòng sang câu ví dụ mặc định đầu tiên
+      final secondPick = selectLogicalClozeExample(halloWord, visitIndex: 1);
+      expect(secondPick.exampleIndex, 0);
+      expect(secondPick.maskedSentence, '______, wie geht es dir?');
+
+      // Nếu Admin thêm 1 câu không chứa từ Hallo -> bỏ qua câu lệch, chọn câu đúng logic
+      final withUnrelated = halloWord.copyWith(
+        examples: [
+          ...halloWord.examples,
+          const StudyExampleSentence(
+            sentence: 'Guten Tag, mein Freund!',
+            translation: 'Chào buổi trưa bạn tôi!',
+          ),
+        ],
+      );
+      final safePick = selectLogicalClozeExample(withUnrelated, visitIndex: 0);
+      expect(safePick.expectedToken.toLowerCase(), 'hallo');
+      expect(safePick.maskedSentence.contains('mein'), isFalse);
+
+      // Nếu toàn bộ ví dụ không chứa từ -> không bao giờ đục lỗ sai sang từ khác
+      final onlyUnrelated = halloWord.copyWith(
+        examples: const [
+          StudyExampleSentence(
+            sentence: 'Guten Tag, mein Freund!',
+            translation: 'Chào buổi trưa bạn tôi!',
+          ),
+        ],
+      );
+      final fallback = selectLogicalClozeExample(onlyUnrelated);
+      expect(fallback.matchedTargetWord, isFalse);
+      expect(fallback.expectedToken, 'Hallo');
+
+      // Hỗ trợ ngoặc vuông [từ] do Admin chỉ định và biến thể grammarForm (Haus -> Häuser)
+      const hausWord = GermanVocabWord(
+        id: 'a1_haus',
+        topicId: 'a1_home',
+        cefrLevel: GermanCefrLevel.a1,
+        word: 'Haus',
+        article: GermanArticle.das,
+        wordType: StudyWordType.noun,
+        grammarForm: 'die Häuser',
+        phonetic: '/haʊs/',
+        meanings: ['Ngôi nhà'],
+        explanation: 'Danh từ giống trung.',
+        examples: [
+          StudyExampleSentence(
+            sentence: 'Die Häuser in Berlin sind sehr schön.',
+            translation: 'Những ngôi nhà ở Berlin rất đẹp.',
+          ),
+        ],
+      );
+      final pluralPick = selectLogicalClozeExample(hausWord);
+      expect(pluralPick.matchedTargetWord, isTrue);
+      expect(pluralPick.expectedToken, 'Häuser');
+      expect(pluralPick.maskedSentence, 'Die ______ in Berlin sind sehr schön.');
+
+      final bracketed = extractGermanClozeFromSentence(
+        halloWord,
+        'Gestern [ging] ich ins Kino.',
+      );
+      expect(bracketed.matchedTarget, isTrue);
+      expect(bracketed.token, 'ging');
+      expect(bracketed.full, 'Gestern ging ich ins Kino.');
+      expect(bracketed.masked, 'Gestern ______ ich ins Kino.');
+    },
+  );
 }

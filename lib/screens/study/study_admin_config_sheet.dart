@@ -2151,8 +2151,10 @@ class _StudyAdminConfigSheetState extends State<_StudyAdminConfigSheet> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 const Text(
-                                  'Sao lưu toàn bộ chỉnh sửa Từ vựng, Chủ đề, Ngữ pháp & Luật Game ra JSON hoặc dán mảng JSON để thêm nhanh hàng chục từ mới kèm ví dụ.',
-                                  style: TextStyle(fontSize: 12, height: 1.4),
+                                  '• Sao chép JSON CMS: Lưu toàn bộ chỉnh sửa Từ vựng, Chủ đề, Ngữ pháp & Luật Game để cất giữ/chuyển máy.\n'
+                                  '• Chép mẫu JSON từ: Lấy khung mẫu chuẩn (gửi AI tạo nhanh 20–50 từ theo chủ đề).\n'
+                                  '• Nhập / Dán JSON: Dán { ... } để khôi phục CMS hoặc dán [ ... ] để thêm hàng loạt từ mới kèm ví dụ trong 1 giây.',
+                                  style: TextStyle(fontSize: 11.8, height: 1.45),
                                 ),
                                 const SizedBox(height: 10),
                                 Wrap(
@@ -2195,6 +2197,19 @@ class _StudyAdminConfigSheetState extends State<_StudyAdminConfigSheet> {
                           const SizedBox(height: 16),
                           _sectionTitle(
                             '2. Bộ câu hỏi Thử thách riêng (${_draft.customQuizQuestions.length} câu)',
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'Xuất hiện ở đâu? Khi có từ 1 câu trở lên, thẻ Đen-Vàng "Bộ câu hỏi Thử thách của Admin" sẽ tự hiện ngay đầu tab Học tập → Chơi & Test (trên 6 trò chơi) để bấm vào thi & chấm điểm.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.4,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade700,
+                              ),
+                            ),
                           ),
                           FilledButton.icon(
                             onPressed: () => _openAdminQuizEditor(),

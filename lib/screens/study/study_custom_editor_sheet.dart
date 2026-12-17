@@ -902,7 +902,19 @@ class _CustomGermanWordSheetState extends State<_CustomGermanWordSheet> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4, bottom: 8),
+                            child: Text(
+                              'Mẹo: Câu ví dụ mới chứa từ này (VD: "Hallo! Ich bin Minh.") sẽ tự động ưu tiên xuất hiện trong trò chơi Điền từ vào câu & Gõ chữ. Có thể bọc [từ] để chỉ định đích danh vị trí đục lỗ.',
+                              style: TextStyle(
+                                fontSize: 11.2,
+                                height: 1.38,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          ),
                           for (int i = 0; i < _exampleDrafts.length; i++)
                             Container(
                               margin: const EdgeInsets.only(bottom: 10),
