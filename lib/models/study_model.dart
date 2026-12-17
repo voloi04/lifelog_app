@@ -314,6 +314,16 @@ class GermanTopic {
   final String colorHex;
   final bool isCustom;
 
+  Map<String, dynamic> toJsonMap() => <String, dynamic>{
+        'id': id,
+        'title': title.trim(),
+        'germanSubtitle': germanSubtitle.trim(),
+        'cefrLevel': cefrLevel.code,
+        'description': description.trim(),
+        'iconKey': iconKey.trim().isEmpty ? 'study' : iconKey.trim(),
+        'colorHex': colorHex.trim().isEmpty ? '#DC2626' : colorHex.trim(),
+      };
+
   Map<String, dynamic> toMap() => <String, dynamic>{
         'title': title.trim(),
         'germanSubtitle': germanSubtitle.trim(),
@@ -323,6 +333,28 @@ class GermanTopic {
         'colorHex': colorHex.trim().isEmpty ? '#DC2626' : colorHex.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
+
+  GermanTopic copyWith({
+    String? id,
+    String? title,
+    String? germanSubtitle,
+    GermanCefrLevel? cefrLevel,
+    String? description,
+    String? iconKey,
+    String? colorHex,
+    bool? isCustom,
+  }) {
+    return GermanTopic(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      germanSubtitle: germanSubtitle ?? this.germanSubtitle,
+      cefrLevel: cefrLevel ?? this.cefrLevel,
+      description: description ?? this.description,
+      iconKey: iconKey ?? this.iconKey,
+      colorHex: colorHex ?? this.colorHex,
+      isCustom: isCustom ?? this.isCustom,
+    );
+  }
 
   factory GermanTopic.fromMap(
     String id,
@@ -380,6 +412,27 @@ class GermanVocabWord {
   final List<StudyExampleSentence> examples;
   final bool isCustom;
 
+  Map<String, dynamic> toJsonMap() => <String, dynamic>{
+        'id': id,
+        'topicId': topicId.trim(),
+        'cefrLevel': cefrLevel.code,
+        'word': word.trim(),
+        if (article != null) 'article': article!.label,
+        'wordType': wordType.key,
+        if (grammarForm != null && grammarForm!.trim().isNotEmpty)
+          'grammarForm': grammarForm!.trim(),
+        'phonetic': phonetic.trim(),
+        'meanings': meanings
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(),
+        'explanation': explanation.trim(),
+        'examples': examples
+            .where((e) => e.sentence.trim().isNotEmpty)
+            .map((e) => e.toMap())
+            .toList(),
+      };
+
   Map<String, dynamic> toMap() => <String, dynamic>{
         'topicId': topicId.trim(),
         'cefrLevel': cefrLevel.code,
@@ -400,6 +453,37 @@ class GermanVocabWord {
             .toList(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
+
+  GermanVocabWord copyWith({
+    String? id,
+    String? topicId,
+    GermanCefrLevel? cefrLevel,
+    String? word,
+    GermanArticle? article,
+    bool clearArticle = false,
+    StudyWordType? wordType,
+    String? grammarForm,
+    String? phonetic,
+    List<String>? meanings,
+    String? explanation,
+    List<StudyExampleSentence>? examples,
+    bool? isCustom,
+  }) {
+    return GermanVocabWord(
+      id: id ?? this.id,
+      topicId: topicId ?? this.topicId,
+      cefrLevel: cefrLevel ?? this.cefrLevel,
+      word: word ?? this.word,
+      article: clearArticle ? null : (article ?? this.article),
+      wordType: wordType ?? this.wordType,
+      grammarForm: grammarForm ?? this.grammarForm,
+      phonetic: phonetic ?? this.phonetic,
+      meanings: meanings ?? this.meanings,
+      explanation: explanation ?? this.explanation,
+      examples: examples ?? this.examples,
+      isCustom: isCustom ?? this.isCustom,
+    );
+  }
 
   factory GermanVocabWord.fromMap(
     String id,
@@ -671,6 +755,50 @@ class GermanGrammarSection {
   final List<List<String>> tableRows;
   final List<StudyExampleSentence> examples;
   final String? tip;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'heading': heading.trim(),
+        'body': body.trim(),
+        if (tableHeaders.isNotEmpty) 'tableHeaders': tableHeaders,
+        if (tableRows.isNotEmpty) 'tableRows': tableRows,
+        if (examples.isNotEmpty)
+          'examples': examples
+              .where((e) => e.sentence.trim().isNotEmpty)
+              .map((e) => e.toMap())
+              .toList(),
+        if (tip != null && tip!.trim().isNotEmpty) 'tip': tip!.trim(),
+      };
+
+  factory GermanGrammarSection.fromMap(Map<String, dynamic> data) {
+    final headers = ((data['tableHeaders'] as List<dynamic>?) ?? const [])
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final rows = <List<String>>[];
+    final rawRows = (data['tableRows'] as List<dynamic>?) ?? const [];
+    for (final row in rawRows) {
+      if (row is List) {
+        rows.add(row.map((c) => c.toString().trim()).toList());
+      }
+    }
+    final exList = <StudyExampleSentence>[];
+    final rawExamples = (data['examples'] as List<dynamic>?) ?? const [];
+    for (final item in rawExamples) {
+      if (item is Map) {
+        final ex = StudyExampleSentence.fromMap(Map<String, dynamic>.from(item));
+        if (ex.sentence.isNotEmpty) exList.add(ex);
+      }
+    }
+    final rawTip = (data['tip'] as String?)?.trim();
+    return GermanGrammarSection(
+      heading: (data['heading'] as String? ?? 'Nội dung chính').trim(),
+      body: (data['body'] as String? ?? '').trim(),
+      tableHeaders: headers,
+      tableRows: rows,
+      examples: exList,
+      tip: (rawTip != null && rawTip.isNotEmpty) ? rawTip : null,
+    );
+  }
 }
 
 /// Một câu hỏi kiểm tra nhanh cuối bài Ngữ pháp.
@@ -767,7 +895,11 @@ class AdminStudyQuizQuestion {
   }
 }
 
-/// Cấu hình Quản trị Admin cho toàn bộ Trò chơi, Câu hỏi Ngữ pháp & Câu hỏi Thử thách Tiếng Đức.
+/// Cấu hình Quản trị Admin toàn diện (CMS tự chủ) cho Học Tiếng Đức:
+/// - Tùy chỉnh luật & thông số cả 6 Trò chơi
+/// - Chỉnh sửa / Thêm ví dụ / Ẩn-Khôi phục MỌI Từ vựng & Chủ đề có sẵn (1.020+ từ · 46+ chủ đề)
+/// - Chỉnh sửa toàn bộ nội dung lý thuyết + mini-quiz 27 bài Ngữ pháp & Thêm bài Ngữ pháp mới
+/// - Bộ câu hỏi Thử thách riêng của Admin & Xuất/Nhập JSON hàng loạt
 class GermanStudyAdminConfig {
   const GermanStudyAdminConfig({
     this.artikelRoundCount = 15,
@@ -784,6 +916,13 @@ class GermanStudyAdminConfig {
     this.minCardsForXp = 5,
     this.grammarQuizOverrides = const <String, List<GermanGrammarQuizQuestion>>{},
     this.customQuizQuestions = const <AdminStudyQuizQuestion>[],
+    this.wordOverrides = const <String, GermanVocabWord>{},
+    this.hiddenWordIds = const <String>{},
+    this.topicOverrides = const <String, GermanTopic>{},
+    this.hiddenTopicIds = const <String>{},
+    this.grammarLessonOverrides = const <String, GermanGrammarLesson>{},
+    this.customGrammarLessons = const <GermanGrammarLesson>[],
+    this.hiddenGrammarLessonIds = const <String>{},
   });
 
   static const GermanStudyAdminConfig defaults = GermanStudyAdminConfig();
@@ -802,16 +941,77 @@ class GermanStudyAdminConfig {
   final int minCardsForXp;
   final Map<String, List<GermanGrammarQuizQuestion>> grammarQuizOverrides;
   final List<AdminStudyQuizQuestion> customQuizQuestions;
+  final Map<String, GermanVocabWord> wordOverrides;
+  final Set<String> hiddenWordIds;
+  final Map<String, GermanTopic> topicOverrides;
+  final Set<String> hiddenTopicIds;
+  final Map<String, GermanGrammarLesson> grammarLessonOverrides;
+  final List<GermanGrammarLesson> customGrammarLessons;
+  final Set<String> hiddenGrammarLessonIds;
+
+  bool hasWordOverride(String wordId) => wordOverrides.containsKey(wordId);
+  bool hasTopicOverride(String topicId) => topicOverrides.containsKey(topicId);
+  bool hasGrammarLessonOverride(String lessonId) =>
+      grammarLessonOverrides.containsKey(lessonId);
 
   bool hasGrammarOverride(String lessonId) =>
-      grammarQuizOverrides.containsKey(lessonId) &&
-      grammarQuizOverrides[lessonId]!.isNotEmpty;
+      (grammarQuizOverrides.containsKey(lessonId) &&
+          grammarQuizOverrides[lessonId]!.isNotEmpty) ||
+      grammarLessonOverrides.containsKey(lessonId);
 
-  /// Trả về bộ câu hỏi cho bài Ngữ pháp (ưu tiên bản Admin đã tùy chỉnh).
+  /// Trả về bộ câu hỏi cho bài Ngữ pháp (ưu tiên override câu hỏi riêng, sau đó bản bài đã sửa, rồi gốc).
   List<GermanGrammarQuizQuestion> quizForLesson(GermanGrammarLesson lesson) {
     final override = grammarQuizOverrides[lesson.id];
     if (override != null && override.isNotEmpty) return override;
+    final lessonOv = grammarLessonOverrides[lesson.id];
+    if (lessonOv != null && lessonOv.quiz.isNotEmpty) return lessonOv.quiz;
     return lesson.quiz;
+  }
+
+  /// Hợp nhất Chủ đề tích hợp sẵn (áp dụng sửa & ẩn của Admin) + Chủ đề thủ công.
+  List<GermanTopic> resolveTopics(
+    List<GermanTopic> builtInTopics,
+    List<GermanTopic> customTopics,
+  ) {
+    final resolvedBuiltIn = <GermanTopic>[];
+    for (final t in builtInTopics) {
+      if (hiddenTopicIds.contains(t.id)) continue;
+      final ov = topicOverrides[t.id];
+      resolvedBuiltIn.add(ov != null ? ov.copyWith(isCustom: false) : t);
+    }
+    if (customTopics.isEmpty) return resolvedBuiltIn;
+    return <GermanTopic>[...customTopics, ...resolvedBuiltIn];
+  }
+
+  /// Hợp nhất Từ vựng tích hợp sẵn (áp dụng sửa/thêm ví dụ & ẩn của Admin) + Từ thủ công.
+  List<GermanVocabWord> resolveWords(
+    List<GermanVocabWord> builtInWords,
+    List<GermanVocabWord> customWords,
+  ) {
+    final resolvedBuiltIn = <GermanVocabWord>[];
+    for (final w in builtInWords) {
+      if (hiddenWordIds.contains(w.id) || hiddenTopicIds.contains(w.topicId)) {
+        continue;
+      }
+      final ov = wordOverrides[w.id];
+      resolvedBuiltIn.add(ov != null ? ov.copyWith(isCustom: false) : w);
+    }
+    if (customWords.isEmpty) return resolvedBuiltIn;
+    return <GermanVocabWord>[...customWords, ...resolvedBuiltIn];
+  }
+
+  /// Hợp nhất 27 bài Ngữ pháp tích hợp sẵn (áp dụng chỉnh sửa lý thuyết/ẩn của Admin) + Bài Ngữ pháp mới do Admin tạo.
+  List<GermanGrammarLesson> resolveGrammarLessons(
+    List<GermanGrammarLesson> builtInLessons,
+  ) {
+    final list = <GermanGrammarLesson>[];
+    for (final l in builtInLessons) {
+      if (hiddenGrammarLessonIds.contains(l.id)) continue;
+      final ov = grammarLessonOverrides[l.id];
+      list.add(ov ?? l);
+    }
+    list.addAll(customGrammarLessons);
+    return list;
   }
 
   GermanStudyAdminConfig copyWith({
@@ -829,6 +1029,13 @@ class GermanStudyAdminConfig {
     int? minCardsForXp,
     Map<String, List<GermanGrammarQuizQuestion>>? grammarQuizOverrides,
     List<AdminStudyQuizQuestion>? customQuizQuestions,
+    Map<String, GermanVocabWord>? wordOverrides,
+    Set<String>? hiddenWordIds,
+    Map<String, GermanTopic>? topicOverrides,
+    Set<String>? hiddenTopicIds,
+    Map<String, GermanGrammarLesson>? grammarLessonOverrides,
+    List<GermanGrammarLesson>? customGrammarLessons,
+    Set<String>? hiddenGrammarLessonIds,
   }) {
     return GermanStudyAdminConfig(
       artikelRoundCount: (artikelRoundCount ?? this.artikelRoundCount).clamp(5, 30),
@@ -849,16 +1056,34 @@ class GermanStudyAdminConfig {
       minCardsForXp: (minCardsForXp ?? this.minCardsForXp).clamp(1, 20),
       grammarQuizOverrides: grammarQuizOverrides ?? this.grammarQuizOverrides,
       customQuizQuestions: customQuizQuestions ?? this.customQuizQuestions,
+      wordOverrides: wordOverrides ?? this.wordOverrides,
+      hiddenWordIds: hiddenWordIds ?? this.hiddenWordIds,
+      topicOverrides: topicOverrides ?? this.topicOverrides,
+      hiddenTopicIds: hiddenTopicIds ?? this.hiddenTopicIds,
+      grammarLessonOverrides:
+          grammarLessonOverrides ?? this.grammarLessonOverrides,
+      customGrammarLessons: customGrammarLessons ?? this.customGrammarLessons,
+      hiddenGrammarLessonIds:
+          hiddenGrammarLessonIds ?? this.hiddenGrammarLessonIds,
     );
   }
 
-  Map<String, dynamic> toMap() {
+  Map<String, dynamic> toJsonMap() {
     final gramMap = <String, dynamic>{};
     for (final entry in grammarQuizOverrides.entries) {
       if (entry.value.isNotEmpty) {
         gramMap[entry.key] = entry.value.map((q) => q.toMap()).toList();
       }
     }
+    final wordOvMap = <String, dynamic>{
+      for (final e in wordOverrides.entries) e.key: e.value.toJsonMap(),
+    };
+    final topicOvMap = <String, dynamic>{
+      for (final e in topicOverrides.entries) e.key: e.value.toJsonMap(),
+    };
+    final gramLessonOvMap = <String, dynamic>{
+      for (final e in grammarLessonOverrides.entries) e.key: e.value.toMap(),
+    };
     return <String, dynamic>{
       'artikelRoundCount': artikelRoundCount,
       'artikelHearts': artikelHearts,
@@ -874,9 +1099,23 @@ class GermanStudyAdminConfig {
       'minCardsForXp': minCardsForXp,
       'grammarQuizOverrides': gramMap,
       'customQuizQuestions': customQuizQuestions.map((q) => q.toMap()).toList(),
-      'updatedAt': FieldValue.serverTimestamp(),
+      if (wordOvMap.isNotEmpty) 'wordOverrides': wordOvMap,
+      if (hiddenWordIds.isNotEmpty) 'hiddenWordIds': hiddenWordIds.toList(),
+      if (topicOvMap.isNotEmpty) 'topicOverrides': topicOvMap,
+      if (hiddenTopicIds.isNotEmpty) 'hiddenTopicIds': hiddenTopicIds.toList(),
+      if (gramLessonOvMap.isNotEmpty) 'grammarLessonOverrides': gramLessonOvMap,
+      if (customGrammarLessons.isNotEmpty)
+        'customGrammarLessons':
+            customGrammarLessons.map((l) => l.toMap()).toList(),
+      if (hiddenGrammarLessonIds.isNotEmpty)
+        'hiddenGrammarLessonIds': hiddenGrammarLessonIds.toList(),
     };
   }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        ...toJsonMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
 
   factory GermanStudyAdminConfig.fromMap(Map<String, dynamic>? data) {
     if (data == null || data.isEmpty) return GermanStudyAdminConfig.defaults;
@@ -910,6 +1149,72 @@ class GermanStudyAdminConfig {
       }
     }
 
+    final parsedWordOverrides = <String, GermanVocabWord>{};
+    final rawWordOv = data['wordOverrides'];
+    if (rawWordOv is Map) {
+      for (final e in rawWordOv.entries) {
+        final k = e.key.toString().trim();
+        if (k.isNotEmpty && e.value is Map) {
+          parsedWordOverrides[k] = GermanVocabWord.fromMap(
+            k,
+            Map<String, dynamic>.from(e.value as Map),
+            isCustom: false,
+          );
+        }
+      }
+    }
+
+    final parsedTopicOverrides = <String, GermanTopic>{};
+    final rawTopicOv = data['topicOverrides'];
+    if (rawTopicOv is Map) {
+      for (final e in rawTopicOv.entries) {
+        final k = e.key.toString().trim();
+        if (k.isNotEmpty && e.value is Map) {
+          parsedTopicOverrides[k] = GermanTopic.fromMap(
+            k,
+            Map<String, dynamic>.from(e.value as Map),
+            isCustom: false,
+          );
+        }
+      }
+    }
+
+    final parsedLessonOverrides = <String, GermanGrammarLesson>{};
+    final rawLessonOv = data['grammarLessonOverrides'];
+    if (rawLessonOv is Map) {
+      for (final e in rawLessonOv.entries) {
+        final k = e.key.toString().trim();
+        if (k.isNotEmpty && e.value is Map) {
+          parsedLessonOverrides[k] = GermanGrammarLesson.fromMap(
+            k,
+            Map<String, dynamic>.from(e.value as Map),
+            isCustom: false,
+          );
+        }
+      }
+    }
+
+    final parsedCustomLessons = <GermanGrammarLesson>[];
+    final rawCustomLessons =
+        (data['customGrammarLessons'] as List<dynamic>?) ?? const [];
+    for (int i = 0; i < rawCustomLessons.length; i++) {
+      final item = rawCustomLessons[i];
+      if (item is Map) {
+        final m = Map<String, dynamic>.from(item);
+        final lid = (m['id'] as String? ?? 'custom_gram_$i').trim();
+        final lesson = GermanGrammarLesson.fromMap(lid, m, isCustom: true);
+        if (lesson.title.isNotEmpty) parsedCustomLessons.add(lesson);
+      }
+    }
+
+    Set<String> parseIdSet(dynamic raw) {
+      if (raw is! List) return const <String>{};
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    }
+
     return GermanStudyAdminConfig(
       artikelRoundCount:
           ((data['artikelRoundCount'] as num?)?.toInt() ?? 15).clamp(5, 30),
@@ -934,11 +1239,18 @@ class GermanStudyAdminConfig {
       minCardsForXp: ((data['minCardsForXp'] as num?)?.toInt() ?? 5).clamp(1, 20),
       grammarQuizOverrides: overrides,
       customQuizQuestions: customList,
+      wordOverrides: parsedWordOverrides,
+      hiddenWordIds: parseIdSet(data['hiddenWordIds']),
+      topicOverrides: parsedTopicOverrides,
+      hiddenTopicIds: parseIdSet(data['hiddenTopicIds']),
+      grammarLessonOverrides: parsedLessonOverrides,
+      customGrammarLessons: parsedCustomLessons,
+      hiddenGrammarLessonIds: parseIdSet(data['hiddenGrammarLessonIds']),
     );
   }
 }
 
-/// Bài học Ngữ pháp tiếng Đức chuẩn CEFR (A1 → A2 → B1).
+/// Bài học Ngữ pháp tiếng Đức chuẩn CEFR (A1 → C2, tích hợp sẵn hoặc do Admin tạo/tùy chỉnh).
 class GermanGrammarLesson {
   const GermanGrammarLesson({
     required this.id,
@@ -952,6 +1264,7 @@ class GermanGrammarLesson {
     required this.colorHex,
     required this.sections,
     required this.quiz,
+    this.isCustom = false,
   });
 
   final String id;
@@ -965,6 +1278,68 @@ class GermanGrammarLesson {
   final String colorHex;
   final List<GermanGrammarSection> sections;
   final List<GermanGrammarQuizQuestion> quiz;
+  final bool isCustom;
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        'id': id,
+        'cefrLevel': cefrLevel.code,
+        'order': order,
+        'title': title.trim(),
+        'germanTitle': germanTitle.trim(),
+        'summary': summary.trim(),
+        'readMinutes': readMinutes,
+        'iconKey': iconKey.trim().isEmpty ? 'study' : iconKey.trim(),
+        'colorHex': colorHex.trim().isEmpty ? '#DC2626' : colorHex.trim(),
+        'sections': sections.map((s) => s.toMap()).toList(),
+        'quiz': quiz.map((q) => q.toMap()).toList(),
+      };
+
+  factory GermanGrammarLesson.fromMap(
+    String id,
+    Map<String, dynamic> data, {
+    bool isCustom = false,
+  }) {
+    final parsedSections = <GermanGrammarSection>[];
+    final rawSec = (data['sections'] as List<dynamic>?) ?? const [];
+    for (final item in rawSec) {
+      if (item is Map) {
+        parsedSections.add(
+          GermanGrammarSection.fromMap(Map<String, dynamic>.from(item)),
+        );
+      }
+    }
+    final parsedQuiz = <GermanGrammarQuizQuestion>[];
+    final rawQuiz = (data['quiz'] as List<dynamic>?) ?? const [];
+    for (final item in rawQuiz) {
+      if (item is Map) {
+        final q = GermanGrammarQuizQuestion.fromMap(
+          Map<String, dynamic>.from(item),
+        );
+        if (q.prompt.isNotEmpty) parsedQuiz.add(q);
+      }
+    }
+    return GermanGrammarLesson(
+      id: id,
+      cefrLevel: GermanCefrLevel.fromCode(data['cefrLevel'] as String?),
+      order: ((data['order'] as num?)?.toInt() ?? 28).clamp(1, 999),
+      title: (data['title'] as String? ?? 'Bài ngữ pháp mới').trim(),
+      germanTitle: (data['germanTitle'] as String? ?? '').trim(),
+      summary: (data['summary'] as String? ?? '').trim(),
+      readMinutes: ((data['readMinutes'] as num?)?.toInt() ?? 5).clamp(1, 60),
+      iconKey: (data['iconKey'] as String? ?? 'study').trim(),
+      colorHex: (data['colorHex'] as String? ?? '#DC2626').trim(),
+      sections: parsedSections.isEmpty
+          ? const [
+              GermanGrammarSection(
+                heading: '1. Nội dung chính',
+                body: 'Tóm tắt công thức và cách dùng.',
+              ),
+            ]
+          : parsedSections,
+      quiz: parsedQuiz,
+      isCustom: isCustom,
+    );
+  }
 }
 
 /// Trạng thái học tiếng Đức tổng hợp của người dùng (lưu gọn 1 tài liệu Firestore

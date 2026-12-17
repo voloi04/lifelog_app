@@ -41,6 +41,7 @@ class SettingsScreen extends StatefulWidget {
     this.wallpaperController,
     this.initialUsername,
     this.initialAvatarBytes,
+    this.appSystemRules = AppSystemRulesConfig.defaults,
     this.onReminderSettingsChanged,
   });
 
@@ -52,6 +53,7 @@ class SettingsScreen extends StatefulWidget {
   final WallpaperController? wallpaperController;
   final String? initialUsername;
   final Uint8List? initialAvatarBytes;
+  final AppSystemRulesConfig appSystemRules;
   final VoidCallback? onReminderSettingsChanged;
 
   @override
@@ -233,7 +235,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final stats = await widget.repo.getLocalMomentsMediaStats();
     final allStats = await widget.repo.getAllLocalMediaStats();
     final rootLoc = await widget.repo.getLocalMediaRootLocation();
-    final reminder = await BackupService.loadReminderStatus(widget.user.uid);
+    final reminder = await BackupService.loadReminderStatus(
+      widget.user.uid,
+      reminderIntervalDays: widget.appSystemRules.backupReminderDays,
+    );
     if (mounted) {
       setState(() {
         _localPhotoStats = stats;
@@ -1238,7 +1243,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         includePhotos: _includePhotosInBackup,
       );
       final updatedReminder =
-          await BackupService.loadReminderStatus(widget.user.uid);
+          await BackupService.loadReminderStatus(
+            widget.user.uid,
+            reminderIntervalDays: widget.appSystemRules.backupReminderDays,
+          );
       if (mounted) {
         setState(() => _backupReminder = updatedReminder);
       }
@@ -4318,7 +4326,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       borderRadius: BorderRadius.circular(99),
                                     ),
                                     child: Text(
-                                      'v1.4.0',
+                                      'v1.5.0',
                                       style: AppTheme.monoStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
@@ -4330,7 +4338,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Nhật ký cuộc sống & rèn kỷ luật cá nhân',
+                                widget.appSystemRules.appTagline,
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: Colors.grey.shade500,
@@ -4344,7 +4352,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(height: 11),
                     Text(
-                      'LifeLog giúp bạn ghi lại hành trình sống & rèn kỷ luật mỗi ngày — từ việc cần làm lặp tự động, chuỗi thói quen (+1), Ma Trận ưu tiên, Nhật ký 10 cảm xúc & Trình soạn thảo kiểu Word 20+16M màu, Học Tiếng Đức chuyên nghiệp A1–C2 (Quốc kỳ Đức), Lịch Âm–Dương, Khoảnh khắc ảnh/video HD, LifeLog Wrapped đến Thư gửi Tương lai và đồng hành cùng bạn bè.',
+                      'LifeLog giúp bạn ghi lại hành trình sống & rèn kỷ luật mỗi ngày — từ việc cần làm lặp tự động, chuỗi thói quen (+1), Ma Trận ưu tiên, Nhật ký 10 cảm xúc & Trình soạn thảo kiểu Word 20+16M màu, Học Tiếng Đức chuyên nghiệp A1–C2, Lịch Âm–Dương, Khoảnh khắc ảnh/video HD, LifeLog Wrapped đến Thư gửi Tương lai và đồng hành cùng bạn bè.',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.45,
@@ -4451,7 +4459,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       ),
                                     ),
                                     SelectableText(
-                                      '17vovanloi@gmail.com',
+                                      widget.appSystemRules.adminContactEmail,
                                       style: AppTheme.monoStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w800,
@@ -4467,13 +4475,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 tooltip: 'Sao chép email Admin',
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () {
+                                  final email =
+                                      widget.appSystemRules.adminContactEmail;
                                   Clipboard.setData(
-                                    const ClipboardData(
-                                      text: '17vovanloi@gmail.com',
+                                    ClipboardData(
+                                      text: email,
                                     ),
                                   );
                                   _toast(
-                                    'Đã sao chép email 17vovanloi@gmail.com',
+                                    'Đã sao chép email $email',
                                     color: AppTheme.aquaSplashDeep,
                                   );
                                 },

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/german_curriculum.dart';
+import '../../core/constants/german_grammar_data.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/activity_model.dart';
@@ -22,6 +24,7 @@ import '../../models/study_model.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/lifelog_wrapped_sheet.dart';
 import '../../widgets/premium_ui.dart';
+import '../study/study_practice_sheet.dart';
 
 /// Kết quả tổng hợp cảm xúc chủ đạo trong 1 ngày cho Lịch nhiệt Cảm xúc.
 class DayDominantMoodResult {
@@ -107,6 +110,10 @@ class StatsTab extends StatefulWidget {
     this.friendMessages = const <FriendMessageModel>[],
     this.disciplineGroups = const <DisciplineGroupModel>[],
     this.allStudySessions = const <StudyPracticeSessionModel>[],
+    this.germanProgress = GermanStudyProgress.empty,
+    this.customGermanTopics = const <GermanTopic>[],
+    this.customGermanWords = const <GermanVocabWord>[],
+    this.studyAdminConfig = GermanStudyAdminConfig.defaults,
     this.currentUid,
     this.displayName,
   });
@@ -131,6 +138,10 @@ class StatsTab extends StatefulWidget {
   final List<FriendMessageModel> friendMessages;
   final List<DisciplineGroupModel> disciplineGroups;
   final List<StudyPracticeSessionModel> allStudySessions;
+  final GermanStudyProgress germanProgress;
+  final List<GermanTopic> customGermanTopics;
+  final List<GermanVocabWord> customGermanWords;
+  final GermanStudyAdminConfig studyAdminConfig;
   final String? currentUid;
   final String? displayName;
 
@@ -141,6 +152,7 @@ class StatsTab extends StatefulWidget {
 class _StatsTabState extends State<StatsTab> {
   int _selectedYear = DateTime.now().year;
   int? _focusedMonth; // 1..12 khi người dùng chạm vào 1 cột
+  bool _frequencyAllSources = false; // false: Hoạt động (+1) | true: Toàn app (8 nguồn)
 
   /// Popup nhỏ gọn hiển thị đầy đủ 100% tiêu đề, giá trị & chi tiết khi bấm vào các ô thống kê nhỏ.
   void _showStatInfoPopup({
@@ -297,31 +309,57 @@ class _StatsTabState extends State<StatsTab> {
     final yearPrefix = _selectedYear.toString().padLeft(4, '0');
 
     final monthlyTotals = List<int>.filled(12, 0);
+    final monthlyTodoTotals = List<int>.filled(12, 0);
+    final monthlyStudyTotals = List<int>.filled(12, 0);
+    final monthlyJournalTotals = List<int>.filled(12, 0);
+    final monthlyMomentTotals = List<int>.filled(12, 0);
+    final monthlyOtherTotals = List<int>.filled(12, 0);
+    final monthlyActiveDays = List<Set<String>>.generate(12, (_) => <String>{});
+    final weekdayTotals = List<int>.filled(7, 0); // 0=T2 .. 6=CN
     final activeDaysInYear = <String>{};
     int totalLogsInYear = 0;
     int allTimeActivityTotal = 0;
+
+    void recordYearEvent(
+      String iso, {
+      required int weight,
+      List<int>? bucket,
+      bool markActiveDay = true,
+    }) {
+      if (!iso.startsWith(yearPrefix)) return;
+      if (markActiveDay) activeDaysInYear.add(iso);
+      final parts = iso.split('-');
+      if (parts.length >= 2) {
+        final m = int.tryParse(parts[1]);
+        if (m != null && m >= 1 && m <= 12) {
+          if (bucket != null) bucket[m - 1] += weight;
+          if (markActiveDay) monthlyActiveDays[m - 1].add(iso);
+        }
+      }
+      final dt = DateTime.tryParse(iso);
+      if (dt != null && dt.weekday >= 1 && dt.weekday <= 7) {
+        weekdayTotals[dt.weekday - 1] += weight;
+      }
+    }
 
     for (final log in widget.allActivityLogs) {
       final count = log.count > 0 ? log.count : 1;
       allTimeActivityTotal += count;
       if (log.loggedDate.startsWith(yearPrefix)) {
         totalLogsInYear += count;
-        activeDaysInYear.add(log.loggedDate);
-        final parts = log.loggedDate.split('-');
-        if (parts.length >= 2) {
-          final m = int.tryParse(parts[1]);
-          if (m != null && m >= 1 && m <= 12) {
-            monthlyTotals[m - 1] += count;
-          }
-        }
+        recordYearEvent(log.loggedDate, weight: count, bucket: monthlyTotals);
       }
     }
 
     int completedTodosInYear = 0;
+    int totalTodosInYear = 0;
     for (final t in widget.allTodos) {
+      if (t.targetDate.startsWith(yearPrefix)) {
+        totalTodosInYear += 1;
+      }
       if (t.isCompleted && t.targetDate.startsWith(yearPrefix)) {
         completedTodosInYear += 1;
-        activeDaysInYear.add(t.targetDate);
+        recordYearEvent(t.targetDate, weight: 1, bucket: monthlyTodoTotals);
       }
     }
 
@@ -330,13 +368,11 @@ class _StatsTabState extends State<StatsTab> {
     for (final g in widget.allGoals) {
       if (g.isCompleted && g.completedAt != null) {
         final iso = AppDateUtils.toIsoDate(g.completedAt!);
-        if (iso.startsWith(yearPrefix)) activeDaysInYear.add(iso);
+        recordYearEvent(iso, weight: 1, bucket: monthlyOtherTotals);
       }
     }
     for (final ml in widget.allMetricLogs) {
-      if (ml.recordedDate.startsWith(yearPrefix)) {
-        activeDaysInYear.add(ml.recordedDate);
-      }
+      recordYearEvent(ml.recordedDate, weight: 1, bucket: monthlyOtherTotals);
     }
     int journalCountInYear = 0;
     final moodCountsInYear = <JournalMood, int>{};
@@ -345,7 +381,7 @@ class _StatsTabState extends State<StatsTab> {
       journalEntriesByDate.putIfAbsent(j.entryDate, () => []).add(j);
       if (j.entryDate.startsWith(yearPrefix)) {
         journalCountInYear += 1;
-        activeDaysInYear.add(j.entryDate);
+        recordYearEvent(j.entryDate, weight: 1, bucket: monthlyJournalTotals);
         if (j.mood != null) {
           moodCountsInYear[j.mood!] = (moodCountsInYear[j.mood!] ?? 0) + 1;
         }
@@ -374,13 +410,13 @@ class _StatsTabState extends State<StatsTab> {
         momentsCountInYear += 1;
         photosCountInYear += m.photoCount;
         videosCountInYear += m.videoCount;
-        activeDaysInYear.add(m.momentDate);
+        recordYearEvent(m.momentDate, weight: 1, bucket: monthlyMomentTotals);
       }
     }
     for (final lg in widget.allLifeGoals) {
       if (lg.isCompleted && lg.completedAt != null) {
         final iso = AppDateUtils.toIsoDate(lg.completedAt!);
-        if (iso.startsWith(yearPrefix)) activeDaysInYear.add(iso);
+        recordYearEvent(iso, weight: 1, bucket: monthlyOtherTotals);
       }
     }
     final completedLifeGoalsCount =
@@ -406,18 +442,97 @@ class _StatsTabState extends State<StatsTab> {
         for (final d in dates) {
           if (d.startsWith(yearPrefix)) {
             myGroupCheckInsInYear += 1;
-            activeDaysInYear.add(d);
+            recordYearEvent(d, weight: 1, bucket: monthlyOtherTotals);
           }
         }
         final b = g.memberBestStreak(widget.currentUid!);
         if (b > myGroupBestStreak) myGroupBestStreak = b;
       }
     }
+    int studySessionsInYear = 0;
+    int studyCardsTotal = 0;
+    int studyCorrectTotal = 0;
+    final studySessionsByMode = <String, int>{};
     for (final st in widget.allStudySessions) {
-      if (st.isXpEligible && st.practicedDate.startsWith(yearPrefix)) {
-        activeDaysInYear.add(st.practicedDate);
+      studyCardsTotal += st.cardsReviewed;
+      studyCorrectTotal += st.correctCount;
+      studySessionsByMode[st.mode] =
+          (studySessionsByMode[st.mode] ?? 0) + 1;
+      if (st.practicedDate.startsWith(yearPrefix)) {
+        studySessionsInYear += 1;
+        recordYearEvent(
+          st.practicedDate,
+          weight: 1,
+          bucket: monthlyStudyTotals,
+          markActiveDay: st.isXpEligible,
+        );
       }
     }
+
+    // Tổng hợp tần suất 12 tháng toàn app (8 nguồn kỷ luật)
+    final monthlyAllSources = List<int>.generate(
+      12,
+      (i) =>
+          monthlyTotals[i] +
+          monthlyTodoTotals[i] +
+          monthlyStudyTotals[i] +
+          monthlyJournalTotals[i] +
+          monthlyMomentTotals[i] +
+          monthlyOtherTotals[i],
+    );
+    final totalAllSourcesInYear =
+        monthlyAllSources.fold<int>(0, (sum, v) => sum + v);
+
+    // Thống kê chi tiết Học Tiếng Đức (A1 → C2)
+    final resolvedStudyWords = widget.studyAdminConfig
+        .resolveWords(GermanCurriculum.words, widget.customGermanWords);
+    final resolvedGrammarLessons = widget.studyAdminConfig
+        .resolveGrammarLessons(GermanGrammarCatalog.lessons);
+    final nowStudy = DateTime.now();
+    int studyMasteredCount = 0;
+    int studyLv3Count = 0;
+    int studyLv4Count = 0;
+    int studyLv5Count = 0;
+    int studyLearningCount = 0;
+    int studyDueCount = 0;
+    int studyStarredCount = 0;
+    final cefrTotalMap = <GermanCefrLevel, int>{
+      for (final l in GermanCefrLevel.values) l: 0,
+    };
+    final cefrMasteredMap = <GermanCefrLevel, int>{
+      for (final l in GermanCefrLevel.values) l: 0,
+    };
+    for (final w in resolvedStudyWords) {
+      cefrTotalMap[w.cefrLevel] = (cefrTotalMap[w.cefrLevel] ?? 0) + 1;
+      final wp = widget.germanProgress.progressFor(w.id);
+      if (wp.isStarred) studyStarredCount += 1;
+      if (wp.isMastered) {
+        studyMasteredCount += 1;
+        cefrMasteredMap[w.cefrLevel] = (cefrMasteredMap[w.cefrLevel] ?? 0) + 1;
+        if (wp.masteryLevel >= 5) {
+          studyLv5Count += 1;
+        } else if (wp.masteryLevel == 4) {
+          studyLv4Count += 1;
+        } else {
+          studyLv3Count += 1;
+        }
+      } else if (wp.isDueForReview(nowStudy)) {
+        studyDueCount += 1;
+      } else if (wp.masteryLevel > 0) {
+        studyLearningCount += 1;
+      }
+    }
+    final studyUnlearnedCount = (resolvedStudyWords.length -
+            studyMasteredCount -
+            studyDueCount -
+            studyLearningCount)
+        .clamp(0, resolvedStudyWords.length);
+    final studyGrammarDoneCount = resolvedGrammarLessons
+        .where((l) => widget.germanProgress.isGrammarCompleted(l.id))
+        .length;
+    final studyAccuracyPct = studyCardsTotal > 0
+        ? ((studyCorrectTotal / studyCardsTotal) * 100).round().clamp(0, 100)
+        : 0;
 
     // Thư tương lai, Ghi chú Vĩnh viễn, Đếm ngày, Lịch, Bạn bè
     final deliveredLettersCount =
@@ -455,9 +570,26 @@ class _StatsTabState extends State<StatsTab> {
             .where((m) => m.isArchivedFor(widget.currentUid!))
             .length;
 
-    final maxMonthly = monthlyTotals.fold<int>(0, math.max);
+    final displayedMonthly =
+        _frequencyAllSources ? monthlyAllSources : monthlyTotals;
+    final maxMonthly = displayedMonthly.fold<int>(0, math.max);
     final activeActivities =
         widget.activities.where((a) => !a.isArchived).toList();
+    final activeActivityStats = [
+      for (final act in activeActivities)
+        ActivityWithStats.compute(
+          activity: act,
+          allLogs: widget.allActivityLogs,
+          selectedDate: '$yearPrefix-01-01',
+        ),
+    ]..sort((a, b) {
+        final cmp = b.yearCount.compareTo(a.yearCount);
+        return cmp != 0 ? cmp : b.allTimeCount.compareTo(a.allTimeCount);
+      });
+    final activeYearActivityTotal =
+        activeActivityStats.fold<int>(0, (sum, s) => sum + s.yearCount);
+    final archivedActivityLogsInYear =
+        (totalLogsInYear - activeYearActivityTotal).clamp(0, totalLogsInYear);
     final activeMetrics = widget.metrics
         .where((m) => !m.isArchived)
         .map((m) =>
@@ -466,6 +598,25 @@ class _StatsTabState extends State<StatsTab> {
 
     final completedGoalsCount =
         widget.allGoals.where((g) => g.isCompleted).length;
+    final maxWeekday = weekdayTotals.fold<int>(0, math.max);
+    int peakWeekdayIdx = -1;
+    for (int i = 0; i < 7; i++) {
+      if (weekdayTotals[i] > 0 &&
+          (peakWeekdayIdx < 0 ||
+              weekdayTotals[i] > weekdayTotals[peakWeekdayIdx])) {
+        peakWeekdayIdx = i;
+      }
+    }
+    const weekdayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    const weekdayFullNames = [
+      'Thứ 2',
+      'Thứ 3',
+      'Thứ 4',
+      'Thứ 5',
+      'Thứ 6',
+      'Thứ 7',
+      'Chủ nhật',
+    ];
 
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -839,7 +990,9 @@ class _StatsTabState extends State<StatsTab> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Tần suất hoạt động 12 tháng ($_selectedYear)',
+                        _frequencyAllSources
+                            ? 'Tần suất toàn app 12 tháng ($_selectedYear)'
+                            : 'Tần suất hoạt động 12 tháng ($_selectedYear)',
                         style: const TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
@@ -857,7 +1010,7 @@ class _StatsTabState extends State<StatsTab> {
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          'T$_focusedMonth: ${monthlyTotals[_focusedMonth! - 1]} lần',
+                          'T$_focusedMonth: ${displayedMonthly[_focusedMonth! - 1]} lượt',
                           style: AppTheme.monoStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -867,18 +1020,99 @@ class _StatsTabState extends State<StatsTab> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Chạm vào từng cột tháng để xem chi tiết số lần thực hiện',
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
+                const SizedBox(height: 8),
+                // Nút chuyển chế độ Hoạt động (+1) vs Toàn app (8 nguồn)
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(11),
+                        onTap: () =>
+                            setState(() => _frequencyAllSources = false),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            color: !_frequencyAllSources
+                                ? AppTheme.primaryDeep
+                                : (isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : const Color(0xFFF1F5F9)),
+                          ),
+                          child: Text(
+                            'Hoạt động +1 ($totalLogsInYear)',
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: !_frequencyAllSources
+                                  ? Colors.white
+                                  : (isDark
+                                      ? Colors.grey.shade300
+                                      : Colors.grey.shade700),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(11),
+                        onTap: () =>
+                            setState(() => _frequencyAllSources = true),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            color: _frequencyAllSources
+                                ? AppTheme.accentEmerald
+                                : (isDark
+                                    ? AppTheme.darkSubtleSurface
+                                    : const Color(0xFFF1F5F9)),
+                          ),
+                          child: Text(
+                            'Toàn app 8 nguồn ($totalAllSourcesInYear)',
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: _frequencyAllSources
+                                  ? Colors.white
+                                  : (isDark
+                                      ? Colors.grey.shade300
+                                      : Colors.grey.shade700),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 6),
+                Text(
+                  'Chạm vào từng cột tháng (T1–T12) để xem phân tích chi tiết từng nhóm kỷ luật',
+                  style: TextStyle(fontSize: 11.2, color: Colors.grey.shade500),
+                ),
+                const SizedBox(height: 16),
                 SizedBox(
-                  height: 180,
+                  height: 184,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: List.generate(12, (idx) {
-                      final count = monthlyTotals[idx];
+                      final count = displayedMonthly[idx];
                       final ratio =
                           maxMonthly > 0 ? (count / maxMonthly) : 0.0;
                       final isFocused = _focusedMonth == idx + 1;
@@ -902,66 +1136,85 @@ class _StatsTabState extends State<StatsTab> {
                               if (count > 0)
                                 Text(
                                   '$count',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.fade,
+                                  softWrap: false,
                                   style: AppTheme.monoStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 9.2,
                                     fontWeight: FontWeight.w800,
                                     color: isFocused
                                         ? AppTheme.accentWarm
                                         : Colors.grey.shade500,
                                   ),
                                 ),
-                              const SizedBox(height: 5),
+                              const SizedBox(height: 4),
                               Expanded(
-                                child: Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 360),
-                                    curve: Curves.easeOutCubic,
-                                    width: isFocused ? 18 : 15,
-                                    height: count == 0
-                                        ? 6
-                                        : math.max(12, ratio * 126),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(7),
-                                      gradient: count > 0
-                                          ? LinearGradient(
-                                              begin: Alignment.bottomCenter,
-                                              end: Alignment.topCenter,
-                                              colors: isFocused
-                                                  ? const [
-                                                      Color(0xFFF43F5E),
-                                                      Color(0xFFFBBF24),
-                                                    ]
-                                                  : const [
-                                                      Color(0xFF0EA5E9),
-                                                      Color(0xFF34D399),
-                                                    ],
-                                            )
-                                          : null,
-                                      color: count == 0
-                                          ? (isDark
-                                              ? const Color(0xFF1A2937)
-                                              : const Color(0xFFE0F2FE))
-                                          : null,
-                                      boxShadow: count > 0 && isFocused
-                                          ? [
-                                              BoxShadow(
-                                                color: AppTheme.accentAmber
-                                                    .withValues(alpha: 0.42),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 3),
-                                              ),
-                                            ]
-                                          : null,
-                                    ),
-                                  ),
+                                child: LayoutBuilder(
+                                  builder: (ctx, barBox) {
+                                    final maxBarH = math.max(
+                                      20.0,
+                                      barBox.maxHeight - 2,
+                                    );
+                                    final barH = count == 0
+                                        ? 6.0
+                                        : math.max(10.0, ratio * maxBarH);
+                                    return Align(
+                                      alignment: Alignment.bottomCenter,
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 340),
+                                        curve: Curves.easeOutCubic,
+                                        width: isFocused ? 17 : 14,
+                                        height: barH,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(7),
+                                          gradient: count > 0
+                                              ? LinearGradient(
+                                                  begin: Alignment.bottomCenter,
+                                                  end: Alignment.topCenter,
+                                                  colors: isFocused
+                                                      ? const [
+                                                          Color(0xFFF43F5E),
+                                                          Color(0xFFFBBF24),
+                                                        ]
+                                                      : (_frequencyAllSources
+                                                          ? const [
+                                                              Color(0xFF059669),
+                                                              Color(0xFF34D399),
+                                                            ]
+                                                          : const [
+                                                              Color(0xFF0EA5E9),
+                                                              Color(0xFF34D399),
+                                                            ]),
+                                                )
+                                              : null,
+                                          color: count == 0
+                                              ? (isDark
+                                                  ? const Color(0xFF1A2937)
+                                                  : const Color(0xFFE0F2FE))
+                                              : null,
+                                          boxShadow: count > 0 && isFocused
+                                              ? [
+                                                  BoxShadow(
+                                                    color: AppTheme.accentAmber
+                                                        .withValues(alpha: 0.42),
+                                                    blurRadius: 10,
+                                                    offset: const Offset(0, 3),
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                               const SizedBox(height: 6),
                               Text(
                                 'T${idx + 1}',
                                 style: AppTheme.monoStyle(
-                                  fontSize: 10,
+                                  fontSize: 9.8,
                                   fontWeight: isFocused || isCurrentMonth
                                       ? FontWeight.w800
                                       : FontWeight.w600,
@@ -980,6 +1233,480 @@ class _StatsTabState extends State<StatsTab> {
                       );
                     }),
                   ),
+                ),
+                if (_focusedMonth != null) ...[
+                  const SizedBox(height: 12),
+                  Builder(
+                    builder: (_) {
+                      final mIdx = _focusedMonth! - 1;
+                      return Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : const Color(0xFFF8FAFC),
+                          border: Border.all(
+                            color: AppTheme.accentWarm.withValues(alpha: 0.38),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Chi tiết Tháng $_focusedMonth/$_selectedYear · ${monthlyActiveDays[mIdx].length} ngày tích cực',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                _MiniDetailChip(
+                                  label: 'Hoạt động +1: ${monthlyTotals[mIdx]}',
+                                  color: AppTheme.accentCoral,
+                                  isDark: isDark,
+                                ),
+                                _MiniDetailChip(
+                                  label: 'Việc xong: ${monthlyTodoTotals[mIdx]}',
+                                  color: AppTheme.primaryDeep,
+                                  isDark: isDark,
+                                ),
+                                _MiniDetailChip(
+                                  label: 'Học Đức: ${monthlyStudyTotals[mIdx]} phiên',
+                                  color: const Color(0xFFDC2626),
+                                  isDark: isDark,
+                                ),
+                                _MiniDetailChip(
+                                  label: 'Nhật ký: ${monthlyJournalTotals[mIdx]}',
+                                  color: AppTheme.accentLavender,
+                                  isDark: isDark,
+                                ),
+                                _MiniDetailChip(
+                                  label: 'Khoảnh khắc: ${monthlyMomentTotals[mIdx]}',
+                                  color: AppTheme.accentRose,
+                                  isDark: isDark,
+                                ),
+                                _MiniDetailChip(
+                                  label: 'Ma trận/Chỉ số/Nhóm: ${monthlyOtherTotals[mIdx]}',
+                                  color: AppTheme.accentEmerald,
+                                  isDark: isDark,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // =====================================================================
+        // THỐNG KÊ HỌC TIẾNG ĐỨC (DEUTSCH STUDIO · A1 → C2)
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 2,
+          child: DepthCard(
+            accentGlow: const Color(0xFFDC2626),
+            borderColor: const Color(0xFFCA8A04)
+                .withValues(alpha: isDark ? 0.36 : 0.28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Color(0xFF14161A),
+                      child: Icon(
+                        Icons.school_rounded,
+                        size: 19,
+                        color: Color(0xFFFACC15),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Thống kê Học Tiếng Đức (A1 → C2)',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            '${resolvedStudyWords.length} từ giáo trình · ${resolvedGrammarLessons.length} bài ngữ pháp · ${widget.allStudySessions.length} phiên luyện',
+                            style: TextStyle(
+                              fontSize: 11.2,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // 4 KPI học tập (2 hàng × 2 cột)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StudyStatMiniTile(
+                        title: 'Từ đã thuộc',
+                        value:
+                            '$studyMasteredCount/${resolvedStudyWords.length}',
+                        subtitle:
+                            '${resolvedStudyWords.isEmpty ? 0 : ((studyMasteredCount / resolvedStudyWords.length) * 100).round()}% · Cấp 5: $studyLv5Count',
+                        color: AppTheme.accentEmerald,
+                        isDark: isDark,
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.verified_rounded,
+                          color: AppTheme.accentEmerald,
+                          title: 'Phân bổ cấp độ ghi nhớ Tiếng Đức',
+                          value:
+                              '$studyMasteredCount / ${resolvedStudyWords.length} từ đã thuộc',
+                          details: [
+                            'Cấp 5/5 (Thành thạo tối đa): $studyLv5Count từ',
+                            'Cấp 4/5 (Nhớ vững): $studyLv4Count từ',
+                            'Cấp 3/5 (Mới thuộc): $studyLv3Count từ',
+                            'Hơi nhớ (Cấp 1–2): $studyLearningCount từ',
+                            'Cần ôn (Cấp 0): $studyDueCount từ · Chưa học: $studyUnlearnedCount từ',
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _StudyStatMiniTile(
+                        title: 'Cần ôn & Đánh sao',
+                        value: '$studyDueCount cần ôn',
+                        subtitle: '$studyStarredCount đánh sao · $studyLearningCount hơi nhớ',
+                        color: const Color(0xFFCA8A04),
+                        isDark: isDark,
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.star_rounded,
+                          color: const Color(0xFFCA8A04),
+                          title: 'Kho ôn tập & Đánh dấu sao',
+                          value: '$studyDueCount cần ôn · $studyStarredCount sao',
+                          details: [
+                            'Từ đang chờ ôn (SRS): $studyDueCount từ',
+                            'Từ Hơi nhớ (Cấp 1–2): $studyLearningCount từ',
+                            'Từ chưa học: $studyUnlearnedCount từ',
+                            'Từ tự tạo cá nhân: ${widget.customGermanWords.length} từ · Chủ đề tự tạo: ${widget.customGermanTopics.length}',
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StudyStatMiniTile(
+                        title: 'Ngữ pháp A1–C2',
+                        value:
+                            '$studyGrammarDoneCount/${resolvedGrammarLessons.length} bài',
+                        subtitle:
+                            '${resolvedGrammarLessons.isEmpty ? 0 : ((studyGrammarDoneCount / resolvedGrammarLessons.length) * 100).round()}% hoàn thành',
+                        color: const Color(0xFFDC2626),
+                        isDark: isDark,
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.auto_stories_rounded,
+                          color: const Color(0xFFDC2626),
+                          title: 'Tiến độ Ngữ pháp Tiếng Đức',
+                          value:
+                              '$studyGrammarDoneCount / ${resolvedGrammarLessons.length} bài đã xong',
+                          details: [
+                            'Còn lại: ${(resolvedGrammarLessons.length - studyGrammarDoneCount).clamp(0, resolvedGrammarLessons.length)} bài chưa đánh dấu xong',
+                            'Bài ngữ pháp Admin tạo thêm: ${widget.studyAdminConfig.customGrammarLessons.length} bài',
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _StudyStatMiniTile(
+                        title: 'Luyện tập & Chính xác',
+                        value: '$studySessionsInYear phiên ($_selectedYear)',
+                        subtitle:
+                            'Độ chính xác $studyAccuracyPct% · $studyCardsTotal câu',
+                        color: AppTheme.primaryDeep,
+                        isDark: isDark,
+                        onTap: () => _showStatInfoPopup(
+                          icon: Icons.sports_esports_rounded,
+                          color: AppTheme.primaryDeep,
+                          title: 'Hiệu suất Luyện Game Tiếng Đức',
+                          value: '$studyAccuracyPct% chính xác',
+                          details: [
+                            'Số phiên năm $_selectedYear: $studySessionsInYear phiên',
+                            'Tổng mọi thời điểm: ${widget.allStudySessions.length} phiên · $studyCardsTotal lượt câu/thẻ',
+                            'Số lượt trả lời đúng: $studyCorrectTotal / $studyCardsTotal',
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Tiến độ thuộc từ theo 6 trình độ Goethe CEFR',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 7),
+                for (final lvl in GermanCefrLevel.values) ...[
+                  Builder(
+                    builder: (_) {
+                      final totalL = cefrTotalMap[lvl] ?? 0;
+                      final doneL = cefrMasteredMap[lvl] ?? 0;
+                      final ratioL =
+                          totalL > 0 ? (doneL / totalL).clamp(0.0, 1.0) : 0.0;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 30,
+                              child: Text(
+                                lvl.code,
+                                style: AppTheme.monoStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: lvl.color,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(99),
+                                child: LinearProgressIndicator(
+                                  value: ratioL,
+                                  minHeight: 7,
+                                  backgroundColor: isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.grey.shade200,
+                                  valueColor:
+                                      AlwaysStoppedAnimation<Color>(lvl.color),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 58,
+                              child: Text(
+                                '$doneL/$totalL',
+                                textAlign: TextAlign.right,
+                                style: AppTheme.monoStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? Colors.grey.shade300
+                                      : Colors.grey.shade700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                const SizedBox(height: 6),
+                const Text(
+                  'Kỷ lục & Số ván theo 6 chế độ chơi',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 7),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final mode in GermanPracticeMode.values)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(11),
+                          color: mode.color.withValues(
+                            alpha: isDark ? 0.16 : 0.10,
+                          ),
+                          border: Border.all(
+                            color: mode.color.withValues(alpha: 0.30),
+                          ),
+                        ),
+                        child: Text(
+                          '${mode.shortLabel}: ${studySessionsByMode[mode.key] ?? 0} ván · Best ${widget.germanProgress.highScoreFor(mode.key)}đ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: isDark ? Colors.white : mode.color,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // =====================================================================
+        // NHỊP ĐIỆU TUẦN (T2 → CN) & HIỆU SUẤT KỶ LUẬT TOÀN APP
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 2,
+          child: DepthCard(
+            accentGlow: AppTheme.accentEmerald,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Nhịp điệu Tuần & Hiệu suất Kỷ luật',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (peakWeekdayIdx >= 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(99),
+                          color: AppTheme.accentEmerald.withValues(alpha: 0.15),
+                        ),
+                        child: Text(
+                          'Mạnh nhất: ${weekdayFullNames[peakWeekdayIdx]}',
+                          style: const TextStyle(
+                            fontSize: 10.8,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.accentEmerald,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  activeDaysInYear.isEmpty
+                      ? 'Phân bố kỷ luật theo 7 ngày trong tuần năm $_selectedYear'
+                      : 'Trung bình ${(totalAllSourcesInYear / activeDaysInYear.length).toStringAsFixed(1)} lượt kỷ luật / ngày tích cực ($_selectedYear)',
+                  style: TextStyle(fontSize: 11.2, color: Colors.grey.shade500),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 116,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: List.generate(7, (i) {
+                      final val = weekdayTotals[i];
+                      final ratio = maxWeekday > 0 ? val / maxWeekday : 0.0;
+                      final isPeak = i == peakWeekdayIdx;
+                      return Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (val > 0)
+                              Text(
+                                '$val',
+                                style: AppTheme.monoStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: isPeak
+                                      ? AppTheme.accentEmerald
+                                      : Colors.grey.shade500,
+                                ),
+                              ),
+                            const SizedBox(height: 4),
+                            Expanded(
+                              child: LayoutBuilder(
+                                builder: (ctx, box) {
+                                  final maxH = math.max(18.0, box.maxHeight - 2);
+                                  final h = val == 0
+                                      ? 6.0
+                                      : math.max(10.0, ratio * maxH);
+                                  return Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: Container(
+                                      width: 22,
+                                      height: h,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(8),
+                                        color: val == 0
+                                            ? (isDark
+                                                ? const Color(0xFF1A2937)
+                                                : const Color(0xFFE0F2FE))
+                                            : (isPeak
+                                                ? AppTheme.accentEmerald
+                                                : AppTheme.primaryBrand
+                                                    .withValues(alpha: 0.78)),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              weekdayLabels[i],
+                              style: AppTheme.monoStyle(
+                                fontSize: 10.5,
+                                fontWeight: isPeak
+                                    ? FontWeight.w900
+                                    : FontWeight.w700,
+                                color: isPeak
+                                    ? AppTheme.accentEmerald
+                                    : Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _EfficiencyProgressRow(
+                  label: 'Tỷ lệ hoàn thành Việc cần làm ($_selectedYear)',
+                  done: completedTodosInYear,
+                  total: totalTodosInYear,
+                  color: AppTheme.primaryDeep,
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 7),
+                _EfficiencyProgressRow(
+                  label: 'Tỷ lệ hoàn thành Ma trận Eisenhower Q1–Q4',
+                  done: completedGoalsCount,
+                  total: widget.allGoals.length,
+                  color: AppTheme.accentAmber,
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 7),
+                _EfficiencyProgressRow(
+                  label: 'Tiến độ các bước Mục tiêu lớn',
+                  done: doneLifeSteps,
+                  total: totalLifeSteps,
+                  color: AppTheme.accentEmerald,
+                  isDark: isDark,
                 ),
               ],
             ),
@@ -1172,8 +1899,15 @@ class _StatsTabState extends State<StatsTab> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                if (archivedActivityLogsInYear > 0) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Tỷ lệ % tính trên $activeYearActivityTotal lần của hoạt động đang theo dõi (+$archivedActivityLogsInYear lần đã lưu trữ/xóa)',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  ),
+                ],
                 const SizedBox(height: 12),
-                if (activeActivities.isEmpty)
+                if (activeActivityStats.isEmpty)
                   Text(
                     'Chưa có hoạt động nào để thống kê.',
                     style:
@@ -1183,18 +1917,15 @@ class _StatsTabState extends State<StatsTab> {
                   ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: activeActivities.length,
+                    itemCount: activeActivityStats.length,
                     itemBuilder: (ctx, idx) {
-                      final act = activeActivities[idx];
-                    final stats = ActivityWithStats.compute(
-                      activity: act,
-                      allLogs: widget.allActivityLogs,
-                      selectedDate: '$yearPrefix-01-01',
-                    );
-                    final color = colorFromHex(act.colorHex);
-                    final share = totalLogsInYear > 0
-                        ? (stats.yearCount / totalLogsInYear).clamp(0.0, 1.0)
-                        : 0.0;
+                      final stats = activeActivityStats[idx];
+                      final act = stats.activity;
+                      final color = colorFromHex(act.colorHex);
+                      final share = activeYearActivityTotal > 0
+                          ? (stats.yearCount / activeYearActivityTotal)
+                              .clamp(0.0, 1.0)
+                          : 0.0;
 
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -1998,6 +2729,171 @@ class _KpiCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MiniDetailChip extends StatelessWidget {
+  const _MiniDetailChip({
+    required this.label,
+    required this.color,
+    required this.isDark,
+  });
+
+  final String label;
+  final Color color;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(9),
+        color: color.withValues(alpha: isDark ? 0.18 : 0.10),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.8,
+          fontWeight: FontWeight.w800,
+          color: isDark ? Colors.white : color,
+        ),
+      ),
+    );
+  }
+}
+
+class _StudyStatMiniTile extends StatelessWidget {
+  const _StudyStatMiniTile({
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.color,
+    required this.isDark,
+    this.onTap,
+  });
+
+  final String title;
+  final String value;
+  final String subtitle;
+  final Color color;
+  final bool isDark;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(15),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(15),
+          color: color.withValues(alpha: isDark ? 0.14 : 0.08),
+          border: Border.all(color: color.withValues(alpha: 0.30)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.monoStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.3,
+                fontWeight: FontWeight.w700,
+                color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EfficiencyProgressRow extends StatelessWidget {
+  const _EfficiencyProgressRow({
+    required this.label,
+    required this.done,
+    required this.total,
+    required this.color,
+    required this.isDark,
+  });
+
+  final String label;
+  final int done;
+  final int total;
+  final Color color;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
+    final pct = (ratio * 100).round();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11.8,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              '$done/$total ($pct%)',
+              style: AppTheme.monoStyle(
+                fontSize: 11.2,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+            value: ratio,
+            minHeight: 6,
+            backgroundColor: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.grey.shade200,
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
     );
   }
 }

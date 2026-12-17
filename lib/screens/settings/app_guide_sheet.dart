@@ -170,7 +170,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     title: '10. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
     summary: 'Tìm mọi dữ liệu trong 1 giây & bảo vệ trọn vẹn ký ức khi đổi máy.',
     howToUse: [
-      'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Tiếng Đức (870+ từ A1–C2, từ tự tạo & 27 bài Ngữ pháp), Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
+      'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Tiếng Đức (1.020+ từ A1–C2 kèm bản Admin đã tùy chỉnh, từ tự tạo & 27+ bài Ngữ pháp), Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu & Lịch.',
       'Cài đặt → Giờ nhắc & Âm thanh: Chỉnh riêng giờ nhắc Việc cần làm và giờ nhắc giữ chuỗi Streak; bật/tắt âm thanh ting/bụp (phát qua kênh Media nên chế độ Rung vẫn nghe rõ bình thường, chỉ tự im khi máy ở chế độ Im lặng hoàn toàn).',
       'Khóa ứng dụng: Đặt mã PIN 4 số + mở khóa Vân tay để bảo vệ nhật ký & thư riêng tư.',
       '7 Font chữ offline & Cỡ chữ: Mặc định dùng Quicksand bo tròn dễ chịu; tùy chỉnh sang 6 font khác (có JetBrains Mono, Nunito Sans, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro) và phóng to/thu nhỏ kích thước chữ (80% – 120%) trong Cài đặt.',
@@ -179,6 +179,23 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     ],
     dailyExamples: [
       'Mỗi tháng xuất 1 file sao lưu JSON vào Downloads/LifeLog rồi tải lên Google Drive để yên tâm tuyệt đối khi đổi điện thoại.',
+    ],
+  ),
+  _GuideSectionSpec(
+    icon: Icons.admin_panel_settings_rounded,
+    color: Color(0xFFDC2626),
+    title: '11. Studio CMS Tự chủ (Admin) & Thống kê Học tập (v1.5.0)',
+    summary: 'Tự sửa toàn bộ giáo trình Tiếng Đức, thêm ví dụ, nhập JSON & chỉnh XP toàn app không cần sửa code.',
+    howToUse: [
+      'Admin sửa trực tiếp mọi Từ vựng & Ví dụ: Mở bất kỳ từ nào trong 1.020+ từ có sẵn → bấm bút chì hoặc nút "+ Thêm ví dụ" để chỉnh nghĩa, giải thích, thêm nhiều câu ghép mới hoặc ẩn/khôi phục bản gốc.',
+      'Tìm & Sắp xếp nhanh Chủ đề: Bấm thanh "Tìm nhanh chủ đề" phía trên danh sách chủ đề để tìm theo tiếng Việt/Đức hoặc nhảy 1 chạm; hỗ trợ sắp xếp theo giáo trình, A→Z, nhiều từ nhất hoặc tiến độ thuộc.',
+      'Studio CMS 5 tab & Nhập/Xuất JSON: Trong trang Admin (hoặc nút cấu hình trên trang Học Tiếng Đức), quản lý tập trung Luật 6 Game, 1.020+ Từ vựng, 46+ Chủ đề, 27+ Bài Ngữ pháp (tạo thêm Bài 28+), Bộ câu hỏi thử thách & Sao chép/Dán JSON hàng loạt.',
+      'Quy tắc Hệ thống Toàn App: Admin tự chỉnh điểm XP của cả 8 nguồn kỷ luật, nhịp tặng Khiên băng, chu kỳ nhắc sao lưu JSON, email liên hệ & khẩu hiệu ngay trong trang Admin.',
+      'Thống kê All mở rộng: Chuyển đổi biểu đồ 12 tháng giữa "Hoạt động (+1)" và "Toàn app (8 nguồn)" kèm chi tiết từng tháng khi chạm, xem tiến độ Học Tiếng Đức A1–C2 (kỷ lục 6 game) & biểu đồ Nhịp điệu Tuần (T2–CN).',
+    ],
+    dailyExamples: [
+      'Gặp 1 từ tiếng Đức hay cần ghi thêm câu ví dụ đời thực → mở từ đó bấm "+ Thêm ví dụ", lưu ngay lập tức.',
+      'Chạm vào biểu tượng (?) cạnh dòng Trạng thái ghi nhớ trong chi tiết từ để xem bảng giải thích 4 trạng thái & 6 cấp độ (0 → 5).',
     ],
   ),
 ];
@@ -251,7 +268,7 @@ class _AppGuideSheetBodyState extends State<_AppGuideSheetBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Hướng dẫn dùng LifeLog v1.4.0',
+                        'Hướng dẫn dùng LifeLog v1.5.0',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,

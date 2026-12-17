@@ -1,8 +1,133 @@
 import 'dart:math' as math;
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../core/utils/date_utils.dart';
 import 'activity_model.dart';
 import 'study_model.dart';
+
+/// Quy tắc Hệ thống toàn ứng dụng do Admin tự chủ chỉnh sửa (không cần lập trình lại):
+/// điểm XP của cả 8 nguồn kỷ luật, nhịp tặng Khiên băng, nhắc sao lưu JSON & thông tin liên hệ Admin.
+class AppSystemRulesConfig {
+  const AppSystemRulesConfig({
+    this.xpPerTodo = 10,
+    this.xpPerActivity = 8,
+    this.xpPerGoal = 15,
+    this.xpPerMetricLog = 5,
+    this.xpPerJournal = 12,
+    this.xpPerMoment = 20,
+    this.xpPerLifeGoal = 50,
+    this.xpPerStudySession = 10,
+    this.streakDaysPerFreeze = 7,
+    this.maxStreakFreezes = 2,
+    this.backupReminderDays = 30,
+    this.adminContactEmail = '17vovanloi@gmail.com',
+    this.appTagline = 'Sống kỷ luật · Ghi dấu hành trình mỗi ngày',
+  });
+
+  static const AppSystemRulesConfig defaults = AppSystemRulesConfig();
+
+  final int xpPerTodo;
+  final int xpPerActivity;
+  final int xpPerGoal;
+  final int xpPerMetricLog;
+  final int xpPerJournal;
+  final int xpPerMoment;
+  final int xpPerLifeGoal;
+  final int xpPerStudySession;
+  final int streakDaysPerFreeze;
+  final int maxStreakFreezes;
+  final int backupReminderDays;
+  final String adminContactEmail;
+  final String appTagline;
+
+  AppSystemRulesConfig copyWith({
+    int? xpPerTodo,
+    int? xpPerActivity,
+    int? xpPerGoal,
+    int? xpPerMetricLog,
+    int? xpPerJournal,
+    int? xpPerMoment,
+    int? xpPerLifeGoal,
+    int? xpPerStudySession,
+    int? streakDaysPerFreeze,
+    int? maxStreakFreezes,
+    int? backupReminderDays,
+    String? adminContactEmail,
+    String? appTagline,
+  }) {
+    return AppSystemRulesConfig(
+      xpPerTodo: (xpPerTodo ?? this.xpPerTodo).clamp(1, 200),
+      xpPerActivity: (xpPerActivity ?? this.xpPerActivity).clamp(1, 200),
+      xpPerGoal: (xpPerGoal ?? this.xpPerGoal).clamp(1, 200),
+      xpPerMetricLog: (xpPerMetricLog ?? this.xpPerMetricLog).clamp(1, 200),
+      xpPerJournal: (xpPerJournal ?? this.xpPerJournal).clamp(1, 200),
+      xpPerMoment: (xpPerMoment ?? this.xpPerMoment).clamp(1, 300),
+      xpPerLifeGoal: (xpPerLifeGoal ?? this.xpPerLifeGoal).clamp(5, 500),
+      xpPerStudySession:
+          (xpPerStudySession ?? this.xpPerStudySession).clamp(1, 200),
+      streakDaysPerFreeze:
+          (streakDaysPerFreeze ?? this.streakDaysPerFreeze).clamp(3, 30),
+      maxStreakFreezes: (maxStreakFreezes ?? this.maxStreakFreezes).clamp(1, 5),
+      backupReminderDays:
+          (backupReminderDays ?? this.backupReminderDays).clamp(7, 180),
+      adminContactEmail: (adminContactEmail ?? this.adminContactEmail).trim(),
+      appTagline: (appTagline ?? this.appTagline).trim(),
+    );
+  }
+
+  Map<String, dynamic> toJsonMap() => <String, dynamic>{
+        'xpPerTodo': xpPerTodo,
+        'xpPerActivity': xpPerActivity,
+        'xpPerGoal': xpPerGoal,
+        'xpPerMetricLog': xpPerMetricLog,
+        'xpPerJournal': xpPerJournal,
+        'xpPerMoment': xpPerMoment,
+        'xpPerLifeGoal': xpPerLifeGoal,
+        'xpPerStudySession': xpPerStudySession,
+        'streakDaysPerFreeze': streakDaysPerFreeze,
+        'maxStreakFreezes': maxStreakFreezes,
+        'backupReminderDays': backupReminderDays,
+        'adminContactEmail': adminContactEmail,
+        'appTagline': appTagline,
+      };
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        ...toJsonMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory AppSystemRulesConfig.fromMap(Map<String, dynamic>? data) {
+    if (data == null || data.isEmpty) return AppSystemRulesConfig.defaults;
+    return AppSystemRulesConfig(
+      xpPerTodo: ((data['xpPerTodo'] as num?)?.toInt() ?? 10).clamp(1, 200),
+      xpPerActivity:
+          ((data['xpPerActivity'] as num?)?.toInt() ?? 8).clamp(1, 200),
+      xpPerGoal: ((data['xpPerGoal'] as num?)?.toInt() ?? 15).clamp(1, 200),
+      xpPerMetricLog:
+          ((data['xpPerMetricLog'] as num?)?.toInt() ?? 5).clamp(1, 200),
+      xpPerJournal:
+          ((data['xpPerJournal'] as num?)?.toInt() ?? 12).clamp(1, 200),
+      xpPerMoment: ((data['xpPerMoment'] as num?)?.toInt() ?? 20).clamp(1, 300),
+      xpPerLifeGoal:
+          ((data['xpPerLifeGoal'] as num?)?.toInt() ?? 50).clamp(5, 500),
+      xpPerStudySession:
+          ((data['xpPerStudySession'] as num?)?.toInt() ?? 10).clamp(1, 200),
+      streakDaysPerFreeze:
+          ((data['streakDaysPerFreeze'] as num?)?.toInt() ?? 7).clamp(3, 30),
+      maxStreakFreezes:
+          ((data['maxStreakFreezes'] as num?)?.toInt() ?? 2).clamp(1, 5),
+      backupReminderDays:
+          ((data['backupReminderDays'] as num?)?.toInt() ?? 30).clamp(7, 180),
+      adminContactEmail:
+          ((data['adminContactEmail'] as String?) ?? '17vovanloi@gmail.com')
+              .trim(),
+      appTagline: ((data['appTagline'] as String?) ??
+              'Sống kỷ luật · Ghi dấu hành trình mỗi ngày')
+          .trim(),
+    );
+  }
+}
 
 /// Trạng thái hiển thị từng ngày trên Lịch Streak kiểu Duolingo.
 enum StreakCalendarDayState {
@@ -150,7 +275,10 @@ class GamificationSummary {
     required int totalXp,
     required Set<String> activeDateSet,
     DateTime? nowOverride,
+    AppSystemRulesConfig rules = AppSystemRulesConfig.defaults,
   }) {
+    final daysPerFreeze = rules.streakDaysPerFreeze;
+    final maxFreezes = rules.maxStreakFreezes;
     final safeXp = math.max(0, totalXp);
     final rawLevel = math.sqrt(safeXp / 50).floor() + 1;
     final level = rawLevel.clamp(1, kMaxLevel);
@@ -189,9 +317,9 @@ class GamificationSummary {
         if (diff == 1) {
           running += 1;
           daysSinceLastAward += 1;
-          if (daysSinceLastAward >= kStreakDaysPerFreeze) {
+          if (daysSinceLastAward >= daysPerFreeze) {
             daysSinceLastAward = 0;
-            if (freezesAvailable < kMaxStreakFreezes) {
+            if (freezesAvailable < maxFreezes) {
               freezesAvailable += 1;
             }
           }
@@ -204,9 +332,9 @@ class GamificationSummary {
           freezesUsed += 1;
           running += 1; // Giữ liền mạch số ngày hoạt động thực
           daysSinceLastAward += 1;
-          if (daysSinceLastAward >= kStreakDaysPerFreeze) {
+          if (daysSinceLastAward >= daysPerFreeze) {
             daysSinceLastAward = 0;
-            if (freezesAvailable < kMaxStreakFreezes) {
+            if (freezesAvailable < maxFreezes) {
               freezesAvailable += 1;
             }
           }
@@ -300,19 +428,20 @@ class GamificationSummary {
     required int completedLifeGoalsCount,
     List<StudyPracticeSessionModel> allStudySessions =
         const <StudyPracticeSessionModel>[],
+    AppSystemRulesConfig rules = AppSystemRulesConfig.defaults,
   }) {
     final cappedActivityUnits =
         ActivityAntiSpamGuard.computeCappedActivityXpUnits(allActivityLogs);
     final cappedStudySessions =
         StudyPracticeSessionModel.computeCappedXpSessions(allStudySessions);
-    return completedTodosCount * kXpPerTodo +
-        cappedActivityUnits * kXpPerActivity +
-        completedGoalsCount * kXpPerGoal +
-        metricLogsCount * kXpPerMetricLog +
-        journalEntriesCount * kXpPerJournal +
-        momentsCount * kXpPerMoment +
-        completedLifeGoalsCount * kXpPerLifeGoal +
-        cappedStudySessions * kXpPerStudySession;
+    return completedTodosCount * rules.xpPerTodo +
+        cappedActivityUnits * rules.xpPerActivity +
+        completedGoalsCount * rules.xpPerGoal +
+        metricLogsCount * rules.xpPerMetricLog +
+        journalEntriesCount * rules.xpPerJournal +
+        momentsCount * rules.xpPerMoment +
+        completedLifeGoalsCount * rules.xpPerLifeGoal +
+        cappedStudySessions * rules.xpPerStudySession;
   }
 
   /// Phần XP cần bảo lưu vào `bankedXp` trước khi xóa dữ liệu,

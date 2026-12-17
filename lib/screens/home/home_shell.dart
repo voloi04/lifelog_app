@@ -121,6 +121,7 @@ class _HomeShellState extends State<HomeShell>
   List<GermanTopic> _customGermanTopics = const [];
   List<GermanVocabWord> _customGermanWords = const [];
   GermanStudyAdminConfig _studyAdminConfig = GermanStudyAdminConfig.defaults;
+  AppSystemRulesConfig _appSystemRules = AppSystemRulesConfig.defaults;
   List<StudyPracticeSessionModel> _studySessions = const [];
   List<MomentModel> _moments = const [];
   List<FriendshipModel> _friendships = const [];
@@ -343,6 +344,26 @@ class _HomeShellState extends State<HomeShell>
       _repo.watchSystemGermanStudyAdminConfig().listen((cfg) {
         if (mounted && cfg != null) {
           setState(() => _studyAdminConfig = cfg);
+        }
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchAppSystemRules().listen((rules) {
+        if (mounted) {
+          final daysChanged =
+              rules.backupReminderDays != _appSystemRules.backupReminderDays;
+          setState(() => _appSystemRules = rules);
+          if (daysChanged) _loadBackupReminder();
+        }
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchSystemAppSystemRules().listen((rules) {
+        if (mounted && rules != null) {
+          final daysChanged =
+              rules.backupReminderDays != _appSystemRules.backupReminderDays;
+          setState(() => _appSystemRules = rules);
+          if (daysChanged) _loadBackupReminder();
         }
       }, onError: (_) {}),
     );
@@ -659,6 +680,7 @@ class _HomeShellState extends State<HomeShell>
       calendarEvents: _calendarEvents,
       customGermanTopics: _customGermanTopics,
       customGermanWords: _customGermanWords,
+      studyAdminConfig: _studyAdminConfig,
       onNavigateToHit: (tabIndex, {isoDate, openMailbox = false}) {
         if (isoDate != null && isoDate.isNotEmpty) {
           setState(() => _selectedDate = isoDate);
@@ -1094,18 +1116,33 @@ class _HomeShellState extends State<HomeShell>
     final acceptedFriendCount = _friendships.where((f) => f.isAccepted).length;
     final modules = _visibleModules;
 
-    // Khớp đúng thứ tự: Tổng quan, Ma trận, Nhật ký, Chỉ số, Khoảnh khắc, Lịch, Bạn bè, [Admin nếu là Admin], Thống kê (cuối cùng)
-    final liveBadges = <String>[
-      '$todayTodoCount việc chờ',
-      '$pendingGoals mục tiêu',
-      '$todayJournalCount dòng nay',
-      '$activeMetricCount chỉ số',
-      '${_moments.length} kỷ niệm',
-      '${_starredDays.length} ngày sao',
-      '$acceptedFriendCount bạn bè',
-      if (_isAdmin) '${_managedAccounts.length} tài khoản',
-      '$activeActCount hoạt động',
-    ];
+    // Khớp an toàn theo tên ngắn của từng phân khu — KHÔNG BAO GIỜ lệch index hay văng khung xám!
+    String liveBadgeFor(_LifeLogModuleSpec mod) {
+      switch (mod.shortLabel) {
+        case 'Tổng quan':
+          return '$todayTodoCount việc chờ';
+        case 'Ma trận':
+          return '$pendingGoals mục tiêu';
+        case 'Nhật ký':
+          return '$todayJournalCount dòng nay';
+        case 'Học tập':
+          return '${_germanProgress.masteredCount} từ thuộc';
+        case 'Chỉ số':
+          return '$activeMetricCount chỉ số';
+        case 'Khoảnh khắc':
+          return '${_moments.length} kỷ niệm';
+        case 'Lịch':
+          return '${_starredDays.length} ngày sao';
+        case 'Bạn bè':
+          return '$acceptedFriendCount bạn bè';
+        case 'Admin':
+          return '${_managedAccounts.length} tài khoản';
+        case 'Thống kê':
+          return '$activeActCount hoạt động';
+        default:
+          return '';
+      }
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -1242,7 +1279,9 @@ class _HomeShellState extends State<HomeShell>
                                     borderRadius: BorderRadius.circular(99),
                                   ),
                                   child: Text(
-                                    liveBadges[i],
+                                    liveBadgeFor(mod),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: AppTheme.monoStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w700,
@@ -1293,7 +1332,10 @@ class _HomeShellState extends State<HomeShell>
 
   Future<void> _loadBackupReminder() async {
     try {
-      final status = await BackupService.loadReminderStatus(widget.user.uid);
+      final status = await BackupService.loadReminderStatus(
+        widget.user.uid,
+        reminderIntervalDays: _appSystemRules.backupReminderDays,
+      );
       if (mounted) setState(() => _backupReminder = status);
     } catch (_) {}
   }
@@ -1321,6 +1363,7 @@ class _HomeShellState extends State<HomeShell>
           wallpaperController: widget.wallpaperController,
           initialUsername: _username,
           initialAvatarBytes: _avatarBytes,
+          appSystemRules: _appSystemRules,
           onReminderSettingsChanged: () {
             if (mounted) setState(() {});
           },
@@ -1393,6 +1436,7 @@ class _HomeShellState extends State<HomeShell>
       allLifeGoals: _lifeGoals,
       allStudySessions: _studySessions,
       bankedXp: _bankedXp,
+      rules: _appSystemRules,
     );
     _syncPublicProfileIfNeeded(gamification);
     NotificationService.instance.scheduleSync(
@@ -3002,6 +3046,15 @@ class _HomeShellState extends State<HomeShell>
             await _repo.saveGermanStudyAdminConfig(cfg);
             if (mounted) setState(() => _studyAdminConfig = cfg);
           },
+          onImportCustomWord: (word) async {
+            await _repo.createCustomGermanWord(word);
+          },
+          appSystemRules: _appSystemRules,
+          onSaveAppSystemRules: (rules) async {
+            await _repo.saveAppSystemRules(rules);
+            if (mounted) setState(() => _appSystemRules = rules);
+            _loadBackupReminder();
+          },
           onPublishSystemAnnouncement: ({
             required title,
             required content,
@@ -3084,6 +3137,10 @@ class _HomeShellState extends State<HomeShell>
         friendMessages: _friendMessages,
         disciplineGroups: _disciplineGroups,
         allStudySessions: _studySessions,
+        germanProgress: _germanProgress,
+        customGermanTopics: _customGermanTopics,
+        customGermanWords: _customGermanWords,
+        studyAdminConfig: _studyAdminConfig,
         currentUid: widget.user.uid,
         displayName: currentDisplayName,
       ),

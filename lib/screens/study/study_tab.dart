@@ -57,6 +57,17 @@ enum _VocabSort {
   final String label;
 }
 
+enum _TopicSort {
+  curriculum('Thứ tự giáo trình'),
+  alphaAsc('Tên chủ đề A → Z'),
+  wordCountDesc('Nhiều từ nhất'),
+  leastMasteredFirst('Ưu tiên chưa thuộc'),
+  mostMasteredFirst('Đã thuộc cao nhất');
+
+  const _TopicSort(this.label);
+  final String label;
+}
+
 enum _GrammarStatusFilter {
   all('Tất cả'),
   todo('Chưa học'),
@@ -67,7 +78,7 @@ enum _GrammarStatusFilter {
 }
 
 enum _GrammarSort {
-  orderAsc('Lộ trình Bài 1 → 27'),
+  orderAsc('Lộ trình Bài 1 → mới nhất'),
   levelDesc('Nâng cao C2 → A1'),
   todoFirst('Chưa học lên đầu'),
   doneFirst('Đã xong lên đầu');
@@ -165,6 +176,7 @@ class _StudyTabState extends State<StudyTab>
   String? _selectedTopicId; // null = Tất cả chủ đề trong trình độ đang chọn
   _VocabFilter _vocabFilter = _VocabFilter.all;
   _VocabSort _vocabSort = _VocabSort.curriculum;
+  _TopicSort _topicSort = _TopicSort.curriculum;
   _GrammarStatusFilter _grammarFilter = _GrammarStatusFilter.all;
   _GrammarSort _grammarSort = _GrammarSort.orderAsc;
   _GameDeckScope _gameScope = _GameDeckScope.levelOrTopic;
@@ -214,11 +226,22 @@ class _StudyTabState extends State<StudyTab>
     );
   }
 
-  List<GermanTopic> get _allTopics =>
-      GermanCurriculum.allTopicsWith(widget.customTopics);
+  bool get _canAdminEdit =>
+      widget.isAdmin && widget.onSaveAdminConfig != null;
 
-  List<GermanVocabWord> get _allWords =>
-      GermanCurriculum.allWordsWith(widget.customWords);
+  List<GermanTopic> get _allTopics => widget.adminConfig
+      .resolveTopics(GermanCurriculum.topics, widget.customTopics);
+
+  List<GermanVocabWord> get _allWords => widget.adminConfig
+      .resolveWords(GermanCurriculum.words, widget.customWords);
+
+  List<GermanGrammarLesson> get _allGrammarLessons =>
+      widget.adminConfig.resolveGrammarLessons(GermanGrammarCatalog.lessons);
+
+  List<GermanGrammarLesson> _grammarLessonsForLevel(GermanCefrLevel? level) {
+    if (level == null) return _allGrammarLessons;
+    return _allGrammarLessons.where((l) => l.cefrLevel == level).toList();
+  }
 
   GermanTopic? _findTopicById(String id) {
     for (final t in _allTopics) {
@@ -235,9 +258,44 @@ class _StudyTabState extends State<StudyTab>
   List<GermanVocabWord> _wordsForTopic(String topicId) =>
       _allWords.where((w) => w.topicId == topicId).toList();
 
+  double _topicMasteryRatio(GermanTopic topic) {
+    final words = _wordsForTopic(topic.id);
+    if (words.isEmpty) return 0;
+    final mastered =
+        words.where((w) => widget.progress.isMastered(w.id)).length;
+    return mastered / words.length;
+  }
+
   List<GermanTopic> get _visibleTopics {
-    if (_selectedLevel == null) return _allTopics;
-    return _allTopics.where((t) => t.cefrLevel == _selectedLevel).toList();
+    final list = _selectedLevel == null
+        ? List<GermanTopic>.of(_allTopics)
+        : _allTopics.where((t) => t.cefrLevel == _selectedLevel).toList();
+    switch (_topicSort) {
+      case _TopicSort.curriculum:
+        break;
+      case _TopicSort.alphaAsc:
+        list.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+        break;
+      case _TopicSort.wordCountDesc:
+        list.sort(
+          (a, b) =>
+              _wordsForTopic(b.id).length.compareTo(_wordsForTopic(a.id).length),
+        );
+        break;
+      case _TopicSort.leastMasteredFirst:
+        list.sort(
+          (a, b) => _topicMasteryRatio(a).compareTo(_topicMasteryRatio(b)),
+        );
+        break;
+      case _TopicSort.mostMasteredFirst:
+        list.sort(
+          (a, b) => _topicMasteryRatio(b).compareTo(_topicMasteryRatio(a)),
+        );
+        break;
+    }
+    return list;
   }
 
   GermanTopic? get _activeTopic {
@@ -375,7 +433,7 @@ class _StudyTabState extends State<StudyTab>
 
   List<GermanGrammarLesson> get _filteredAndSortedGrammar {
     final query = _grammarSearchQuery.trim();
-    final list = GermanGrammarCatalog.lessonsForLevel(_selectedLevel).where((l) {
+    final list = _grammarLessonsForLevel(_selectedLevel).where((l) {
       final done = widget.progress.isGrammarCompleted(l.id);
       if (_grammarFilter == _GrammarStatusFilter.todo && done) return false;
       if (_grammarFilter == _GrammarStatusFilter.done && !done) return false;
@@ -548,7 +606,10 @@ class _StudyTabState extends State<StudyTab>
     );
   }
 
-  Future<void> _openCreateWordSheet({GermanVocabWord? existing}) async {
+  Future<void> _openCreateWordSheet({
+    GermanVocabWord? existing,
+    bool autoAppendBlankExample = false,
+  }) async {
     if (existing == null && widget.onCreateCustomWord == null) return;
     if (existing != null && widget.onUpdateCustomWord == null) return;
     await showCustomGermanWordSheet(
@@ -556,7 +617,9 @@ class _StudyTabState extends State<StudyTab>
       availableTopics: _allTopics,
       existing: existing,
       initialTopicId: _activeTopic?.id,
-      initialLevel: _selectedLevel ?? _activeTopic?.cefrLevel ?? GermanCefrLevel.a1,
+      initialLevel:
+          _selectedLevel ?? _activeTopic?.cefrLevel ?? GermanCefrLevel.a1,
+      autoAppendBlankExample: autoAppendBlankExample,
       onSave: (word) async {
         if (existing == null) {
           await widget.onCreateCustomWord?.call(word);
@@ -571,6 +634,598 @@ class _StudyTabState extends State<StudyTab>
     );
   }
 
+  Future<void> _openEditBuiltInWord(
+    GermanVocabWord word, {
+    bool autoAppendBlankExample = false,
+  }) async {
+    if (!_canAdminEdit) return;
+    final hasOverride = widget.adminConfig.hasWordOverride(word.id);
+    await showCustomGermanWordSheet(
+      context: context,
+      availableTopics: _allTopics,
+      existing: word,
+      initialTopicId: word.topicId,
+      initialLevel: word.cefrLevel,
+      isBuiltInOverride: true,
+      autoAppendBlankExample: autoAppendBlankExample,
+      deleteLabel: 'Ẩn từ này',
+      onResetToDefault: hasOverride
+          ? () async {
+              final next =
+                  Map<String, GermanVocabWord>.of(widget.adminConfig.wordOverrides)
+                    ..remove(word.id);
+              await widget.onSaveAdminConfig!(
+                widget.adminConfig.copyWith(wordOverrides: next),
+              );
+            }
+          : null,
+      onSave: (updated) async {
+        final next =
+            Map<String, GermanVocabWord>.of(widget.adminConfig.wordOverrides);
+        next[word.id] = updated.copyWith(id: word.id, isCustom: false);
+        await widget.onSaveAdminConfig!(
+          widget.adminConfig.copyWith(wordOverrides: next),
+        );
+      },
+      onDelete: (id) async {
+        final hidden = Set<String>.of(widget.adminConfig.hiddenWordIds)..add(id);
+        await widget.onSaveAdminConfig!(
+          widget.adminConfig.copyWith(hiddenWordIds: hidden),
+        );
+      },
+      onSpeak: _speakGerman,
+    );
+  }
+
+  Future<void> _openEditBuiltInTopic(GermanTopic topic) async {
+    if (!_canAdminEdit) return;
+    final hasOverride = widget.adminConfig.hasTopicOverride(topic.id);
+    await showCustomGermanTopicSheet(
+      context: context,
+      existing: topic,
+      initialLevel: topic.cefrLevel,
+      isBuiltInOverride: true,
+      deleteLabel: 'Ẩn chủ đề',
+      onResetToDefault: hasOverride
+          ? () async {
+              final next =
+                  Map<String, GermanTopic>.of(widget.adminConfig.topicOverrides)
+                    ..remove(topic.id);
+              await widget.onSaveAdminConfig!(
+                widget.adminConfig.copyWith(topicOverrides: next),
+              );
+            }
+          : null,
+      onSave: (updated) async {
+        final next =
+            Map<String, GermanTopic>.of(widget.adminConfig.topicOverrides);
+        next[topic.id] = updated.copyWith(id: topic.id, isCustom: false);
+        await widget.onSaveAdminConfig!(
+          widget.adminConfig.copyWith(topicOverrides: next),
+        );
+      },
+      onDelete: (id) async {
+        final hidden = Set<String>.of(widget.adminConfig.hiddenTopicIds)..add(id);
+        await widget.onSaveAdminConfig!(
+          widget.adminConfig.copyWith(hiddenTopicIds: hidden),
+        );
+        if (mounted && _selectedTopicId == id) {
+          setState(() => _selectedTopicId = null);
+        }
+      },
+    );
+  }
+
+  Future<void> _openGrammarLessonEditor({GermanGrammarLesson? existing}) async {
+    if (!_canAdminEdit) return;
+    int maxOrder = 27;
+    for (final l in _allGrammarLessons) {
+      if (l.order > maxOrder) maxOrder = l.order;
+    }
+    final isBuiltIn = existing != null && !existing.isCustom;
+    final hasOverride =
+        isBuiltIn && widget.adminConfig.hasGrammarLessonOverride(existing.id);
+
+    await showGermanGrammarLessonEditorSheet(
+      context: context,
+      existing: existing,
+      nextSuggestedOrder: maxOrder + 1,
+      isBuiltInOverride: isBuiltIn,
+      onResetToDefault: hasOverride
+          ? () async {
+              final next = Map<String, GermanGrammarLesson>.of(
+                widget.adminConfig.grammarLessonOverrides,
+              )..remove(existing.id);
+              await widget.onSaveAdminConfig!(
+                widget.adminConfig.copyWith(grammarLessonOverrides: next),
+              );
+            }
+          : null,
+      onDelete: existing != null
+          ? (id) async {
+              if (existing.isCustom) {
+                final next = widget.adminConfig.customGrammarLessons
+                    .where((l) => l.id != id)
+                    .toList();
+                await widget.onSaveAdminConfig!(
+                  widget.adminConfig.copyWith(customGrammarLessons: next),
+                );
+              } else {
+                final hidden =
+                    Set<String>.of(widget.adminConfig.hiddenGrammarLessonIds)
+                      ..add(id);
+                await widget.onSaveAdminConfig!(
+                  widget.adminConfig.copyWith(hiddenGrammarLessonIds: hidden),
+                );
+              }
+            }
+          : null,
+      onSave: (saved) async {
+        if (existing == null) {
+          final next = <GermanGrammarLesson>[
+            ...widget.adminConfig.customGrammarLessons,
+            saved,
+          ];
+          await widget.onSaveAdminConfig!(
+            widget.adminConfig.copyWith(customGrammarLessons: next),
+          );
+        } else if (existing.isCustom) {
+          final next = widget.adminConfig.customGrammarLessons
+              .map((l) => l.id == existing.id ? saved : l)
+              .toList();
+          await widget.onSaveAdminConfig!(
+            widget.adminConfig.copyWith(customGrammarLessons: next),
+          );
+        } else {
+          final next = Map<String, GermanGrammarLesson>.of(
+            widget.adminConfig.grammarLessonOverrides,
+          );
+          next[existing.id] = saved;
+          await widget.onSaveAdminConfig!(
+            widget.adminConfig.copyWith(grammarLessonOverrides: next),
+          );
+        }
+      },
+    );
+  }
+
+  void _showMasteryLegendDialog(BuildContext ctx) {
+    showDialog<void>(
+      context: ctx,
+      builder: (dCtx) {
+        final isDark = Theme.of(dCtx).brightness == Brightness.dark;
+        Widget row(Color c, String title, String desc) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    margin: const EdgeInsets.only(top: 3),
+                    width: 10,
+                    height: 10,
+                    // unslop-anything-ignore status-dot (chú thích màu 4 trạng thái ghi nhớ từ vựng)
+                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: c,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          desc,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: isDark
+                                ? Colors.grey.shade300
+                                : Colors.grey.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+
+        return AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: const Row(
+            children: [
+              Icon(Icons.school_rounded, color: _kDeRot, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '4 Trạng thái & 6 Cấp độ (0 → 5)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                row(
+                  Colors.grey.shade500,
+                  '1. Chưa học (0 lượt đánh dấu)',
+                  'Từ mới hoàn toàn, chưa từng bấm đánh dấu thủ công.',
+                ),
+                row(
+                  const Color(0xFFE11D48),
+                  '2. Cần ôn (Cấp 0/5)',
+                  'Khi bạn bấm "Cần ôn" → từ được đưa vào bộ Cần ôn ngay hôm nay.',
+                ),
+                row(
+                  const Color(0xFFF59E0B),
+                  '3. Hơi nhớ (Cấp 1/5 → 2/5)',
+                  'Bấm "Hơi nhớ" lần 1 đạt Cấp 1/5 (nhắc sau 1 ngày), lần 2 lên Cấp 2/5 (nhắc sau 3 ngày).',
+                ),
+                row(
+                  AppTheme.accentEmerald,
+                  '4. Đã thuộc (Cấp 3/5 → 4/5 → 5/5)',
+                  '• Cấp 3/5 (Mới thuộc): bấm "Đã thuộc" lần 1 — nhắc sau 7 ngày.\n'
+                      '• Cấp 4/5 (Nhớ vững): bấm "Đã thuộc" lần 2 — nhắc sau 14 ngày.\n'
+                      '• Cấp 5/5 (Thành thạo tối đa): bấm "Đã thuộc" từ lần 3 trở đi — mốc cao nhất (30 ngày).',
+                ),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    color: _kDeGoldDeep.withValues(alpha: 0.12),
+                  ),
+                  child: const Text(
+                    'Lưu ý: Chơi 6 Game ôn tập KHÔNG tự hạ cấp hay làm mất từ Đã thuộc / Cần ôn. Trạng thái chỉ đổi khi bạn tự bấm nút đánh dấu.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.4,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dCtx),
+              style: FilledButton.styleFrom(
+                backgroundColor: _kDeSchwarz,
+                foregroundColor: _kDeGold,
+              ),
+              child: const Text('Đã hiểu'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _openTopicPickerSheet() {
+    SoundFeedbackService.instance.playPop();
+    final pickerSearchCtrl = TextEditingController();
+    String pickerQuery = '';
+    GermanCefrLevel? pickerLevel = _selectedLevel;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final base = pickerLevel == null
+              ? _allTopics
+              : _allTopics.where((t) => t.cefrLevel == pickerLevel).toList();
+          final matched = base.where((t) {
+            if (pickerQuery.trim().isEmpty) return true;
+            return matchesExactSearchPhrase(<String>[
+              t.title,
+              t.germanSubtitle,
+              t.description,
+              t.cefrLevel.code,
+              t.cefrLevel.fullLabel,
+            ], pickerQuery);
+          }).toList();
+
+          return Material(
+            color: Theme.of(ctx).colorScheme.surface,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(28)),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+              ),
+              child: Column(
+                children: [
+                  _germanTricolorTopRibbon(),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 10, 6),
+                    child: Row(
+                      children: [
+                        const CircleAvatar(
+                          radius: 17,
+                          backgroundColor: _kDeSchwarz,
+                          child: Icon(
+                            Icons.topic_rounded,
+                            size: 18,
+                            color: _kDeGold,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Tìm & Chọn nhanh Chủ đề (${matched.length}/${_allTopics.length})',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              Text(
+                                _canAdminEdit
+                                    ? 'Chạm chủ đề để mở · Bấm bút chì để Admin sửa trực tiếp'
+                                    : 'Gõ tên tiếng Việt, tiếng Đức hoặc lọc nhanh theo A1–C2',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDark
+                                      ? Colors.grey.shade400
+                                      : Colors.grey.shade600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: TextField(
+                      controller: pickerSearchCtrl,
+                      onChanged: (v) => setModalState(() => pickerQuery = v),
+                      decoration: InputDecoration(
+                        hintText: 'Tìm nhanh chủ đề (Công nghệ, Du lịch, IT...)...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: pickerQuery.isNotEmpty
+                            ? IconButton(
+                                onPressed: () {
+                                  pickerSearchCtrl.clear();
+                                  setModalState(() => pickerQuery = '');
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.grey.shade100,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _cefrSelectorChip(
+                            label: 'Tất cả',
+                            active: pickerLevel == null,
+                            color: _kDeSchwarz,
+                            activeTextColor: _kDeGold,
+                            isDark: isDark,
+                            onTap: () =>
+                                setModalState(() => pickerLevel = null),
+                          ),
+                          const SizedBox(width: 6),
+                          for (final lvl in GermanCefrLevel.values) ...[
+                            _cefrSelectorChip(
+                              label: lvl.code,
+                              active: pickerLevel == lvl,
+                              color: lvl == GermanCefrLevel.c1
+                                  ? _kDeSchwarz
+                                  : lvl.color,
+                              activeTextColor: lvl == GermanCefrLevel.c1
+                                  ? _kDeGold
+                                  : Colors.white,
+                              isDark: isDark,
+                              onTap: () =>
+                                  setModalState(() => pickerLevel = lvl),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          sliver: SliverList.builder(
+                            itemCount: matched.length + 1,
+                            itemBuilder: (context, idx) {
+                              if (idx == 0) {
+                                final isAll = _selectedTopicId == null &&
+                                    _selectedLevel == pickerLevel;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: ListTile(
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                      side: BorderSide(
+                                        color: isAll
+                                            ? _kDeRot
+                                            : (isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.10)
+                                                : Colors.grey.shade200),
+                                      ),
+                                    ),
+                                    leading: VisualIconBadge(
+                                      preset: VisualIcons.resolve(
+                                        iconKey: 'star',
+                                        defaultKey: 'study',
+                                      ),
+                                      size: 36,
+                                    ),
+                                    title: Text(
+                                      pickerLevel == null
+                                          ? 'Tất cả chủ đề A1–C2'
+                                          : 'Tất cả chủ đề trình độ ${pickerLevel!.code}',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      '${_wordsForLevel(pickerLevel).length} từ vựng',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    onTap: () {
+                                      setState(() {
+                                        _selectedLevel = pickerLevel;
+                                        _selectedTopicId = null;
+                                        _visibleVocabLimit = _kPageSize;
+                                      });
+                                      Navigator.pop(ctx);
+                                    },
+                                  ),
+                                );
+                              }
+
+                              final topic = matched[idx - 1];
+                              final tWords = _wordsForTopic(topic.id);
+                              final mastered = tWords
+                                  .where((w) => widget.progress.isMastered(w.id))
+                                  .length;
+                              final selected = _selectedTopicId == topic.id;
+                              final isOv = widget.adminConfig
+                                  .hasTopicOverride(topic.id);
+                              final canEditTopic =
+                                  (topic.isCustom &&
+                                          widget.onUpdateCustomTopic != null) ||
+                                      (!topic.isCustom && _canAdminEdit);
+
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: ListTile(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: BorderSide(
+                                      color: selected
+                                          ? topic.cefrLevel.color
+                                          : (isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.10)
+                                              : Colors.grey.shade200),
+                                      width: selected ? 1.6 : 1.0,
+                                    ),
+                                  ),
+                                  leading: VisualIconBadge(
+                                    preset: VisualIcons.resolve(
+                                      iconKey: topic.iconKey,
+                                      defaultKey: 'study',
+                                    ),
+                                    size: 36,
+                                  ),
+                                  title: Row(
+                                    children: [
+                                      _cefrBadge(topic.cefrLevel),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          topic.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  subtitle: Text(
+                                    '${topic.germanSubtitle} · $mastered/${tWords.length} thuộc'
+                                    '${topic.isCustom ? ' · Tự tạo' : (isOv ? ' · Đã sửa' : '')}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                  trailing: canEditTopic
+                                      ? IconButton(
+                                          onPressed: () {
+                                            Navigator.pop(ctx);
+                                            if (topic.isCustom) {
+                                              _openCreateTopicSheet(
+                                                existing: topic,
+                                              );
+                                            } else {
+                                              _openEditBuiltInTopic(topic);
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.edit_rounded,
+                                            size: 18,
+                                          ),
+                                          tooltip: 'Sửa chủ đề',
+                                        )
+                                      : null,
+                                  onTap: () {
+                                    setState(() {
+                                      _selectedLevel = null;
+                                      _selectedTopicId = topic.id;
+                                      _visibleVocabLimit = _kPageSize;
+                                    });
+                                    Navigator.pop(ctx);
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(pickerSearchCtrl.dispose);
+  }
+
   Future<void> _openAdminConfig({
     int initialTab = 0,
     String? focusGrammarLessonId,
@@ -581,6 +1236,7 @@ class _StudyTabState extends State<StudyTab>
       context: context,
       initialConfig: widget.adminConfig,
       onSaveConfig: widget.onSaveAdminConfig!,
+      onImportCustomWord: widget.onCreateCustomWord,
       initialTab: initialTab,
       focusGrammarLessonId: focusGrammarLessonId,
     );
@@ -611,14 +1267,18 @@ class _StudyTabState extends State<StudyTab>
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         bool starred = widget.progress.isStarred(word.id);
-        final initWp = widget.progress.progressFor(word.id);
-        int mastery = initWp.masteryLevel;
-        bool isDueFlag = initWp.isDueForReview(DateTime.now());
+        GermanWordProgress currentWp = widget.progress.progressFor(word.id);
+        final canEditWord =
+            (word.isCustom && widget.onUpdateCustomWord != null) ||
+                (!word.isCustom && _canAdminEdit);
+        final isOverridden = widget.adminConfig.hasWordOverride(word.id);
 
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             final isDark = Theme.of(ctx).brightness == Brightness.dark;
             final accent = word.accentColor;
+            final mastery = currentWp.masteryLevel;
+            final isDueFlag = currentWp.isDueForReview(DateTime.now());
 
             return Material(
               color: Theme.of(ctx).colorScheme.surface,
@@ -665,15 +1325,41 @@ class _StudyTabState extends State<StudyTab>
                             )
                           else
                             const Spacer(),
-                          if (word.isCustom &&
-                              widget.onUpdateCustomWord != null)
+                          if (isOverridden) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(99),
+                                color: _kDeGoldDeep.withValues(alpha: 0.16),
+                              ),
+                              child: const Text(
+                                'Đã sửa',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  color: _kDeGoldDeep,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          if (canEditWord)
                             IconButton(
                               onPressed: () {
                                 Navigator.pop(ctx);
-                                _openCreateWordSheet(existing: word);
+                                if (word.isCustom) {
+                                  _openCreateWordSheet(existing: word);
+                                } else {
+                                  _openEditBuiltInWord(word);
+                                }
                               },
                               icon: const Icon(Icons.edit_rounded, size: 20),
-                              tooltip: 'Sửa từ thủ công',
+                              tooltip: word.isCustom
+                                  ? 'Sửa từ thủ công'
+                                  : 'Admin sửa từ & thêm ví dụ',
                             ),
                           IconButton(
                             onPressed: () async {
@@ -915,13 +1601,55 @@ class _StudyTabState extends State<StudyTab>
                                 ),
                                 const SizedBox(height: 14),
 
-                                // Câu ví dụ kèm loa đọc
-                                const Text(
-                                  'Câu ví dụ thực tế (chạm loa để nghe)',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w900,
-                                  ),
+                                // Câu ví dụ kèm loa đọc + nút Admin thêm nhanh ví dụ
+                                Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Text(
+                                        'Câu ví dụ thực tế (chạm loa để nghe)',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                    if (canEditWord)
+                                      TextButton.icon(
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          if (word.isCustom) {
+                                            _openCreateWordSheet(
+                                              existing: word,
+                                              autoAppendBlankExample: true,
+                                            );
+                                          } else {
+                                            _openEditBuiltInWord(
+                                              word,
+                                              autoAppendBlankExample: true,
+                                            );
+                                          }
+                                        },
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: _kDeRot,
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.add_circle_outline_rounded,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Thêm ví dụ',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                                 const SizedBox(height: 8),
                                 for (final ex in word.examples)
@@ -987,19 +1715,37 @@ class _StudyTabState extends State<StudyTab>
                                 const SizedBox(height: 10),
 
                                 // Đánh dấu nhanh mức độ ghi nhớ (chỉ đổi khi bạn tự thao tác)
-                                Text(
-                                  mastery >= 3
-                                      ? 'Trạng thái hiện tại: Đã thuộc (cấp $mastery/5) — chỉ đổi khi bạn bấm:'
-                                      : (isDueFlag
-                                          ? 'Trạng thái hiện tại: Cần ôn — chỉ đổi khi bạn bấm:'
-                                          : 'Đánh dấu thủ công mức độ nhớ từ này:'),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: isDark
-                                        ? Colors.grey.shade400
-                                        : Colors.grey.shade600,
-                                  ),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        mastery >= 3
+                                            ? 'Trạng thái: Đã thuộc (cấp $mastery/5 — ${mastery >= 5 ? 'Thành thạo tối đa' : (mastery == 4 ? 'Nhớ vững' : 'Mới thuộc')})'
+                                            : (isDueFlag
+                                                ? 'Trạng thái: Cần ôn (cấp 0/5) — chỉ đổi khi bạn bấm:'
+                                                : (mastery > 0
+                                                    ? 'Trạng thái: Hơi nhớ (cấp $mastery/5) — chỉ đổi khi bạn bấm:'
+                                                    : 'Trạng thái: Chưa học — đánh dấu thủ công:')),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: isDark
+                                              ? Colors.grey.shade400
+                                              : Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () =>
+                                          _showMasteryLegendDialog(ctx),
+                                      icon: const Icon(
+                                        Icons.help_outline_rounded,
+                                        size: 18,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: 'Giải thích trạng thái & cấp 0–5',
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 8),
                                 Row(
@@ -1023,17 +1769,10 @@ class _StudyTabState extends State<StudyTab>
                                                 g,
                                               );
                                               setModalState(() {
-                                                mastery = g ==
-                                                        StudyReviewGrade
-                                                            .mastered
-                                                    ? 3
-                                                    : (g ==
-                                                            StudyReviewGrade
-                                                                .good
-                                                        ? 1
-                                                        : 0);
-                                                isDueFlag =
-                                                    g == StudyReviewGrade.again;
+                                                currentWp = currentWp.applyGrade(
+                                                  g,
+                                                  DateTime.now(),
+                                                );
                                               });
                                             },
                                             style: OutlinedButton.styleFrom(
@@ -1209,6 +1948,15 @@ class _StudyTabState extends State<StudyTab>
                               ],
                             ),
                           ),
+                          if (_canAdminEdit)
+                            IconButton(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openGrammarLessonEditor(existing: lesson);
+                              },
+                              icon: const Icon(Icons.edit_rounded, size: 20),
+                              tooltip: 'Admin sửa nội dung bài ngữ pháp',
+                            ),
                           IconButton(
                             onPressed: () => Navigator.pop(ctx),
                             icon: const Icon(Icons.close_rounded),
@@ -1484,7 +2232,7 @@ class _StudyTabState extends State<StudyTab>
                                               onPressed: () {
                                                 Navigator.pop(ctx);
                                                 _openAdminConfig(
-                                                  initialTab: 2,
+                                                  initialTab: 3,
                                                   focusGrammarLessonId:
                                                       lesson.id,
                                                 );
@@ -1754,7 +2502,7 @@ class _StudyTabState extends State<StudyTab>
     final masteredCount = widget.progress.masteredCount;
     final dueCount = widget.progress.dueCount(now);
     final grammarDone = widget.progress.completedGrammarIds.length;
-    final totalGrammar = GermanGrammarCatalog.lessons.length;
+    final totalGrammar = _allGrammarLessons.length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
@@ -2098,6 +2846,149 @@ class _StudyTabState extends State<StudyTab>
           const SizedBox(height: 10),
         ],
 
+        // Thanh Tìm nhanh & Sắp xếp Chủ đề (nhảy tức thì qua 46+ chủ đề)
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _openTopicPickerSheet,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.white,
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.grey.shade300,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.manage_search_rounded,
+                        size: 18,
+                        color: _kDeRot,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          activeTopic != null
+                              ? 'Chủ đề: ${activeTopic.title}'
+                              : 'Tìm nhanh chủ đề (${topics.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            PopupMenuButton<_TopicSort>(
+              tooltip: 'Sắp xếp chủ đề',
+              initialValue: _topicSort,
+              onSelected: (next) {
+                SoundFeedbackService.instance.playPop();
+                setState(() => _topicSort = next);
+              },
+              itemBuilder: (context) => [
+                for (final s in _TopicSort.values)
+                  PopupMenuItem<_TopicSort>(
+                    value: s,
+                    child: Row(
+                      children: [
+                        Icon(
+                          _topicSort == s
+                              ? Icons.check_circle_rounded
+                              : Icons.swap_vert_rounded,
+                          size: 17,
+                          color: _topicSort == s
+                              ? _kDeRot
+                              : Colors.grey.shade500,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: _topicSort == s
+                                  ? FontWeight.w900
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Container(
+                height: 39,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: _topicSort != _TopicSort.curriculum
+                      ? _kDeSchwarz
+                      : (isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : Colors.white),
+                  border: Border.all(
+                    color: _topicSort != _TopicSort.curriculum
+                        ? _kDeGold
+                        : (isDark
+                            ? Colors.white.withValues(alpha: 0.12)
+                            : Colors.grey.shade300),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.swap_vert_rounded,
+                      size: 17,
+                      color: _topicSort != _TopicSort.curriculum
+                          ? _kDeGold
+                          : _kDeRot,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Xếp CĐ',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _topicSort != _TopicSort.curriculum
+                            ? _kDeGold
+                            : (isDark
+                                ? Colors.grey.shade200
+                                : Colors.grey.shade800),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
         // Carousel chọn Chủ đề tiếng Đức A1–C2 (46 chủ đề sẵn + Chủ đề thủ công)
         SizedBox(
           height: 118,
@@ -2177,14 +3068,22 @@ class _StudyTabState extends State<StudyTab>
                     ),
                   ),
                   if (activeTopic != null &&
-                      activeTopic.isCustom &&
-                      widget.onUpdateCustomTopic != null)
+                      ((activeTopic.isCustom &&
+                              widget.onUpdateCustomTopic != null) ||
+                          (!activeTopic.isCustom && _canAdminEdit)))
                     IconButton(
-                      onPressed: () =>
-                          _openCreateTopicSheet(existing: activeTopic),
+                      onPressed: () {
+                        if (activeTopic.isCustom) {
+                          _openCreateTopicSheet(existing: activeTopic);
+                        } else {
+                          _openEditBuiltInTopic(activeTopic);
+                        }
+                      },
                       icon: const Icon(Icons.edit_rounded, size: 18),
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Sửa chủ đề thủ công',
+                      tooltip: activeTopic.isCustom
+                          ? 'Sửa chủ đề thủ công'
+                          : 'Admin sửa chủ đề có sẵn',
                     ),
                 ],
               ),
@@ -2726,7 +3625,8 @@ class _StudyTabState extends State<StudyTab>
                               ),
                             ),
                           ),
-                          if (word.isCustom) ...[
+                          if (word.isCustom ||
+                              widget.adminConfig.hasWordOverride(word.id)) ...[
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 6,
@@ -2736,9 +3636,9 @@ class _StudyTabState extends State<StudyTab>
                                 borderRadius: BorderRadius.circular(99),
                                 color: _kDeGoldDeep.withValues(alpha: 0.18),
                               ),
-                              child: const Text(
-                                'Tự tạo',
-                                style: TextStyle(
+                              child: Text(
+                                word.isCustom ? 'Tự tạo' : 'Đã sửa',
+                                style: const TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w900,
                                   color: _kDeGoldDeep,
@@ -3284,7 +4184,7 @@ class _StudyTabState extends State<StudyTab>
   // ===========================================================================
 
   Widget _buildGrammarCourseView(bool isDark) {
-    final allInLevel = GermanGrammarCatalog.lessonsForLevel(_selectedLevel);
+    final allInLevel = _grammarLessonsForLevel(_selectedLevel);
     final completedInScope = allInLevel
         .where((l) => widget.progress.isGrammarCompleted(l.id))
         .length;
@@ -3321,7 +4221,7 @@ class _StudyTabState extends State<StudyTab>
               ),
               const SizedBox(height: 4),
               Text(
-                'Trọn bộ 27 chuyên đề từ căn bản đến thành thạo C2 (162 câu bài tập chấm điểm ngay) kèm bảng chia trực quan & ví dụ phát âm.',
+                'Trọn bộ ${_allGrammarLessons.length} chuyên đề từ căn bản đến thành thạo C2 kèm bảng chia trực quan, ví dụ phát âm & mini-quiz chấm điểm ngay.',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
@@ -3345,6 +4245,25 @@ class _StudyTabState extends State<StudyTab>
           ),
         ),
         const SizedBox(height: 10),
+        if (_canAdminEdit) ...[
+          FilledButton.icon(
+            onPressed: () => _openGrammarLessonEditor(),
+            style: FilledButton.styleFrom(
+              backgroundColor: _kDeSchwarz,
+              foregroundColor: _kDeGold,
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            label: Text(
+              'Admin thêm bài Ngữ pháp mới (Bài ${_allGrammarLessons.length + 1})',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
 
         // Tìm kiếm + Sắp xếp Ngữ pháp
         Row(
@@ -3625,6 +4544,29 @@ class _StudyTabState extends State<StudyTab>
                           ),
                         ),
                       ),
+                      if (lesson.isCustom ||
+                          widget.adminConfig
+                              .hasGrammarLessonOverride(lesson.id)) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(99),
+                            color: _kDeGoldDeep.withValues(alpha: 0.16),
+                          ),
+                          child: Text(
+                            lesson.isCustom ? 'Tự tạo' : 'Đã sửa',
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              color: _kDeGoldDeep,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       if (done)
                         const Icon(
                           Icons.check_circle_rounded,

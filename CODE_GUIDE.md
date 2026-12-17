@@ -1,4 +1,4 @@
-# LifeLog v1.4.0 — Tài liệu Hướng dẫn Mã nguồn & Chức năng Code (`CODE_GUIDE.md`)
+# LifeLog v1.5.0 — Tài liệu Hướng dẫn Mã nguồn & Chức năng Code (`CODE_GUIDE.md`)
 
 Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng file code, luồng dữ liệu **UI ↔ Repository ↔ Cloud Firestore / LocalMediaStore**, hệ thống phân quyền **3 cấp Admin** và cách mở rộng thêm tính năng mới trong **LifeLog**.
 
@@ -35,7 +35,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 ### 2.3. Thư mục `lib/models/` — Mô hình Dữ liệu
 | File | Lớp chính & Vai trò |
 | :--- | :--- |
-| `gamification_model.dart` | `GamificationSummary`, `ActivityAntiSpamGuard`: Tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng, chuỗi **Streak** + Khiên băng, bảo toàn XP khi xóa (`computeLiveXp`, `computeDeletedXpDelta` + `bankedXp`) và bộ lọc chống spam Hoạt động `+1` (cooldown 60s, giới hạn 10 lần/ngày, trần XP 3/hoạt động/ngày & 12/ngày toàn app). |
+| `gamification_model.dart` | `AppSystemRulesConfig`, `GamificationSummary`, `ActivityAntiSpamGuard`: Quy tắc hệ thống toàn app do Admin chỉnh (XP 8 nguồn, Khiên băng, nhắc sao lưu, email/tagline); tính cấp độ **1..100**, **8 bậc Danh hiệu**, tiến độ EXP cầu vồng, chuỗi **Streak** + Khiên băng, bảo toàn XP khi xóa (`computeLiveXp`, `computeDeletedXpDelta` + `bankedXp`) và bộ lọc chống spam Hoạt động `+1`. |
 | `quote_model.dart` | `QuoteModel`: Câu truyền cảm hứng cá nhân/hệ thống có trường `explanation` (lời giải thích ẩn), `isStarred` (đánh dấu sao) và `deletedAt` / `isDeleted` (xóa mềm lần 1). |
 | `daily_todo_model.dart` | `DailyTodoModel`: Việc cần làm theo từng ngày `targetDate`. |
 | `activity_model.dart` | `ActivityModel`, `ActivityLogModel`, `ActivityWithStats`: Hoạt động `+1` và bộ đếm Tuần / Tháng / Năm / Tổng. |
@@ -47,7 +47,7 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `future_letter_model.dart` | `FutureLetterModel`: Thư gửi Tương lai kèm hàm kiểm tra quy tắc niêm phong (`canEdit`, `canRead`, `canDelete`, `isDelivered`, `remainingEditDays`). |
 | `permanent_note_model.dart` | `PermanentNoteSectionModel` (hỗ trợ `sortOrder` kéo-thả & tạo mới hiện đầu), `NoteMediaAttachment`, `PermanentNoteModel` (`isStarred`, `extraContent` & ảnh/video đính kèm). |
 | `life_goal_model.dart` | `LifeGoalSectionModel` (hỗ trợ `sortOrder` kéo-thả & tạo mới hiện đầu), `LifeGoalCategory` (`year`, `shortTerm`, `lifetime`), `LifeGoalStep`, `LifeGoalModel` (`isStarred` & checklist chặng thực hiện). |
-| `study_model.dart` | `GermanCefrLevel` (`A1–C2`), `GermanArticle` (`der/die/das`), `StudyWordType`, `GermanTopic` (hỗ trợ `isCustom`), `GermanVocabWord` (hỗ trợ `isCustom` + nhiều câu ghép `examples`), `GermanWordProgress` (SRS 1–30 ngày), `GermanGrammarLesson`, `GermanStudyAdminConfig` + `AdminStudyQuizQuestion`, `GermanStudyProgress`, `StudyPracticeSessionModel`. |
+| `study_model.dart` | `GermanCefrLevel` (`A1–C2`), `GermanArticle` (`der/die/das`), `StudyWordType`, `GermanTopic`, `GermanVocabWord`, `GermanWordProgress` (SRS 0–5 cấp + `recordGameAttempt` không tự đổi trạng thái thủ công), `GermanGrammarLesson`, `GermanStudyAdminConfig` (CMS toàn diện: `wordOverrides`, `hiddenWordIds`, `topicOverrides`, `hiddenTopicIds`, `grammarLessonOverrides`, `customGrammarLessons`, `hiddenGrammarLessonIds`, `resolveTopics/Words/GrammarLessons`, `toJsonMap`) + `AdminStudyQuizQuestion`, `GermanStudyProgress`, `StudyPracticeSessionModel`. |
 | `moment_model.dart` | `MomentModel`: Bài đăng Khoảnh khắc đa ảnh và bộ sắp xếp mới nhất / cũ nhất. |
 | `social_model.dart` | `UserRole` (3 cấp RBAC), `ManagedAccountModel`, `PublicProfileModel`, `FriendshipModel`, `FriendMessageModel` (hỗ trợ Thư hẹn ngày `deliverDate` + Gợi ý hoạt động), `DisciplineGroupModel` (Nhóm thử thách kỷ luật & tính Streak nhóm), `SystemAnnouncementModel` (Thông báo đỏ). |
 
@@ -69,13 +69,13 @@ Tài liệu này mô tả chi tiết cấu trúc dự án, vai trò của từng
 | `screens/eisenhower/eisenhower_tab.dart` | Tab 2 (Ma trận Eisenhower): lưới 4 góc phần tư, tạo/sửa/hoàn thành mục tiêu. |
 | `screens/journal/journal_tab.dart` | Tab 3 (Nhật ký): Cuốn tập kẻ ngang + Xem nhiều ngày, Thư gửi Tương lai, Ghi chú Vĩnh viễn (Phần kéo-thả sắp xếp, tìm kiếm cụm chính xác, lọc, sắp xếp, sao ⭐ + ảnh/video) và Mục tiêu (Phần kéo-thả sắp xếp, tìm kiếm cụm chính xác, sắp xếp, sao ⭐, lọc + checklist chặng); nội dung chữ Nhật ký / Ghi chú / Mục tiêu được pha nhẹ sắc màu chủ đạo riêng (`_tintedSectionInk`). |
 | `screens/journal/future_mailbox_sheet.dart` | Popup **Hộp thư & Thông báo** mở từ Header: 5 kênh (*Tất cả, Thư tương lai, Hệ thống đỏ, Tin nhắn bạn bè, Lưu trữ*), hỗ trợ **Đã xem hết**, tick đã xem từng thư & xóa khỏi hộp thư cá nhân. |
-| `screens/study/{study_tab,study_practice_sheet,study_custom_editor_sheet,study_admin_config_sheet}.dart` | Tab 4 (Học Tiếng Đức — chủ đề Quốc kỳ Đức **Schwarz · Rot · Gold** có hiệu ứng): Giáo trình **A1→C2 (46 chủ đề, 1.020 từ vựng** ưu tiên Đời sống & Công nghệ) + **thêm Chủ đề & Từ vựng thủ công** nhiều câu ghép/ví dụ, sắp xếp 6 kiểu & lọc 14 tiêu chí, **Đấu trường 6 chế độ chơi** (gồm **Điền từ vào câu**, 8 phạm vi ôn tập, Săn mạo từ tự bù đủ 15 câu, vòng xoay không lặp từ đúng) + **Quản trị Admin chỉnh luật Game, Câu hỏi Thử thách riêng & Câu hỏi 27 bài Ngữ pháp (162 câu)**. |
+| `screens/study/{study_tab,study_practice_sheet,study_custom_editor_sheet,study_admin_config_sheet}.dart` | Tab 4 (Học Tiếng Đức — chủ đề Quốc kỳ Đức **Schwarz · Rot · Gold** có hiệu ứng): Giáo trình **A1→C2 (46+ chủ đề, 1.020+ từ vựng)** + tìm/sắp xếp nhanh chủ đề + thêm thủ công + Admin sửa/thêm ví dụ trực tiếp cho mọi từ/chủ đề/bài ngữ pháp có sẵn, chú giải 4 trạng thái & cấp 0–5, **Đấu trường 6 chế độ chơi** & **Studio CMS 5 tab (Luật Game, Từ vựng, Chủ đề, Ngữ pháp, Thử thách & Nhập/Xuất JSON)**. |
 | `screens/metrics/metrics_tab.dart` | Tab 4 (Chỉ số): danh sách chỉ số, thẻ BMI và biểu đồ đường Bezier. |
 | `screens/moments/moments_tab.dart` | Tab 5 (Khoảnh khắc): chọn/chụp nhiều ảnh gốc HD, chế độ Feed vuốt ngang & Grid 3/4/5 ô, xem phóng to toàn màn hình. |
 | `screens/calendar/calendar_tab.dart` | Tab 6 (Lịch): lịch Âm–Dương VN, nhảy nhanh tới ngày bất kỳ, sao ⭐, bảng quản trị ngày lễ cho Admin. |
 | `screens/friends/friends_tab.dart` | Tab 7 (Bạn bè): tìm/kết bạn `@username`, **Thử thách Nhóm Kỷ luật** (tạo nhóm, check-in `+1`, streak, nhắc nhẹ, mời thêm bạn), gửi **Thư thường / Thư Hẹn Ngày** và **Gợi ý hoạt động**. |
-| `screens/admin/admin_tab.dart` | Tab 8 (Admin — chỉ hiện với Admin/Super Admin, đặt trước Thống kê): soạn & phát **Thông báo Hệ thống màu đỏ**, thống kê & quản lý **3 cấp phân quyền tài khoản**. |
-| `screens/stats/stats_tab.dart` | Tab cuối cùng (Thống kê All): biểu đồ cột 12 tháng, ngày tích cực và thẻ KPI 7 nguồn kỷ luật. |
+| `screens/admin/{admin_tab,app_cms_studio_sheet}.dart` | Tab 9 (Admin — chỉ hiện với Admin/Super Admin, đặt trước Thống kê): soạn & phát **Thông báo Hệ thống màu đỏ**, mở **Studio CMS Tiếng Đức 5 tab**, mở **Bảng Quy tắc Hệ thống Toàn App** (`AppSystemRulesConfig`), thống kê & quản lý **3 cấp phân quyền tài khoản**. |
+| `screens/stats/stats_tab.dart` | Tab cuối cùng (Thống kê All): biểu đồ 12 tháng đa nguồn (**Hoạt động +1 ↔ Toàn app 8 nguồn** + chi tiết từng tháng), **Thống kê Học Tiếng Đức A1–C2**, **Nhịp điệu Tuần T2–CN & Hiệu suất Kỷ luật**, Lịch nhiệt Cảm xúc 30 ngày, Bảng tổng kết Hoạt động chuẩn 100% và LifeLog Wrapped. |
 | `screens/settings/settings_screen.dart` | Trang Cài đặt: xem/đổi Avatar toàn màn hình, sửa Tên & Username (khóa 7 ngày), xác thực Email, đổi/đặt/quên mật khẩu, Hình nền app, Dark Mode và Xuất/Nhập sao lưu. |
 
 ### 2.6. Thư mục `lib/widgets/` — Thành phần UI Tái sử dụng

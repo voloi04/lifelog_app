@@ -127,12 +127,14 @@ class BackupService {
     required DateTime firstSeenAt,
     DateTime? snoozeUntil,
     DateTime? now,
+    int reminderIntervalDays = kReminderIntervalDays,
   }) {
     final current = now ?? DateTime.now();
     final ref = lastBackupAt ?? firstSeenAt;
     final rawDays = current.difference(ref).inDays;
     final days = rawDays < 0 ? 0 : rawDays;
-    final isOverdue = days >= kReminderIntervalDays;
+    final safeInterval = reminderIntervalDays.clamp(7, 180);
+    final isOverdue = days >= safeInterval;
     final isSnoozed = snoozeUntil != null && current.isBefore(snoozeUntil);
     return BackupReminderStatus(
       lastBackupAt: lastBackupAt,
@@ -149,6 +151,7 @@ class BackupService {
   static Future<BackupReminderStatus> loadReminderStatus(
     String uid, {
     DateTime? now,
+    int reminderIntervalDays = kReminderIntervalDays,
   }) async {
     final current = now ?? DateTime.now();
     final prefs = await SharedPreferences.getInstance();
@@ -167,6 +170,7 @@ class BackupService {
       firstSeenAt: firstSeen,
       snoozeUntil: snoozeUntil,
       now: current,
+      reminderIntervalDays: reminderIntervalDays,
     );
   }
 

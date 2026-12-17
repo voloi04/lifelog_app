@@ -107,6 +107,12 @@ class LifeLogRepository {
   DocumentReference<Map<String, dynamic>> get _systemStudyAdminConfigDoc =>
       _db.collection('study_system_config').doc('default');
 
+  DocumentReference<Map<String, dynamic>> get _userAppRulesDoc =>
+      _studyStateCol.doc('app_rules');
+
+  DocumentReference<Map<String, dynamic>> get _systemAppRulesDoc =>
+      _db.collection('study_system_config').doc('app_rules');
+
   CollectionReference<Map<String, dynamic>> get _studyCustomTopicsCol =>
       _userDoc.collection('study_custom_topics');
 
@@ -3136,6 +3142,37 @@ class LifeLogRepository {
     } catch (_) {}
   }
 
+  /// Theo dõi Quy tắc Hệ thống toàn app (XP 8 nguồn, Khiên băng, Nhắc sao lưu, Liên hệ Admin).
+  Stream<AppSystemRulesConfig> watchAppSystemRules() {
+    return _userAppRulesDoc.snapshots().asyncMap((userSnap) async {
+      try {
+        final sysSnap = await _systemAppRulesDoc.get();
+        if (sysSnap.exists && sysSnap.data() != null) {
+          return AppSystemRulesConfig.fromMap(sysSnap.data());
+        }
+      } catch (_) {}
+      if (userSnap.exists && userSnap.data() != null) {
+        return AppSystemRulesConfig.fromMap(userSnap.data());
+      }
+      return AppSystemRulesConfig.defaults;
+    });
+  }
+
+  Stream<AppSystemRulesConfig?> watchSystemAppSystemRules() {
+    return _systemAppRulesDoc.snapshots().map((snap) {
+      if (!snap.exists || snap.data() == null) return null;
+      return AppSystemRulesConfig.fromMap(snap.data());
+    });
+  }
+
+  Future<void> saveAppSystemRules(AppSystemRulesConfig rules) async {
+    final payload = rules.toMap();
+    await _userAppRulesDoc.set(payload);
+    try {
+      await _systemAppRulesDoc.set(payload);
+    } catch (_) {}
+  }
+
   /// Theo dõi quỹ XP vĩnh viễn đã bảo lưu khi xóa dữ liệu cũ (`users/{uid}.bankedXp`),
   /// bảo đảm xóa mục tiêu / nhật ký / việc làm cũ không bao giờ làm tụt XP hoặc rớt Cấp.
   Stream<int> watchBankedXp() {
@@ -3200,6 +3237,7 @@ class LifeLogRepository {
     List<StudyPracticeSessionModel> allStudySessions =
         const <StudyPracticeSessionModel>[],
     int bankedXp = 0,
+    AppSystemRulesConfig rules = AppSystemRulesConfig.defaults,
   }) {
     final completedTodos = allTodos.where((t) => t.isCompleted).toList();
     final completedGoals = allGoals.where((g) => g.isCompleted).toList();
@@ -3215,6 +3253,7 @@ class LifeLogRepository {
       momentsCount: allMoments.length,
       completedLifeGoalsCount: completedLifeGoals.length,
       allStudySessions: allStudySessions,
+      rules: rules,
     );
     final int totalXp = liveXp + (bankedXp > 0 ? bankedXp : 0);
 
@@ -3263,6 +3302,7 @@ class LifeLogRepository {
     return GamificationSummary.compute(
       totalXp: totalXp,
       activeDateSet: activeDates,
+      rules: rules,
     );
   }
 

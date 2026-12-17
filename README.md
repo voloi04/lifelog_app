@@ -1,10 +1,25 @@
-# LifeLog v1.4.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc, Học Tiếng Đức A1–C2 & Kết nối Bạn bè
+# LifeLog v1.5.0 — Ứng dụng Kỷ luật Cá nhân, Nhật ký Cảm xúc, Học Tiếng Đức A1–C2 (Admin CMS Tự chủ) & Thống kê Toàn diện
 
 > **LifeLog** là ứng dụng đa nền tảng (**Android & Web**) xây dựng bằng **Flutter + Firebase**, sử dụng font mặc định **Quicksand** cùng **7 bộ Font chữ tiếng Việt offline** (*Quicksand, Nunito Sans, JetBrains Mono, Plus Jakarta Sans, Lora, Lexend, Be Vietnam Pro*) kết hợp bảng màu **Baby Blue · PANTONE 2027 Aqua Splash (`#85CED1`) · Cute Pink** và **Quốc kỳ Đức (`Schwarz · Rot · Gold`)** cho không gian học tập, giúp bạn xây dựng kỷ luật mỗi ngày, học **Tiếng Đức chuyên nghiệp A1 → C2**, sưu tầm **44 Huy hiệu Thành tựu & 10 Huy hiệu Ẩn**, viết nhật ký/ghi chú/thư với **trình định dạng kiểu Word (20 màu + 16 triệu màu)**, nghe giọng nói TTS, xuất **LifeLog Wrapped** (Sáng & Tối) và đồng hành cùng bạn bè qua **Nhóm Thử thách Kỷ luật**.
 
 ---
 
-## Điểm nổi bật trên phiên bản v1.4.0
+## Điểm nổi bật trên phiên bản v1.5.0
+
+- **Sửa lỗi Trung tâm tính năng (`Module Hub`)**: Khắc phục hoàn toàn lỗi lệch nhãn thông số và ô xám lỗi trên thẻ thứ 10 (*Thống kê All*) do thiếu nhãn của *Học Tiếng Đức*; ánh xạ an toàn theo định danh phân khu cho đủ cả 10 phân khu.
+- **Hệ thống Quản trị CMS Tự chủ 100% cho Admin (Học Tiếng Đức & Toàn App — không cần lập trình lại)**:
+  - **Admin chỉnh sửa & thêm ví dụ trực tiếp cho MỌI từ vựng có sẵn (`1.020+ từ`)**: Mở bất kỳ từ nào → chạm nút bút chì hoặc **`+ Thêm ví dụ`** để sửa nghĩa, giải thích, thêm không giới hạn câu ghép/ví dụ, ẩn từ hoặc khôi phục về bản gốc.
+  - **Tìm & Sắp xếp nhanh Chủ đề**: Thanh **`Tìm nhanh chủ đề`** mở popup tìm tức thì qua 46+ chủ đề theo tiếng Việt/Đức/CEFR (Admin bấm bút chì sửa mọi chủ đề có sẵn ngay trong danh sách), kèm 5 kiểu sắp xếp chủ đề (*Giáo trình, A → Z, Nhiều từ nhất, Ưu tiên chưa thuộc, Đã thuộc cao nhất*).
+  - **Studio CMS Tiếng Đức 5 Tab + Nhập/Xuất JSON hàng loạt**: Quản lý tập trung *Luật 6 Game*, *1.020+ Từ vựng*, *46+ Chủ đề*, *27+ Bài Ngữ pháp* (sửa toàn bộ lý thuyết + mini-quiz & **tạo thêm Bài Ngữ pháp mới Bài 28+**), *Bộ câu hỏi Thử thách* và **Sao chép / Dán JSON** để nhập nhanh hàng chục từ mới kèm ví dụ hoặc sao lưu cấu hình CMS.
+  - **Bảng Quy tắc Hệ thống Toàn App (`AppSystemRulesConfig`)**: Admin tự chỉnh điểm XP của cả **8 nguồn kỷ luật**, nhịp tặng **Khiên băng** & trần khiên, chu kỳ **nhắc sao lưu JSON**, email liên hệ Admin & khẩu hiệu hiển thị trong Cài đặt.
+  - **Chú giải 4 Trạng thái & 6 Cấp độ ghi nhớ (`0 → 5`)**: Nút `?` ngay bên cạnh trạng thái ghi nhớ trong chi tiết từ giải thích rõ *Chưa học*, *Cần ôn (0/5)*, *Hơi nhớ (1/5–2/5)* và *Đã thuộc (3/5 Mới thuộc → 4/5 Nhớ vững → 5/5 Thành thạo tối đa)*.
+- **Sửa lỗi Tần suất hoạt động & Mở rộng mạnh trang `Thống kê All`**:
+  - **Biểu đồ 12 tháng đa nguồn & Chi tiết tháng**: Bổ sung nút chuyển **`Hoạt động (+1)` ↔ `Toàn app (8 nguồn)`**, chống tràn cột ở cỡ chữ 120% (`LayoutBuilder`), và khi chạm vào bất kỳ cột tháng `T1–T12` sẽ hiện khung phân tích chi tiết số ngày tích cực + từng nhóm kỷ luật của tháng đó.
+  - **Sửa chuẩn mẫu số `%` Bảng tổng kết Hoạt động**: Chia đúng theo tổng lượt của các hoạt động đang theo dõi (tổng chia đúng 100%, hiển thị tách bạch lượt từ hoạt động đã lưu trữ/xóa nếu có).
+  - **Thống kê Học Tiếng Đức (`A1 → C2`) chuyên sâu**: 4 KPI (Từ đã thuộc + phân bổ Cấp 3/4/5, Cần ôn & Đánh sao, Tiến độ Ngữ pháp, Số phiên & Độ chính xác `%`), 6 thanh tiến độ Goethe CEFR `A1–C2`, cùng kỷ lục & số ván của cả 6 chế độ chơi.
+  - **Nhịp điệu Tuần (`T2 → CN`) & Hiệu suất Kỷ luật**: Biểu đồ 7 ngày trong tuần tìm ra ngày phong độ cao nhất, cường độ lượt/ngày tích cực và 3 thanh tỷ lệ hoàn thành (Việc cần làm, Ma trận Q1–Q4, Lộ trình Mục tiêu lớn).
+
+### Các tính năng cốt lõi kế thừa từ v1.4.0
 
 - **Kho Câu truyền cảm hứng (Tìm kiếm cụm chính xác, Đánh dấu sao, Xoay vòng mỗi ngày & Giọng nói TTS)**:
   - **Xoay vòng 1 câu mỗi ngày không trùng lặp**: Tự động rút 1 câu mới mỗi ngày cho tới khi xuất hiện đủ toàn bộ kho rồi mới xáo trộn chu kỳ tiếp theo (không lặp liền ngày hôm trước).
@@ -85,10 +100,10 @@
 - Lập **Nhóm Thử thách Kỷ luật** check-in chung hằng ngày kèm minh chứng ảnh/video **100% gốc HD**, gửi **Thư hẹn ngày** & **Gợi ý Hoạt động** 1 chạm; `shared_media` lưu dạng binary `Blob` tối ưu và **tự xóa hẳn trên Firestore khi cả 2 bên xóa thư** hoặc khi xóa nhóm.
 
 ### 9. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
-- **Trung tâm Quản trị Admin** *(chỉ hiển thị với tài khoản Admin)*: Bảo vệ 2 lớp (UI & Cloud Firestore Rules) để phát Thông báo Hệ thống màu đỏ, **quản trị Trò chơi & Câu hỏi Học Tiếng Đức**, quản lý vai trò tài khoản và xử lý thư hỗ trợ người dùng.
+- **Trung tâm Quản trị Admin** *(chỉ hiển thị với tài khoản Admin)*: Bảo vệ 2 lớp (UI & Cloud Firestore Rules) để phát Thông báo Hệ thống màu đỏ, mở **Studio CMS Tiếng Đức 5 tab** (sửa 1.020+ từ/ví dụ, 46+ chủ đề, 27+ bài ngữ pháp, luật game, Nhập/Xuất JSON), mở **Bảng Quy tắc Hệ thống Toàn App (XP · Khiên băng · Sao lưu)**, quản lý vai trò tài khoản và xử lý thư hỗ trợ người dùng.
 
 ### 10. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
-- **Thống kê All**: Biểu đồ 12 tháng, **Lịch nhiệt Cảm xúc (30 ngày)** hiển thị cảm xúc chủ đạo mỗi ngày, và **LifeLog Wrapped** (Sáng/Tối).
+- **Thống kê All**: Biểu đồ 12 tháng (**Hoạt động +1 ↔ Toàn app 8 nguồn** + chi tiết từng tháng), **Thống kê Học Tiếng Đức A1–C2**, **Nhịp điệu Tuần T2–CN & Hiệu suất Kỷ luật**, **Lịch nhiệt Cảm xúc (30 ngày)** hiển thị cảm xúc chủ đạo mỗi ngày, bảng tổng kết Hoạt động chuẩn 100% và **LifeLog Wrapped** (Sáng/Tối).
 - **Thanh tiêu đề**: Chọn ngày nhanh, Hộp thư thông báo, **Kính lúp Tìm kiếm toàn app** và Avatar mở Cài đặt.
 - **Cài đặt**: Hồ sơ Lý lịch cá nhân, Đổi Avatar/Username, Xác thực Email & Mật khẩu, Hình nền & Dark Mode, Tùy chỉnh giờ nhắc & Âm thanh phản hồi, Khóa PIN + Vân tay, **Hướng dẫn sử dụng chi tiết**, Xuất/Nhập sao lưu JSON (`Downloads/LifeLog`), Đặt lại dữ liệu (`RESET`) và thông tin Admin (`17vovanloi@gmail.com`).
 
@@ -112,7 +127,7 @@ flutter pub get
 flutter run -d chrome
 flutter run
 
-# 3. Kiểm tra phân tích tĩnh & toàn bộ 67 bài test
+# 3. Kiểm tra phân tích tĩnh & toàn bộ bài test
 dart analyze
 flutter test
 

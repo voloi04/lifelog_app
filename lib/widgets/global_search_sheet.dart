@@ -141,6 +141,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   required List<CalendarEventModel> calendarEvents,
   List<GermanTopic> customGermanTopics = const <GermanTopic>[],
   List<GermanVocabWord> customGermanWords = const <GermanVocabWord>[],
+  GermanStudyAdminConfig studyAdminConfig = GermanStudyAdminConfig.defaults,
 }) {
   if (_normalizeSearchPhrase(query).isEmpty) return const <GlobalSearchHit>[];
 
@@ -423,12 +424,14 @@ List<GlobalSearchHit> runGlobalAppSearch({
     }
   }
 
-  // 10. Học Tiếng Đức — 1.020 từ vựng CEFR A1–C2 + Từ thủ công & 27 bài Ngữ pháp (Tab 3)
-  final allStudyTopics = GermanCurriculum.allTopicsWith(customGermanTopics);
+  // 10. Học Tiếng Đức — 1.020+ từ vựng CEFR A1–C2 (áp dụng CMS Admin) + Từ thủ công & Ngữ pháp (Tab 3)
+  final allStudyTopics =
+      studyAdminConfig.resolveTopics(GermanCurriculum.topics, customGermanTopics);
   final topicTitleById = <String, String>{
     for (final t in allStudyTopics) t.id: t.title,
   };
-  for (final w in GermanCurriculum.allWordsWith(customGermanWords)) {
+  for (final w
+      in studyAdminConfig.resolveWords(GermanCurriculum.words, customGermanWords)) {
     final topicName = topicTitleById[w.topicId] ?? 'Tiếng Đức';
     if (matchesPhrase([
       w.word,
@@ -464,7 +467,8 @@ List<GlobalSearchHit> runGlobalAppSearch({
       );
     }
   }
-  for (final lesson in GermanGrammarCatalog.lessons) {
+  for (final lesson
+      in studyAdminConfig.resolveGrammarLessons(GermanGrammarCatalog.lessons)) {
     if (matchesPhrase([
       lesson.title,
       lesson.germanTitle,
@@ -508,6 +512,7 @@ Future<void> showGlobalSearchSheet({
   required List<CalendarEventModel> calendarEvents,
   List<GermanTopic> customGermanTopics = const <GermanTopic>[],
   List<GermanVocabWord> customGermanWords = const <GermanVocabWord>[],
+  GermanStudyAdminConfig studyAdminConfig = GermanStudyAdminConfig.defaults,
   required void Function(int tabIndex, {String? isoDate, bool openMailbox})
       onNavigateToHit,
 }) {
@@ -533,6 +538,7 @@ Future<void> showGlobalSearchSheet({
       calendarEvents: calendarEvents,
       customGermanTopics: customGermanTopics,
       customGermanWords: customGermanWords,
+      studyAdminConfig: studyAdminConfig,
       onNavigateToHit: onNavigateToHit,
     ),
   );
@@ -554,6 +560,7 @@ class _GlobalSearchSheet extends StatefulWidget {
     required this.calendarEvents,
     required this.customGermanTopics,
     required this.customGermanWords,
+    required this.studyAdminConfig,
     required this.onNavigateToHit,
   });
 
@@ -571,6 +578,7 @@ class _GlobalSearchSheet extends StatefulWidget {
   final List<CalendarEventModel> calendarEvents;
   final List<GermanTopic> customGermanTopics;
   final List<GermanVocabWord> customGermanWords;
+  final GermanStudyAdminConfig studyAdminConfig;
   final void Function(int tabIndex, {String? isoDate, bool openMailbox})
       onNavigateToHit;
 
@@ -660,6 +668,7 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
       calendarEvents: widget.calendarEvents,
       customGermanTopics: widget.customGermanTopics,
       customGermanWords: widget.customGermanWords,
+      studyAdminConfig: widget.studyAdminConfig,
     );
 
     final filteredHits = _selectedCat == SearchResultCategory.all

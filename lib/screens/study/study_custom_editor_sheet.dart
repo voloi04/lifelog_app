@@ -10,11 +10,14 @@ const Color _kCustomDeSchwarz = Color(0xFF14161A);
 const Color _kCustomDeRot = Color(0xFFDC2626);
 const Color _kCustomDeGold = Color(0xFFFACC15);
 
-/// Mở bảng tạo hoặc chỉnh sửa **Chủ đề Tiếng Đức thủ công** (`A1 → C2`).
+/// Mở bảng tạo hoặc chỉnh sửa **Chủ đề Tiếng Đức** (`A1 → C2`) — hỗ trợ cả chủ đề thủ công lẫn Admin tùy chỉnh chủ đề có sẵn.
 Future<void> showCustomGermanTopicSheet({
   required BuildContext context,
   GermanTopic? existing,
   GermanCefrLevel initialLevel = GermanCefrLevel.a1,
+  bool isBuiltInOverride = false,
+  String deleteLabel = 'Xóa',
+  Future<void> Function()? onResetToDefault,
   required Future<void> Function(GermanTopic topic) onSave,
   Future<void> Function(String topicId)? onDelete,
 }) {
@@ -66,7 +69,9 @@ Future<void> showCustomGermanTopicSheet({
                           child: Text(
                             existing == null
                                 ? 'Thêm Chủ đề Tiếng Đức thủ công'
-                                : 'Chỉnh sửa Chủ đề thủ công',
+                                : (isBuiltInOverride
+                                    ? 'Admin tùy chỉnh Chủ đề có sẵn'
+                                    : 'Chỉnh sửa Chủ đề thủ công'),
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
@@ -176,13 +181,36 @@ Future<void> showCustomGermanTopicSheet({
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: _kCustomDeRot,
                                       ),
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
+                                      icon: Icon(
+                                        isBuiltInOverride
+                                            ? Icons.visibility_off_rounded
+                                            : Icons.delete_outline_rounded,
                                         size: 18,
                                       ),
-                                      label: const Text('Xóa'),
+                                      label: Text(deleteLabel),
                                     ),
                                     const SizedBox(width: 10),
+                                  ],
+                                  if (onResetToDefault != null) ...[
+                                    OutlinedButton.icon(
+                                      onPressed: saving
+                                          ? null
+                                          : () async {
+                                              setModalState(
+                                                () => saving = true,
+                                              );
+                                              await onResetToDefault();
+                                              if (ctx.mounted) {
+                                                Navigator.pop(ctx);
+                                              }
+                                            },
+                                      icon: const Icon(
+                                        Icons.restore_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Về gốc'),
+                                    ),
+                                    const SizedBox(width: 8),
                                   ],
                                   Expanded(
                                     child: FilledButton.icon(
@@ -213,7 +241,7 @@ Future<void> showCustomGermanTopicSheet({
                                                         : descCtrl.text.trim(),
                                                 iconKey: iconKey,
                                                 colorHex: colorHex,
-                                                isCustom: true,
+                                                isCustom: !isBuiltInOverride,
                                               );
                                               SoundFeedbackService.instance
                                                   .playTing();
@@ -264,7 +292,7 @@ Future<void> showCustomGermanTopicSheet({
   });
 }
 
-/// Mở bảng thêm hoặc chỉnh sửa **Từ vựng Tiếng Đức thủ công**
+/// Mở bảng thêm hoặc chỉnh sửa **Từ vựng Tiếng Đức** (cả từ thủ công lẫn Admin chỉnh sửa / thêm ví dụ cho 1.020 từ có sẵn)
 /// — hỗ trợ nhiều nghĩa tiếng Việt & **nhiều câu ghép / câu ví dụ** không giới hạn kèm đọc thử TTS!
 Future<void> showCustomGermanWordSheet({
   required BuildContext context,
@@ -272,6 +300,10 @@ Future<void> showCustomGermanWordSheet({
   GermanVocabWord? existing,
   String? initialTopicId,
   GermanCefrLevel initialLevel = GermanCefrLevel.a1,
+  bool isBuiltInOverride = false,
+  bool autoAppendBlankExample = false,
+  String deleteLabel = 'Xóa từ',
+  Future<void> Function()? onResetToDefault,
   required Future<void> Function(GermanVocabWord word) onSave,
   Future<void> Function(String wordId)? onDelete,
   Future<void> Function(String text, {double rate})? onSpeak,
@@ -286,6 +318,10 @@ Future<void> showCustomGermanWordSheet({
       existing: existing,
       initialTopicId: initialTopicId,
       initialLevel: initialLevel,
+      isBuiltInOverride: isBuiltInOverride,
+      autoAppendBlankExample: autoAppendBlankExample,
+      deleteLabel: deleteLabel,
+      onResetToDefault: onResetToDefault,
       onSave: onSave,
       onDelete: onDelete,
       onSpeak: onSpeak,
@@ -313,6 +349,10 @@ class _CustomGermanWordSheet extends StatefulWidget {
     this.existing,
     this.initialTopicId,
     required this.initialLevel,
+    this.isBuiltInOverride = false,
+    this.autoAppendBlankExample = false,
+    this.deleteLabel = 'Xóa từ',
+    this.onResetToDefault,
     required this.onSave,
     this.onDelete,
     this.onSpeak,
@@ -322,6 +362,10 @@ class _CustomGermanWordSheet extends StatefulWidget {
   final GermanVocabWord? existing;
   final String? initialTopicId;
   final GermanCefrLevel initialLevel;
+  final bool isBuiltInOverride;
+  final bool autoAppendBlankExample;
+  final String deleteLabel;
+  final Future<void> Function()? onResetToDefault;
   final Future<void> Function(GermanVocabWord word) onSave;
   final Future<void> Function(String wordId)? onDelete;
   final Future<void> Function(String text, {double rate})? onSpeak;
@@ -368,6 +412,7 @@ class _CustomGermanWordSheetState extends State<_CustomGermanWordSheet> {
             sentence: ex.sentence,
             translation: ex.translation,
           ),
+        if (widget.autoAppendBlankExample) _ExampleRowDraft(),
       ];
     } else {
       // Mở sẵn 2 dòng câu ví dụ / câu ghép để người dùng dễ nhập nhiều câu ngay lập tức
@@ -483,7 +528,7 @@ class _CustomGermanWordSheetState extends State<_CustomGermanWordSheet> {
                   translation: meanings.first,
                 ),
               ],
-        isCustom: true,
+        isCustom: !widget.isBuiltInOverride,
       );
       SoundFeedbackService.instance.playTing();
       await widget.onSave(word);
@@ -533,7 +578,9 @@ class _CustomGermanWordSheetState extends State<_CustomGermanWordSheet> {
                           Text(
                             widget.existing == null
                                 ? 'Thêm Từ vựng & Câu ghép thủ công'
-                                : 'Chỉnh sửa Từ vựng thủ công',
+                                : (widget.isBuiltInOverride
+                                    ? 'Admin tùy chỉnh Từ vựng & Ví dụ'
+                                    : 'Chỉnh sửa Từ vựng thủ công'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -963,13 +1010,34 @@ class _CustomGermanWordSheetState extends State<_CustomGermanWordSheet> {
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: _kCustomDeRot,
                                   ),
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
+                                  icon: Icon(
+                                    widget.isBuiltInOverride
+                                        ? Icons.visibility_off_rounded
+                                        : Icons.delete_outline_rounded,
                                     size: 18,
                                   ),
-                                  label: const Text('Xóa từ'),
+                                  label: Text(widget.deleteLabel),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 8),
+                              ],
+                              if (widget.onResetToDefault != null) ...[
+                                OutlinedButton.icon(
+                                  onPressed: _saving
+                                      ? null
+                                      : () async {
+                                          setState(() => _saving = true);
+                                          await widget.onResetToDefault!();
+                                          if (context.mounted) {
+                                            Navigator.pop(context);
+                                          }
+                                        },
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Về gốc'),
+                                ),
+                                const SizedBox(width: 8),
                               ],
                               Expanded(
                                 child: FilledButton.icon(
@@ -988,6 +1056,634 @@ class _CustomGermanWordSheetState extends State<_CustomGermanWordSheet> {
                                         : (widget.existing == null
                                             ? 'Lưu từ vựng mới'
                                             : 'Cập nhật từ vựng'),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mở trình soạn thảo **Bài Ngữ pháp Tiếng Đức đầy đủ** cho Admin:
+/// sửa toàn bộ lý thuyết, ví dụ, mẹo ghi nhớ của 27 bài có sẵn HOẶC tạo Bài Ngữ pháp mới (Bài 28+)!
+Future<void> showGermanGrammarLessonEditorSheet({
+  required BuildContext context,
+  GermanGrammarLesson? existing,
+  int nextSuggestedOrder = 28,
+  bool isBuiltInOverride = false,
+  Future<void> Function()? onResetToDefault,
+  Future<void> Function(String lessonId)? onDelete,
+  required Future<void> Function(GermanGrammarLesson lesson) onSave,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => _GrammarLessonEditorSheet(
+      existing: existing,
+      nextSuggestedOrder: nextSuggestedOrder,
+      isBuiltInOverride: isBuiltInOverride,
+      onResetToDefault: onResetToDefault,
+      onDelete: onDelete,
+      onSave: onSave,
+    ),
+  );
+}
+
+class _GrammarSectionDraft {
+  _GrammarSectionDraft({
+    String heading = '',
+    String body = '',
+    String tip = '',
+    List<StudyExampleSentence> examples = const <StudyExampleSentence>[],
+    this.preservedHeaders = const <String>[],
+    this.preservedRows = const <List<String>>[],
+  })  : headingCtrl = TextEditingController(text: heading),
+        bodyCtrl = TextEditingController(text: body),
+        tipCtrl = TextEditingController(text: tip),
+        exampleDrafts = examples.isEmpty
+            ? <_ExampleRowDraft>[]
+            : [
+                for (final ex in examples)
+                  _ExampleRowDraft(
+                    sentence: ex.sentence,
+                    translation: ex.translation,
+                  ),
+              ];
+
+  final TextEditingController headingCtrl;
+  final TextEditingController bodyCtrl;
+  final TextEditingController tipCtrl;
+  final List<_ExampleRowDraft> exampleDrafts;
+  final List<String> preservedHeaders;
+  final List<List<String>> preservedRows;
+
+  void dispose() {
+    headingCtrl.dispose();
+    bodyCtrl.dispose();
+    tipCtrl.dispose();
+    for (final e in exampleDrafts) {
+      e.dispose();
+    }
+  }
+}
+
+class _GrammarLessonEditorSheet extends StatefulWidget {
+  const _GrammarLessonEditorSheet({
+    this.existing,
+    required this.nextSuggestedOrder,
+    required this.isBuiltInOverride,
+    this.onResetToDefault,
+    this.onDelete,
+    required this.onSave,
+  });
+
+  final GermanGrammarLesson? existing;
+  final int nextSuggestedOrder;
+  final bool isBuiltInOverride;
+  final Future<void> Function()? onResetToDefault;
+  final Future<void> Function(String lessonId)? onDelete;
+  final Future<void> Function(GermanGrammarLesson lesson) onSave;
+
+  @override
+  State<_GrammarLessonEditorSheet> createState() =>
+      _GrammarLessonEditorSheetState();
+}
+
+class _GrammarLessonEditorSheetState extends State<_GrammarLessonEditorSheet> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _germanTitleCtrl;
+  late final TextEditingController _summaryCtrl;
+  late final TextEditingController _orderCtrl;
+  late final TextEditingController _minutesCtrl;
+  late GermanCefrLevel _level;
+  late String _iconKey;
+  late String _colorHex;
+  late final List<_GrammarSectionDraft> _sections;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _titleCtrl = TextEditingController(text: e?.title ?? '');
+    _germanTitleCtrl = TextEditingController(text: e?.germanTitle ?? '');
+    _summaryCtrl = TextEditingController(text: e?.summary ?? '');
+    _orderCtrl = TextEditingController(
+      text: '${e?.order ?? widget.nextSuggestedOrder}',
+    );
+    _minutesCtrl = TextEditingController(text: '${e?.readMinutes ?? 6}');
+    _level = e?.cefrLevel ?? GermanCefrLevel.a2;
+    _iconKey = e?.iconKey ?? 'study';
+    _colorHex = e?.colorHex ?? '#DC2626';
+    if (e != null && e.sections.isNotEmpty) {
+      _sections = [
+        for (final s in e.sections)
+          _GrammarSectionDraft(
+            heading: s.heading,
+            body: s.body,
+            tip: s.tip ?? '',
+            examples: s.examples,
+            preservedHeaders: s.tableHeaders,
+            preservedRows: s.tableRows,
+          ),
+      ];
+    } else {
+      _sections = [
+        _GrammarSectionDraft(
+          heading: '1. Công thức & Quy tắc cốt lõi',
+          examples: const [
+            StudyExampleSentence(sentence: '', translation: ''),
+          ],
+        ),
+      ];
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _germanTitleCtrl.dispose();
+    _summaryCtrl.dispose();
+    _orderCtrl.dispose();
+    _minutesCtrl.dispose();
+    for (final s in _sections) {
+      s.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) return;
+    final builtSections = <GermanGrammarSection>[];
+    for (final d in _sections) {
+      final h = d.headingCtrl.text.trim();
+      final b = d.bodyCtrl.text.trim();
+      if (h.isEmpty && b.isEmpty) continue;
+      final exList = <StudyExampleSentence>[];
+      for (final ex in d.exampleDrafts) {
+        final s = ex.sentenceCtrl.text.trim();
+        if (s.isNotEmpty) {
+          exList.add(
+            StudyExampleSentence(
+              sentence: s,
+              translation: ex.translationCtrl.text.trim(),
+            ),
+          );
+        }
+      }
+      builtSections.add(
+        GermanGrammarSection(
+          heading: h.isEmpty ? 'Nội dung chính' : h,
+          body: b,
+          tableHeaders: d.preservedHeaders,
+          tableRows: d.preservedRows,
+          examples: exList,
+          tip: d.tipCtrl.text.trim().isEmpty ? null : d.tipCtrl.text.trim(),
+        ),
+      );
+    }
+    if (builtSections.isEmpty) {
+      builtSections.add(
+        const GermanGrammarSection(
+          heading: '1. Nội dung chính',
+          body: 'Ghi chú ngữ pháp do Admin biên soạn.',
+        ),
+      );
+    }
+
+    setState(() => _saving = true);
+    try {
+      final order =
+          (int.tryParse(_orderCtrl.text.trim()) ?? widget.nextSuggestedOrder)
+              .clamp(1, 999);
+      final readMin =
+          (int.tryParse(_minutesCtrl.text.trim()) ?? 6).clamp(1, 60);
+      final lesson = GermanGrammarLesson(
+        id: widget.existing?.id ??
+            'custom_gram_${DateTime.now().millisecondsSinceEpoch}',
+        cefrLevel: _level,
+        order: order,
+        title: title,
+        germanTitle: _germanTitleCtrl.text.trim().isEmpty
+            ? 'Grammatik (${_level.code})'
+            : _germanTitleCtrl.text.trim(),
+        summary: _summaryCtrl.text.trim().isEmpty
+            ? 'Bài ngữ pháp tiếng Đức ${_level.fullLabel} do Admin tùy chỉnh.'
+            : _summaryCtrl.text.trim(),
+        readMinutes: readMin,
+        iconKey: _iconKey,
+        colorHex: _colorHex,
+        sections: builtSections,
+        quiz: widget.existing?.quiz ??
+            const <GermanGrammarQuizQuestion>[
+              GermanGrammarQuizQuestion(
+                prompt: 'Câu kiểm tra nhanh (Admin có thể chỉnh trong mục Sửa câu hỏi):',
+                options: ['Đáp án đúng', 'Đáp án nhiễu'],
+                correctIndex: 0,
+                explanation: 'Mở Quản trị Ngữ pháp để tùy chỉnh câu hỏi chi tiết.',
+              ),
+            ],
+        isCustom: !widget.isBuiltInOverride,
+      );
+      SoundFeedbackService.instance.playTing();
+      await widget.onSave(lesson);
+      if (mounted) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Material(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.94,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _germanRibbon(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 10, 6),
+                child: Row(
+                  children: [
+                    VisualIconBadge(
+                      preset: VisualIcons.resolve(
+                        iconKey: _iconKey,
+                        defaultKey: 'study',
+                      ),
+                      size: 36,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.existing == null
+                            ? 'Tạo Bài Ngữ pháp mới (Admin)'
+                            : (widget.isBuiltInOverride
+                                ? 'Admin sửa nội dung Bài Ngữ pháp'
+                                : 'Chỉnh sửa Bài Ngữ pháp tự tạo'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 26),
+                      sliver: SliverList.list(
+                        children: [
+                          TextField(
+                            controller: _titleCtrl,
+                            maxLength: 110,
+                            decoration: const InputDecoration(
+                              labelText: 'Tiêu đề bài ngữ pháp *',
+                              hintText: 'VD: Bài 28: Cấu trúc câu điều kiện nâng cao',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _germanTitleCtrl,
+                            maxLength: 100,
+                            decoration: const InputDecoration(
+                              labelText: 'Tiêu đề tiếng Đức',
+                              hintText: 'VD: Konditionalsätze & Inversion',
+                              counterText: '',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final l in GermanCefrLevel.values)
+                                ChoiceChip(
+                                  label: Text(l.code),
+                                  selected: _level == l,
+                                  onSelected: (_) => setState(() => _level = l),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _orderCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Số thứ tự bài',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _minutesCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Thời gian đọc (phút)',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _summaryCtrl,
+                            maxLength: 260,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'Tóm tắt mục tiêu bài học',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Các mục lý thuyết & ví dụ',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => setState(
+                                  () => _sections.add(
+                                    _GrammarSectionDraft(
+                                      heading:
+                                          '${_sections.length + 1}. Mục mới',
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.add_rounded, size: 17),
+                                label: const Text('Thêm mục'),
+                              ),
+                            ],
+                          ),
+                          for (int sIdx = 0; sIdx < _sections.length; sIdx++)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.04)
+                                    : const Color(0xFFF8FAFC),
+                                border: Border.all(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.10)
+                                      : Colors.grey.shade300,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Mục ${sIdx + 1}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            color: _kCustomDeRot,
+                                          ),
+                                        ),
+                                      ),
+                                      if (_sections.length > 1)
+                                        IconButton(
+                                          onPressed: () {
+                                            setState(() {
+                                              _sections
+                                                  .removeAt(sIdx)
+                                                  .dispose();
+                                            });
+                                          },
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                    ],
+                                  ),
+                                  TextField(
+                                    controller: _sections[sIdx].headingCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Tiêu đề mục',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _sections[sIdx].bodyCtrl,
+                                    maxLines: 4,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Nội dung giải thích / Công thức',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _sections[sIdx].tipCtrl,
+                                    maxLines: 2,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Mẹo ghi nhớ (tùy chọn)',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      const Expanded(
+                                        child: Text(
+                                          'Câu ví dụ trong mục',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () => setState(
+                                          () => _sections[sIdx]
+                                              .exampleDrafts
+                                              .add(_ExampleRowDraft()),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.add_rounded,
+                                          size: 15,
+                                        ),
+                                        label: const Text(
+                                          'Thêm ví dụ',
+                                          style: TextStyle(fontSize: 11.5),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  for (int eIdx = 0;
+                                      eIdx <
+                                          _sections[sIdx].exampleDrafts.length;
+                                      eIdx++)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Column(
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: _sections[sIdx]
+                                                      .exampleDrafts[eIdx]
+                                                      .sentenceCtrl,
+                                                  decoration: InputDecoration(
+                                                    labelText:
+                                                        'Câu Đức ${eIdx + 1}',
+                                                    isDense: true,
+                                                  ),
+                                                ),
+                                              ),
+                                              IconButton(
+                                                onPressed: () {
+                                                  setState(() {
+                                                    _sections[sIdx]
+                                                        .exampleDrafts
+                                                        .removeAt(eIdx)
+                                                        .dispose();
+                                                  });
+                                                },
+                                                icon: const Icon(
+                                                  Icons.close_rounded,
+                                                  size: 16,
+                                                ),
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          TextField(
+                                            controller: _sections[sIdx]
+                                                .exampleDrafts[eIdx]
+                                                .translationCtrl,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Dịch tiếng Việt',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              if (widget.existing != null &&
+                                  widget.onDelete != null) ...[
+                                OutlinedButton.icon(
+                                  onPressed: _saving
+                                      ? null
+                                      : () async {
+                                          setState(() => _saving = true);
+                                          await widget
+                                              .onDelete!(widget.existing!.id);
+                                          if (context.mounted) {
+                                            Navigator.pop(context);
+                                          }
+                                        },
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _kCustomDeRot,
+                                  ),
+                                  icon: Icon(
+                                    widget.isBuiltInOverride
+                                        ? Icons.visibility_off_rounded
+                                        : Icons.delete_outline_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    widget.isBuiltInOverride ? 'Ẩn bài' : 'Xóa',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              if (widget.onResetToDefault != null) ...[
+                                OutlinedButton.icon(
+                                  onPressed: _saving
+                                      ? null
+                                      : () async {
+                                          setState(() => _saving = true);
+                                          await widget.onResetToDefault!();
+                                          if (context.mounted) {
+                                            Navigator.pop(context);
+                                          }
+                                        },
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Về gốc'),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: _saving ? null : _submit,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _kCustomDeSchwarz,
+                                    foregroundColor: _kCustomDeGold,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.save_rounded),
+                                  label: Text(
+                                    _saving
+                                        ? 'Đang lưu...'
+                                        : 'Lưu bài Ngữ pháp',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w900,
                                     ),
