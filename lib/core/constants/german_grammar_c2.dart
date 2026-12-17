@@ -1,7 +1,7 @@
 import '../../models/study_model.dart';
 
 /// 3 bài Ngữ pháp Tiếng Đức cao nhất **C2 (Goethe-Zertifikat C2 / GDS)**
-/// nối tiếp 24 bài A1–C1, nâng tổng lộ trình lên **27 bài học & 81 câu bài tập kiểm tra**.
+/// nối tiếp 24 bài A1–C1, nâng tổng lộ trình lên **27 bài học & 162 câu bài tập kiểm tra**.
 const List<GermanGrammarLesson> kGermanGrammarLessonsC2 = <GermanGrammarLesson>[
   // ===========================================================================
   // C2 — BÀI 25: TIỂU TỪ TÌNH THÁI BẢN NGỮ (MODALPARTIKELN)
@@ -68,6 +68,24 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsC2 = <GermanGrammarLesson>[
         ],
         correctIndex: 1,
         explanation: 'Tiểu từ tình thái đứng trong Mittelfeld (ngay sau động từ mệnh lệnh "Komm"), kết hợp "doch + mal" cực tự nhiên!',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn tiểu từ diễn tả suy đoán có cơ sở ("chắc là..."): "Er antwortet nicht, er wird ___ noch im Meeting sein."',
+        options: ['wohl', 'mal', 'denn', 'bloß'],
+        correctIndex: 0,
+        explanation: '"wohl" (thường đi kèm Futur I hoặc Präsens) biểu thị sự phỏng đoán hợp lý.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn tiểu từ để làm mềm lời nhờ vả cho thân thiện: "Kannst du mir kurz ___ das Fenster öffnen?"',
+        options: ['mal', 'bloß', 'halt', 'eben'],
+        correctIndex: 0,
+        explanation: '"mal" làm giảm tính ra lệnh, khiến câu đề nghị nghe nhẹ nhàng và gần gũi như người bản ngữ.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn tiểu từ tăng mạnh sắc thái cảnh báo hoặc câu ước: "Pass ___ auf, die Straße ist glatt!"',
+        options: ['bloß', 'mal', 'wohl', 'eben'],
+        correctIndex: 0,
+        explanation: '"bloß" (hoặc "nur") nhấn mạnh cảnh báo khẩn thiết hoặc niềm nuối tiếc trong câu ước.',
       ),
     ],
   ),
@@ -145,6 +163,29 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsC2 = <GermanGrammarLesson>[
         ],
         correctIndex: 2,
         explanation: 'Với Modalverb ở quá khứ giả định, dùng "hättest + Infinitiv + Infinitiv (sollen)" — cấu trúc Doppelter Infinitiv!',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Hoàn thành câu giả định quá khứ không có thật: "Hätte ich das früher gewusst, ___ ich sofort geblieben."',
+        options: ['hätte', 'wäre', 'bin', 'wurde'],
+        correctIndex: 1,
+        explanation: '"bleiben" đi với trợ động từ "sein" → giả định quá khứ dùng "wäre geblieben".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn câu so sánh giả định đúng với "als ob": "Er spricht so sicher, ___."',
+        options: [
+          'als ob hätte er das Buch geschrieben',
+          'als ob er das Buch geschrieben hätte',
+          'als ob er hätte das Buch geschrieben',
+          'als ob geschrieben er das Buch hätte',
+        ],
+        correctIndex: 1,
+        explanation: '"als ob" mở ra mệnh đề phụ nên động từ chia ("hätte") đứng tận cùng ở cuối câu.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Trong cấu trúc Doppelter Infinitiv giả định quá khứ với Modalverb, trợ động từ LUÔN là từ nào?',
+        options: ['wäre', 'hätte', 'würde', 'werde'],
+        correctIndex: 1,
+        explanation: 'Kể cả khi động từ chính là động từ di chuyển ("abfahren"), cứ có Modalverb thì luôn dùng "hätte" ("Wir hätten früher abfahren müssen").',
       ),
     ],
   ),
@@ -230,6 +271,39 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsC2 = <GermanGrammarLesson>[
         ],
         correctIndex: 1,
         explanation: 'Nghĩa chủ động đang diễn ra → Partizip I ("lernend") + đuôi giống trung sau "ein" (-es) → "ein selbstständig lernendes System".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chuyển sang dạng Gerundivum chuẩn C2: "ein Problem, das dringend gelöst werden muss"',
+        options: [
+          'ein dringend gelöstes Problem',
+          'ein dringend lösendes Problem',
+          'ein dringend zu lösendes Problem',
+          'ein zu dringend gelöstes Problem',
+        ],
+        correctIndex: 2,
+        explanation: 'Nghĩa bị động bắt buộc ("muss gelöst werden") chuyển thành "zu + Partizip I + đuôi tính từ" → "ein dringend zu lösendes Problem".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chuyển ngược định ngữ mở rộng về mệnh đề quan hệ: "die von Millionen Menschen genutzte App"',
+        options: [
+          'die App, die Millionen Menschen nutzt',
+          'die App, die von Millionen Menschen genutzt wird',
+          'die App, die genutzt werden muss',
+          'die App, die niemand nutzt',
+        ],
+        correctIndex: 1,
+        explanation: 'Partizip II ("genutzt") + "von ..." tương ứng với mệnh đề quan hệ bị động "die von Millionen Menschen genutzt wird".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Trong một cụm định ngữ phân từ mở rộng kiểu C2, vị trí của phân từ chia đuôi nằm ở đâu?',
+        options: [
+          'Ngay sau mạo từ ở đầu cụm',
+          'Ngay trước danh từ chính ở cuối cụm',
+          'Sau danh từ chính',
+          'Tách ra đứng ở cuối câu',
+        ],
+        correctIndex: 1,
+        explanation: 'Toàn bộ bổ ngữ thời gian/nơi chốn/tác nhân đứng giữa mạo từ và phân từ, còn phân từ chia đuôi chốt ngay trước danh từ chính.',
       ),
     ],
   ),

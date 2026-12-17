@@ -1,7 +1,7 @@
 import '../../models/study_model.dart';
 
 /// 9 bài Ngữ pháp Tiếng Đức nâng cao **B2 & C1 (Goethe B2 / C1 / TestDaF / DSH)**
-/// nối tiếp 15 bài A1–B1, nâng tổng lộ trình lên **24 bài học & 72 câu bài tập kiểm tra**.
+/// nối tiếp 15 bài A1–B1 (mỗi bài 6 câu bài tập kiểm tra không lộ đáp án).
 const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson>[
   // ===========================================================================
   // B2 — BÀI 16: CÁCH 2 (GENITIV) & GIỚI TỪ GENITIV
@@ -45,22 +45,45 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
     ],
     quiz: [
       GermanGrammarQuizQuestion(
-        prompt: 'Điền đúng (der Regen): "Wegen ___ Regens bleiben wir zu Hause."',
+        prompt: 'Điền đúng cho giống đực ("Regen"): "Wegen ___ Regens bleiben wir zu Hause."',
         options: ['dem', 'des', 'der', 'den'],
         correctIndex: 1,
-        explanation: '"wegen" đi với Genitiv; "der Regen" giống đực → "des Regens".',
+        explanation: '"wegen" đi với Genitiv; giống đực đổi thành "des" và danh từ thêm "-s" → "des Regens".',
       ),
       GermanGrammarQuizQuestion(
-        prompt: 'Điền đúng (die Prüfung): "Während ___ Prüfung darf man kein Handy benutzen."',
+        prompt: 'Điền đúng cho giống cái ("Prüfung"): "Während ___ Prüfung darf man kein Handy benutzen."',
         options: ['die', 'des', 'der', 'dem'],
         correctIndex: 2,
-        explanation: '"die Prüfung" giống cái → ở Genitiv đổi thành "der Prüfung".',
+        explanation: '"Prüfung" giống cái → ở Genitiv đổi thành "der Prüfung".',
       ),
       GermanGrammarQuizQuestion(
-        prompt: 'Từ nào có nghĩa là "bất chấp / mặc dù có..." đi với Genitiv?',
+        prompt: 'Giới từ nào mang nghĩa "bất chấp / mặc dù có..." và đi với Genitiv?',
         options: ['wegen', 'statt', 'trotz', 'während'],
         correctIndex: 2,
         explanation: '"trotz + Genitiv" diễn tả sự tương phản (tương đương câu phụ "obwohl").',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn cụm Genitiv đúng cho giống trung 1 âm tiết ("Jahr"): "während ___" (trong suốt cả năm)',
+        options: [
+          'des ganzen Jahres',
+          'dem ganzen Jahr',
+          'der ganzen Jahre',
+          'den ganzen Jahren',
+        ],
+        correctIndex: 0,
+        explanation: 'Danh từ giống đực/trung 1 âm tiết thêm đuôi "-es" ở Genitiv → "des ganzen Jahres".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Hoàn thành câu (số nhiều "Gesetze"): "Aufgrund ___ neuen Gesetze wurden die Regeln strenger."',
+        options: ['des', 'der', 'den', 'die'],
+        correctIndex: 1,
+        explanation: 'Ở cách Genitiv, cả giống cái và số nhiều đều dùng mạo từ "der" → "der neuen Gesetze".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Giới từ Genitiv nào mang nghĩa "thay vì..."?',
+        options: ['innerhalb', 'statt', 'während', 'aufgrund'],
+        correctIndex: 1,
+        explanation: '"statt / anstatt + Genitiv" = thay vì (VD: Statt eines Autos kaufte er ein E-Bike).',
       ),
     ],
   ),
@@ -131,10 +154,43 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         explanation: 'Vế "je" đẩy động từ xuống cuối ("lerne"); vế "desto + besser" kéo động từ chia ("verstehe") đứng ngay sau nó.',
       ),
       GermanGrammarQuizQuestion(
-        prompt: 'Cặp nào mang nghĩa "tuy rằng ... nhưng ..."?',
+        prompt: 'Cặp liên từ nào mang nghĩa "tuy rằng ... nhưng ..."?',
         options: ['weder ... noch', 'entweder ... oder', 'zwar ... aber', 'je ... desto'],
         correctIndex: 2,
         explanation: '"zwar ... aber" thừa nhận một mặt ở vế trước rồi đối lập nhẹ ở vế sau.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Hoàn thành câu mang nghĩa "vừa ... vừa ...": "Sie spricht ___ fließend Deutsch ___ Japanisch."',
+        options: [
+          'weder ... noch',
+          'sowohl ... als auch',
+          'entweder ... oder',
+          'je ... desto',
+        ],
+        correctIndex: 1,
+        explanation: '"sowohl ... als auch" kết hợp đồng thời cả hai yếu tố mang nghĩa khẳng định.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Hoàn thành câu mang nghĩa lựa chọn 1 trong 2: "Wir fahren ___ mit dem Zug ___ mit dem Bus."',
+        options: [
+          'zwar ... aber',
+          'entweder ... oder',
+          'weder ... noch',
+          'nicht nur ... sondern auch',
+        ],
+        correctIndex: 1,
+        explanation: '"entweder ... oder" biểu đạt sự lựa chọn giữa hai phương án.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Cặp nào điền đúng cho câu: "Sport ist ___ gesund, ___ macht auch viel Spaß."',
+        options: [
+          'nicht nur ... sondern',
+          'weder ... noch',
+          'sowohl ... als',
+          'zwar ... oder',
+        ],
+        correctIndex: 0,
+        explanation: '"nicht nur ..., sondern auch ..." = không chỉ ... mà còn ... để nhấn mạnh bổ sung ý.',
       ),
     ],
   ),
@@ -201,6 +257,24 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         correctIndex: 1,
         explanation: 'Plusquamperfekt dùng dạng Präteritum của haben/sein (hatte/war) + Partizip II.',
       ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Phối thì đúng với "nachdem" ở hiện tại: "Nachdem ich gefrühstückt habe, ___ ich zur Arbeit."',
+        options: ['ging', 'gehe', 'war gegangen', 'hatte gegangen'],
+        correctIndex: 1,
+        explanation: 'Khi vế "nachdem" ở Perfekt (hành động trước), vế chính đi ở Präsens (hoặc Futur) → "gehe".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn câu đúng với "bevor": "___ wir abreisten, hatten wir alle Fenster geschlossen."',
+        options: ['Nachdem', 'Bevor', 'Seitdem', 'Während'],
+        correctIndex: 1,
+        explanation: '"Bevor" (trước khi) đặt trước hành động xảy ra sau ("abreisten").',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Để diễn tả hành động lặp đi lặp lại trong quá khứ ("Mỗi khi trời mưa, tôi thường đọc sách"), dùng liên từ nào?',
+        options: ['als', 'immer wenn', 'nachdem', 'bis'],
+        correctIndex: 1,
+        explanation: 'Sự việc lặp lại nhiều lần (kể cả trong quá khứ) dùng "(immer) wenn"; "als" chỉ dùng cho sự việc xảy ra 1 lần.',
+      ),
     ],
   ),
 
@@ -248,7 +322,7 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
     ],
     quiz: [
       GermanGrammarQuizQuestion(
-        prompt: 'Điền đúng từ dẫn câu phụ với "achten auf": "Ich achte ___, dass ich täglich lerne."',
+        prompt: 'Điền từ dẫn câu phụ đúng với "achten auf": "Ich achte ___, dass ich täglich lerne."',
         options: ['dafür', 'darauf', 'davon', 'damit'],
         correctIndex: 1,
         explanation: '"achten auf" + nguyên âm "a" → chèn "-r-" thành "darauf".',
@@ -265,10 +339,28 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         explanation: 'Hỏi về NGƯỜI không dùng "worauf" mà dùng "Giới từ + wen/wem" → "Auf wen wartest du?".',
       ),
       GermanGrammarQuizQuestion(
-        prompt: 'Động từ "abhängen" luôn đi với giới từ nào?',
+        prompt: 'Động từ "abhängen" luôn đi với giới từ và cách nào?',
         options: ['von + Dativ', 'über + Akkusativ', 'auf + Akkusativ', 'für + Akkusativ'],
         correctIndex: 0,
         explanation: '"abhängen von + Dativ" (phụ thuộc vào... → "Es hängt davon ab").',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Đặt câu hỏi đúng cho SỰ VẬT với "sich freuen über": "___ freust du dich so sehr?"',
+        options: ['Über wen', 'Worüber', 'Woran', 'Wofür'],
+        correctIndex: 1,
+        explanation: 'Hỏi về sự vật: wo + r + über = "Worüber?" (vì "über" mở đầu bằng nguyên âm!).',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Điền đúng với "teilnehmen an": "Nimmst du morgen am Workshop teil?" – "Ja, ich nehme ___ teil."',
+        options: ['dafür', 'davon', 'daran', 'darüber'],
+        correctIndex: 2,
+        explanation: '"teilnehmen an + Dativ" → thay thế sự vật bằng "da + r + an = daran".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Động từ "denken" (nghĩ tới ai/điều gì) luôn đi với giới từ nào?',
+        options: ['an + Akkusativ', 'von + Dativ', 'mit + Dativ', 'aus + Dativ'],
+        correctIndex: 0,
+        explanation: '"denken an + Akkusativ" ("Ich denke oft an meine Familie" / "Ich denke oft daran").',
       ),
     ],
   ),
@@ -345,6 +437,39 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         correctIndex: 1,
         explanation: 'Cực kỳ có quy tắc: lấy nguyên mẫu Infinitiv + "-d" (lernen → lernend, wachsen → wachsend).',
       ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn đúng cụm mang nghĩa "những mức giá ĐANG tăng" (steigen — số nhiều sau "die"):',
+        options: [
+          'die gestiegenen Preise',
+          'die steigenden Preise',
+          'die steigende Preise',
+          'die steigen Preise',
+        ],
+        correctIndex: 1,
+        explanation: 'Đang diễn ra dùng Partizip I ("steigend") + đuôi số nhiều sau "die" (-en) → "die steigenden Preise".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn đúng cụm mang nghĩa "vấn đề ĐÃ ĐƯỢC GIẢI QUYẾT" (lösen):',
+        options: [
+          'das lösende Problem',
+          'das gelöste Problem',
+          'das lösen Problem',
+          'das gelösten Problem',
+        ],
+        correctIndex: 1,
+        explanation: 'Bị động đã hoàn tất dùng Partizip II ("gelöst") + đuôi "-e" sau "das" → "das gelöste Problem".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Khi dùng Partizip I hoặc Partizip II đứng TRƯỚC danh từ, ta phải lưu ý điều gì?',
+        options: [
+          'Giữ nguyên không bao giờ thêm đuôi',
+          'Chia đuôi tính từ (Adjektivdeklination) như mọi tính từ bình thường',
+          'Luôn thêm đuôi -en ở tất cả các trường hợp',
+          'Đặt sau danh từ',
+        ],
+        correctIndex: 1,
+        explanation: 'Phân từ làm định ngữ đứng trước danh từ tuân theo 100% quy tắc chia đuôi tính từ theo giống, số và cách.',
+      ),
     ],
   ),
 
@@ -419,6 +544,39 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         correctIndex: 1,
         explanation: '"bei + Danh từ" thường nén mệnh đề điều kiện/thời điểm "wenn" (VD: Bei Regen = Wenn es regnet).',
       ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chuyển sang Nominalstil đúng cho "obwohl er wenig Zeit hat":',
+        options: [
+          'wegen seines Zeitmangels',
+          'trotz seines Zeitmangels',
+          'vor seinem Zeitmangel',
+          'zur Zeitmangel',
+        ],
+        correctIndex: 1,
+        explanation: 'Quan hệ nhượng bộ ("obwohl") chuyển sang cụm danh từ bằng "trotz + Genitiv".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chuyển sang Nominalstil đúng cho "bevor das Projekt beginnt":',
+        options: [
+          'nach Beginn des Projekts',
+          'vor Beginn des Projekts',
+          'trotz Beginns des Projekts',
+          'zum Beginn des Projekts',
+        ],
+        correctIndex: 1,
+        explanation: '"bevor" (trước khi) tương ứng với giới từ "vor + Dativ" trong Nominalstil.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chuyển ngược từ Nominalstil về Verbalstil cho "nach gründlicher Prüfung des Vertrags":',
+        options: [
+          'bevor der Vertrag geprüft wurde',
+          'nachdem der Vertrag gründlich geprüft wurde',
+          'obwohl der Vertrag geprüft wurde',
+          'damit der Vertrag geprüft wird',
+        ],
+        correctIndex: 1,
+        explanation: '"nach + Danh từ hành động" mở rộng thành mệnh đề phụ với "nachdem".',
+      ),
     ],
   ),
 
@@ -486,6 +644,24 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         ],
         correctIndex: 1,
         explanation: 'Ersatzregel: khi Konjunktiv I trùng Indikativ thì lùi sang Konjunktiv II (hoặc würden + Infinitiv).',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn dạng Konjunktiv I đúng của "geben": "Laut dem Bericht ___ es deutliche Fortschritte."',
+        options: ['gibt', 'gab', 'gebe', 'gegeben'],
+        correctIndex: 2,
+        explanation: 'Konjunktiv I lấy gốc nguyên mẫu "geb-" + "-e" (không đổi nguyên âm!) → "es gebe".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn dạng Konjunktiv I đúng của "haben" (ngôi 3 số ít): "Sie betont, sie ___ genug Beweise."',
+        options: ['hat', 'habe', 'hatte', 'haben'],
+        correctIndex: 1,
+        explanation: 'Gốc "hab-" + "-e" → "sie habe".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn dạng Konjunktiv I số nhiều đúng của "sein": "Der Minister erklärte, die Maßnahmen ___ notwendig."',
+        options: ['sind', 'seien', 'waren', 'sei'],
+        correctIndex: 1,
+        explanation: '"sein" là động từ duy nhất có Konjunktiv I số nhiều khác biệt rõ rệt với Indikativ: "sie seien".',
       ),
     ],
   ),
@@ -558,6 +734,29 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         correctIndex: 0,
         explanation: '"Rücksicht nehmen auf + Akkusativ" = lưu tâm, tôn trọng, cân nhắc tới ai/điều gì.',
       ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Điền động từ chuẩn C1: "Die Regierung will sofort wirksame Maßnahmen ___." (triển khai biện pháp)',
+        options: ['ergreifen', 'spielen', 'treten', 'üben'],
+        correctIndex: 0,
+        explanation: 'Cụm cố định học thuật: "Maßnahmen ergreifen" (= handeln / triển khai biện pháp).',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Cụm "etwas in Kauf nehmen" diễn tả ý nghĩa nào?',
+        options: [
+          'Mua hàng trả góp',
+          'Chấp nhận đánh đổi một bất lợi/rủi ro',
+          'Từ chối hoàn toàn một đề xuất',
+          'Trả lại hàng hóa',
+        ],
+        correctIndex: 1,
+        explanation: '"in Kauf nehmen" = chấp nhận mặt trái / đánh đổi để đạt mục tiêu lớn hơn.',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Hoàn thành câu kết email cực lịch sự chuẩn C1: "Für weitere Fragen ___ ich Ihnen gern zur Verfügung."',
+        options: ['mache', 'stehe', 'nehme', 'bringe'],
+        correctIndex: 1,
+        explanation: '"zur Verfügung stehen" = luôn sẵn sàng hỗ trợ (còn "zur Verfügung stellen" = cung cấp cái gì).',
+      ),
     ],
   ),
 
@@ -628,6 +827,34 @@ const List<GermanGrammarLesson> kGermanGrammarLessonsB2C1 = <GermanGrammarLesson
         ],
         correctIndex: 0,
         explanation: 'Hậu tố "-bar" gắn vào gốc động từ mang nghĩa bị động có thể thực hiện được (trinkbar, lesbar, lösbar).',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chuyển câu "Die Regeln müssen unbedingt beachtet werden" sang dạng "sein + zu + Infinitiv":',
+        options: [
+          'Die Regeln lassen sich unbedingt beachten.',
+          'Die Regeln sind unbedingt zu beachten.',
+          'Die Regeln werden unbedingt zu beachten.',
+          'Die Regeln haben unbedingt zu beachten.',
+        ],
+        correctIndex: 1,
+        explanation: '"sein + zu + Infinitiv" thay thế cho "muss/kann + Partizip II + werden".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Điền dạng đúng: "Viele Fehler ___ sich durch sorgfältiges Korrekturlesen vermeiden."',
+        options: ['lässt', 'lassen', 'werden', 'sind'],
+        correctIndex: 1,
+        explanation: 'Chủ ngữ số nhiều "Viele Fehler" nên động từ "lassen" chia ở số nhiều → "lassen sich ... vermeiden".',
+      ),
+      GermanGrammarQuizQuestion(
+        prompt: 'Chọn câu có hậu tố "-bar" đúng nghĩa "Nước máy ở đây uống được":',
+        options: [
+          'Das Leitungswasser ist hier trinkbar.',
+          'Das Leitungswasser ist hier getrunkenbar.',
+          'Das Leitungswasser ist hier trinkenbar.',
+          'Das Leitungswasser lässt sich trinkbar.',
+        ],
+        correctIndex: 0,
+        explanation: 'Gốc động từ "trink-" + "-bar" = "trinkbar" (= kann getrunken werden).',
       ),
     ],
   ),

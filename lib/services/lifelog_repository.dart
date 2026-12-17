@@ -2951,6 +2951,25 @@ class LifeLogRepository {
     return next;
   }
 
+  Future<GermanStudyProgress> updateGermanCycleState({
+    required GermanStudyProgress current,
+    required String modeKey,
+    required Set<String> completedWordIds,
+  }) async {
+    final nextCycle = <String, Set<String>>{
+      for (final e in current.completedCycleByMode.entries)
+        e.key: Set<String>.from(e.value),
+    };
+    if (completedWordIds.isEmpty) {
+      nextCycle.remove(modeKey);
+    } else {
+      nextCycle[modeKey] = Set<String>.from(completedWordIds);
+    }
+    final next = current.copyWith(completedCycleByMode: nextCycle);
+    await saveGermanStudyProgress(next);
+    return next;
+  }
+
   Future<GermanStudyProgress> recordGermanGameScore({
     required GermanStudyProgress current,
     required String modeKey,

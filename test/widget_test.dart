@@ -6394,7 +6394,7 @@ void main() {
   );
 
   test(
-    'v1.4.0 GermanCurriculum A1-C2 (870 words, 40 topics), 27 Grammar lessons (81 quizzes), 20+16M WYSIWYG colors, AdminConfig & Global Search',
+    'v1.4.0 GermanCurriculum A1-C2 (1020 words, 46 topics), 27 Grammar lessons (162 non-leaking quizzes), Cycle tracking, AdminConfig & Global Search',
     () {
       // 0. Bảng màu chữ WYSIWYG mở rộng từ 8 lên 20 màu chuẩn + hỗ trợ mã HEX 16 triệu màu
       expect(RichTextFormatter.paletteColors.length, 20);
@@ -6403,9 +6403,9 @@ void main() {
         const Color(0xFF1A2B3C),
       );
 
-      // 1. Tính toàn vẹn giáo trình Tiếng Đức trọn bộ A1-C2 (40 chủ đề · 870 từ · 27 bài ngữ pháp)
-      expect(GermanCurriculum.topics.length, 40);
-      expect(GermanCurriculum.words.length, 870);
+      // 1. Tính toàn vẹn giáo trình Tiếng Đức trọn bộ A1-C2 (46 chủ đề · 1.020 từ · 27 bài ngữ pháp)
+      expect(GermanCurriculum.topics.length, 46);
+      expect(GermanCurriculum.words.length, 1020);
       final seenWordIds = <String>{};
       for (final w in GermanCurriculum.words) {
         expect(seenWordIds.add(w.id), isTrue, reason: 'Duplicate word ${w.id}');
@@ -6414,28 +6414,34 @@ void main() {
         expect(w.explanation.trim(), isNotEmpty);
         expect(w.examples, isNotEmpty);
       }
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a1).length, 238);
-      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a2).length, 206);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a1).length, 318);
+      expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.a2).length, 276);
       expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.b1).length, 124);
       expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.b2).length, 140);
       expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.c1).length, 96);
       expect(GermanCurriculum.wordsForLevel(GermanCefrLevel.c2).length, 66);
 
-      // 2. 27 bài Ngữ pháp A1 -> C2 kèm 81 câu bài tập mini-quiz hợp lệ
+      // 2. 27 bài Ngữ pháp A1 -> C2 kèm 162 câu bài tập mini-quiz hợp lệ & không lộ đáp án
       expect(GermanGrammarCatalog.lessons.length, 27);
       int totalQuizQuestions = 0;
       for (final l in GermanGrammarCatalog.lessons) {
         expect(l.sections, isNotEmpty);
-        expect(l.quiz.length, 3);
+        expect(l.quiz.length, 6);
         totalQuizQuestions += l.quiz.length;
         for (final q in l.quiz) {
           expect(q.correctIndex, inInclusiveRange(0, q.options.length - 1));
           expect(q.explanation.trim(), isNotEmpty);
         }
       }
-      expect(totalQuizQuestions, 81);
+      expect(totalQuizQuestions, 162);
+      // Xác minh Bài 1 không còn lộ đáp án "die Gesundheit" hay "das Buch" trong câu hỏi
+      final lesson1Prompts = GermanGrammarCatalog.lessons.first.quiz
+          .map((q) => q.prompt)
+          .join(' ');
+      expect(lesson1Prompts.contains('die Gesundheit'), isFalse);
+      expect(lesson1Prompts.contains('das Buch'), isFalse);
 
-      // 2B. Serialization GermanStudyAdminConfig & grammar quiz override
+      // 2B. Serialization GermanStudyAdminConfig (gồm fillBlankBatchSize) & grammar quiz override
       const adminCfg = GermanStudyAdminConfig(
         artikelRoundCount: 20,
         artikelHearts: 5,
@@ -6443,6 +6449,7 @@ void main() {
         speedMatchSeconds: 90,
         speedMatchPairsPerRound: 4,
         speedMatchBonusSeconds: 8,
+        fillBlankBatchSize: 15,
         grammarQuizOverrides: {
           'gram_a1_01_articles': [
             GermanGrammarQuizQuestion(
@@ -6468,6 +6475,7 @@ void main() {
       final restoredCfg = GermanStudyAdminConfig.fromMap(adminCfg.toMap());
       expect(restoredCfg.artikelHearts, 5);
       expect(restoredCfg.speedMatchSeconds, 90);
+      expect(restoredCfg.fillBlankBatchSize, 15);
       expect(restoredCfg.customQuizQuestions.length, 1);
       expect(
         restoredCfg.quizForLesson(GermanGrammarCatalog.lessons.first).length,
@@ -6503,18 +6511,44 @@ void main() {
       expect(pMaster.isMastered, isTrue);
       expect(AppDateUtils.toIsoDate(pMaster.nextReviewAt!), '2026-12-23');
 
-      // 5. Compact round-trip serialization của GermanStudyProgress
+      // 5. Compact round-trip serialization của GermanStudyProgress (gồm completedCycleByMode & isWeak)
       final state = GermanStudyProgress(
-        wordProgress: {apfel.id: pMaster.copyWith(isStarred: true)},
+        wordProgress: {
+          apfel.id: pMaster.copyWith(isStarred: true),
+          'de_a1_food_01': pAgain,
+        },
         completedGrammarIds: {'gram_a1_01_articles'},
         gameHighScores: {'artikel_sprint': 900},
         totalGamesPlayed: 2,
+        completedCycleByMode: {
+          'fill_blank': {apfel.id},
+          'artikel_sprint': {'de_a1_food_02'},
+        },
       );
       final restored = GermanStudyProgress.fromMap(state.toMap());
       expect(restored.isStarred(apfel.id), isTrue);
       expect(restored.isMastered(apfel.id), isTrue);
+      expect(restored.isWeak('de_a1_food_01'), isTrue);
+      expect(restored.isWeak(apfel.id), isFalse);
       expect(restored.isGrammarCompleted('gram_a1_01_articles'), isTrue);
       expect(restored.highScoreFor('artikel_sprint'), 900);
+      expect(restored.completedCycleIdsFor('fill_blank'), contains(apfel.id));
+      expect(
+        restored.completedCycleIdsFor('artikel_sprint'),
+        contains('de_a1_food_02'),
+      );
+      expect(
+        StudyPracticeSessionModel(
+          id: 'fb',
+          mode: 'fill_blank',
+          dateKey: '2026-12-16',
+          cardsReviewed: 10,
+          correctCount: 9,
+          score: 900,
+          completedAt: now,
+        ).modeDisplayName,
+        'Điền từ vào câu',
+      );
 
       // 6. Anti-spam Study XP: >=5 mục/phiên mới được cộng XP, tối đa 3 phiên/ngày
       final sessions = [
@@ -6818,11 +6852,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Giao diện Quốc kỳ Đức A1->C2, có nút Thêm chủ đề & Thêm từ & ví dụ + từ tự tạo (870 + 1 = 871)
+      // 1. Giao diện Quốc kỳ Đức A1->C2, có nút Thêm chủ đề & Thêm từ & ví dụ + từ tự tạo (1020 + 1 = 1021)
       expect(find.text('Tiếng Đức · Deutsch Studio'), findsOneWidget);
       expect(find.text('Thêm chủ đề'), findsOneWidget);
       expect(find.text('Thêm từ & ví dụ'), findsOneWidget);
-      expect(find.text('Tất cả (871)'), findsOneWidget);
+      expect(find.text('Tất cả (1021)'), findsOneWidget);
       expect(find.text('die Fehlertoleranz'), findsOneWidget);
       expect(find.text('Tự tạo'), findsWidgets);
 
@@ -6859,16 +6893,16 @@ void main() {
       await tester.tap(find.text('Đặt lại lọc'));
       await tester.pumpAndSettle();
 
-      // Quay về Tất cả (871) & kiểm tra phát âm + mở chi tiết từ tự tạo hiển thị đủ 2 câu ghép
+      // Quay về Tất cả (1021) & kiểm tra phát âm + mở chi tiết từ tự tạo hiển thị đủ 2 câu ghép
       await tester.drag(find.byType(ListView).first, const Offset(0, 600));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Tất cả (871)'),
+        find.text('Tất cả (1021)'),
         -180,
         scrollable: cefrStripScroll,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tất cả (871)'));
+      await tester.tap(find.text('Tất cả (1021)'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.byTooltip('Nghe tiếng Đức').first);
@@ -6898,13 +6932,17 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
 
-      // 2. Chuyển sang tab Chơi & Test -> hiển thị đủ 5 chế độ + nút Admin tùy chỉnh
+      // 2. Chuyển sang tab Chơi & Test -> hiển thị đủ 6 chế độ, 8 phạm vi ôn tập + nút Admin tùy chỉnh
       await tester.drag(find.byType(ListView).first, const Offset(0, 600));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chơi & Test'));
       await tester.pumpAndSettle();
       expect(find.text('Admin tùy chỉnh Trò chơi & Câu hỏi'), findsOneWidget);
+      expect(find.text('Từ đã thuộc (Ôn lại)'), findsOneWidget);
+      expect(find.text('Từ hay sai / Chưa vững'), findsOneWidget);
+      expect(find.text('Từ chưa học (Mới)'), findsOneWidget);
       expect(find.text('Săn Mạo Từ der/die/das'), findsOneWidget);
+      expect(find.text('Điền Từ Vào Câu'), findsOneWidget);
       expect(find.text('Ghép Cặp Tốc Độ 60s'), findsOneWidget);
       expect(find.text('Flashcard 3D'), findsOneWidget);
 
@@ -6951,13 +6989,14 @@ void main() {
   );
 
   testWidgets(
-    'v1.4.0 GermanPracticeSheet runs Flashcard 3D, Artikel-Sprint der/die/das, Speed Match, Typing & Quiz Listening',
+    'v1.4.0 GermanPracticeSheet runs 6 modes incl. Fill-in-Blank, short Lật thẻ button, 15-Q Artikel padding & no-repeat cycle',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 2280);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.reset);
 
       final reviewed = <(String, StudyReviewGrade)>[];
+      final cycleUpdates = <String, Set<String>>{};
       final sampleWords = GermanCurriculum.wordsForTopic('a1_food');
 
       await tester.pumpWidget(
@@ -6965,19 +7004,36 @@ void main() {
           theme: AppTheme.lightTheme(),
           home: Scaffold(
             body: Builder(
-              builder: (ctx) => Center(
-                child: FilledButton(
-                  onPressed: () => showGermanPracticeSheet(
-                    context: ctx,
-                    deckTitle: 'A1 · Ăn uống & Nhà hàng',
-                    words: sampleWords,
-                    initialMode: GermanPracticeMode.flashcard,
-                    progress: GermanStudyProgress.empty,
-                    onReviewWord: (w, g) async => reviewed.add((w.id, g)),
-                    onSpeak: (_, {rate = 0.92}) async {},
+              builder: (ctx) => Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FilledButton(
+                    onPressed: () => showGermanPracticeSheet(
+                      context: ctx,
+                      deckTitle: 'A1 · Ăn uống & Nhà hàng',
+                      words: sampleWords,
+                      initialMode: GermanPracticeMode.flashcard,
+                      progress: GermanStudyProgress.empty,
+                      onReviewWord: (w, g) async => reviewed.add((w.id, g)),
+                      onUpdateCycleState: (modeKey, ids) async {
+                        cycleUpdates[modeKey] = Set<String>.from(ids);
+                      },
+                      onSpeak: (_, {rate = 0.92}) async {},
+                    ),
+                    child: const Text('Mở Đấu trường Tiếng Đức'),
                   ),
-                  child: const Text('Mở Đấu trường Tiếng Đức'),
-                ),
+                  FilledButton(
+                    onPressed: () => showGermanPracticeSheet(
+                      context: ctx,
+                      deckTitle: 'A1 · Chào hỏi & Giao tiếp',
+                      words: GermanCurriculum.wordsForTopic('a1_greetings'),
+                      initialMode: GermanPracticeMode.artikelSprint,
+                      progress: GermanStudyProgress.empty,
+                      onSpeak: (_, {rate = 0.92}) async {},
+                    ),
+                    child: const Text('Test Săn Mạo Từ 15 Câu'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -6987,18 +7043,16 @@ void main() {
       await tester.tap(find.text('Mở Đấu trường Tiếng Đức'));
       await tester.pumpAndSettle();
 
-      // 1. Flashcard 3D: Lật thẻ -> bấm Đã thuộc
-      expect(
-        find.text('Chạm thẻ hoặc bấm để xem nghĩa & giải thích'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Chạm thẻ hoặc bấm để xem nghĩa & giải thích'));
+      // 1. Flashcard 3D: Nút gọn "Lật thẻ" -> bấm Đã thuộc -> ghi nhận vòng xoay không lặp
+      expect(find.text('Lật thẻ'), findsOneWidget);
+      await tester.tap(find.text('Lật thẻ'));
       await tester.pumpAndSettle();
       expect(find.text('Đã thuộc'), findsOneWidget);
       await tester.tap(find.text('Đã thuộc'));
       await tester.pumpAndSettle();
       expect(reviewed.length, 1);
       expect(reviewed.first.$2, StudyReviewGrade.mastered);
+      expect(cycleUpdates['flashcard'], contains(reviewed.first.$1));
 
       final modeStripScroll = find.byWidgetPredicate(
         (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
@@ -7039,6 +7093,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Chế độ Nghe: BẬT'), findsOneWidget);
 
+      // 4B. Cuộn tiếp -> chuyển sang chế độ mới "Điền vào câu" (Fill-in-Blank): kiểm tra ______ & chuyển 4 đáp án <-> Tự gõ
+      await tester.scrollUntilVisible(
+        find.text('Điền vào câu'),
+        150,
+        scrollable: modeStripScroll,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Điền vào câu'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('______'), findsOneWidget);
+      expect(find.text('Chế độ: 4 đáp án'), findsOneWidget);
+      await tester.tap(find.text('Chế độ: 4 đáp án'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chế độ: Tự gõ'), findsOneWidget);
+      expect(find.text('ä'), findsOneWidget);
+      expect(find.text('ß'), findsOneWidget);
+      expect(find.text('Kiểm tra đáp án'), findsOneWidget);
+
       // 5. Cuộn ngược thanh mode -> chuyển sang Ghép cặp 60s -> thấy bảng đếm ngược & đóng sạch không leak timer
       await tester.scrollUntilVisible(
         find.text('Ghép cặp'),
@@ -7049,6 +7121,13 @@ void main() {
       await tester.tap(find.text('Ghép cặp'));
       await tester.pump();
       expect(find.textContaining('Vòng 1'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+
+      // 6. Xác minh Săn mạo từ trên chủ đề ít danh từ (a1_greetings chỉ có 4 danh từ) vẫn bù đủ 15 câu!
+      await tester.tap(find.text('Test Săn Mạo Từ 15 Câu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu 1 / 15'), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng'));
       await tester.pumpAndSettle();
     },

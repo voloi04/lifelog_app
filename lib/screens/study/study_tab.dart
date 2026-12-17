@@ -77,9 +77,13 @@ enum _GrammarSort {
 }
 
 enum _GameDeckScope {
-  levelOrTopic('Theo trình độ / Chủ đề đang chọn'),
-  dueOnly('Chỉ từ cần ôn (SRS)'),
-  starredOnly('Chỉ từ đã đánh sao'),
+  levelOrTopic('Theo trình độ / Chủ đề'),
+  dueOnly('Cần ôn (SRS)'),
+  masteredOnly('Từ đã thuộc (Ôn lại)'),
+  weakOnly('Từ hay sai / Chưa vững'),
+  unlearnedOnly('Từ chưa học (Mới)'),
+  starredOnly('Từ đã đánh sao'),
+  customOnly('Từ tự tạo của tôi'),
   allCurriculum('Toàn bộ giáo trình A1–C2');
 
   const _GameDeckScope(this.label);
@@ -87,10 +91,10 @@ enum _GameDeckScope {
 }
 
 /// Trang **Học Tiếng Đức (Deutsch Studio — A1 → C2)** phong cách Quốc kỳ Đức **Schwarz · Rot · Gold**:
-/// - Giáo trình Tiếng Đức tích hợp sẵn **40 chủ đề · 870 từ vựng chuẩn Goethe A1 → C2** (nhiều chủ đề Công nghệ & Đời sống)
+/// - Giáo trình Tiếng Đức tích hợp sẵn **46 chủ đề · 1.020 từ vựng chuẩn Goethe A1 → C2** (nhiều chủ đề Đời sống & Công nghệ)
 ///   kết hợp **thêm Chủ đề & Từ vựng thủ công** hỗ trợ nhiều nghĩa & nhiều câu ghép/ví dụ.
-/// - **Sắp xếp & Lọc chuyên sâu** cho cả Từ vựng lẫn **27 bài Ngữ pháp A1 → C2** (81 câu mini-quiz).
-/// - **Đấu trường 5 chế độ chơi & Quản trị Admin** tùy chỉnh luật game, câu hỏi thử thách & câu hỏi ngữ pháp.
+/// - **Sắp xếp & Lọc chuyên sâu** cho cả Từ vựng lẫn **27 bài Ngữ pháp A1 → C2** (162 câu mini-quiz logic).
+/// - **Đấu trường 6 chế độ chơi (có Điền từ vào câu, 8 phạm vi ôn tập & vòng xoay không lặp từ đúng) & Quản trị Admin**.
 class StudyTab extends StatefulWidget {
   const StudyTab({
     super.key,
@@ -102,6 +106,7 @@ class StudyTab extends StatefulWidget {
     this.isAdmin = false,
     required this.onToggleWordStar,
     required this.onReviewWord,
+    this.onUpdateCycleState,
     required this.onToggleGrammarCompleted,
     required this.onCompletePracticeSession,
     this.onCreateCustomTopic,
@@ -123,6 +128,8 @@ class StudyTab extends StatefulWidget {
   final Future<void> Function(String wordId) onToggleWordStar;
   final Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)
       onReviewWord;
+  final Future<void> Function(String modeKey, Set<String> completedWordIds)?
+      onUpdateCycleState;
   final Future<void> Function(String lessonId) onToggleGrammarCompleted;
   final Future<void> Function({
     required GermanPracticeMode mode,
@@ -421,8 +428,20 @@ class _StudyTabState extends State<StudyTab>
         return _baseScopedWords;
       case _GameDeckScope.dueOnly:
         return _allWords.where((w) => widget.progress.isDue(w.id, now)).toList();
+      case _GameDeckScope.masteredOnly:
+        return _allWords
+            .where((w) => widget.progress.isMastered(w.id))
+            .toList();
+      case _GameDeckScope.weakOnly:
+        return _allWords.where((w) => widget.progress.isWeak(w.id)).toList();
+      case _GameDeckScope.unlearnedOnly:
+        return _allWords
+            .where((w) => widget.progress.progressFor(w.id).reviewCount == 0)
+            .toList();
       case _GameDeckScope.starredOnly:
         return _allWords.where((w) => widget.progress.isStarred(w.id)).toList();
+      case _GameDeckScope.customOnly:
+        return _allWords.where((w) => w.isCustom).toList();
       case _GameDeckScope.allCurriculum:
         return _allWords;
     }
@@ -441,8 +460,16 @@ class _StudyTabState extends State<StudyTab>
         return 'Toàn bộ Tiếng Đức A1–C2';
       case _GameDeckScope.dueOnly:
         return 'Từ cần ôn hôm nay (SRS)';
+      case _GameDeckScope.masteredOnly:
+        return 'Ôn lại các từ đã thuộc';
+      case _GameDeckScope.weakOnly:
+        return 'Ôn tập từ hay sai / chưa vững';
+      case _GameDeckScope.unlearnedOnly:
+        return 'Khám phá từ chưa học';
       case _GameDeckScope.starredOnly:
         return 'Từ vựng đã đánh sao';
+      case _GameDeckScope.customOnly:
+        return 'Kho từ vựng tự tạo của tôi';
       case _GameDeckScope.allCurriculum:
         return 'Toàn bộ giáo trình A1–C2';
     }
@@ -476,6 +503,7 @@ class _StudyTabState extends State<StudyTab>
       adminConfig: widget.adminConfig,
       allAvailableWords: _allWords,
       onReviewWord: widget.onReviewWord,
+      onUpdateCycleState: widget.onUpdateCycleState,
       onSessionComplete: (finishedMode, total, correct, score) async {
         await widget.onCompletePracticeSession(
           mode: finishedMode,
@@ -2029,7 +2057,7 @@ class _StudyTabState extends State<StudyTab>
           const SizedBox(height: 10),
         ],
 
-        // Carousel chọn Chủ đề tiếng Đức A1–C2 (40 chủ đề sẵn + Chủ đề thủ công)
+        // Carousel chọn Chủ đề tiếng Đức A1–C2 (46 chủ đề sẵn + Chủ đề thủ công)
         SizedBox(
           height: 118,
           child: ListView.separated(
@@ -2966,6 +2994,7 @@ class _StudyTabState extends State<StudyTab>
 
         for (final mode in const <GermanPracticeMode>[
           GermanPracticeMode.artikelSprint,
+          GermanPracticeMode.fillInBlank,
           GermanPracticeMode.speedMatch,
           GermanPracticeMode.flashcard,
           GermanPracticeMode.typing,
@@ -3072,6 +3101,8 @@ class _StudyTabState extends State<StudyTab>
         return '${cfg.typingBatchSize} câu/phiên · Phím nhanh ä ö ü ß${cfg.typingRequireArticleDefault ? ' · Bắt buộc mạo từ' : ''}';
       case GermanPracticeMode.quiz:
         return '${cfg.quizBatchSize} câu/phiên · 4 đáp án + Chế độ chỉ nghe (Listening Mode)';
+      case GermanPracticeMode.fillInBlank:
+        return '${cfg.fillBlankBatchSize} câu/phiên · Đoán từ còn thiếu theo ngữ cảnh câu (4 đáp án hoặc Tự gõ)';
     }
   }
 
@@ -3201,7 +3232,7 @@ class _StudyTabState extends State<StudyTab>
               ),
               const SizedBox(height: 4),
               Text(
-                'Trọn bộ 27 chuyên đề từ căn bản đến thành thạo C2 (81 câu bài tập chấm điểm ngay) kèm bảng chia trực quan & ví dụ phát âm.',
+                'Trọn bộ 27 chuyên đề từ căn bản đến thành thạo C2 (162 câu bài tập chấm điểm ngay) kèm bảng chia trực quan & ví dụ phát âm.',
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,

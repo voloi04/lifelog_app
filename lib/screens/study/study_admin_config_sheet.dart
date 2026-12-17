@@ -1031,6 +1031,23 @@ class _StudyAdminConfigSheetState extends State<_StudyAdminConfigSheet> {
                             ),
                             isDark: isDark,
                           ),
+                          _stepperRow(
+                            label: 'Số câu Điền từ vào câu mỗi phiên',
+                            valueText: '${_draft.fillBlankBatchSize} câu',
+                            onDec: () => setState(
+                              () => _draft = _draft.copyWith(
+                                fillBlankBatchSize:
+                                    _draft.fillBlankBatchSize - 1,
+                              ),
+                            ),
+                            onInc: () => setState(
+                              () => _draft = _draft.copyWith(
+                                fillBlankBatchSize:
+                                    _draft.fillBlankBatchSize + 1,
+                              ),
+                            ),
+                            isDark: isDark,
+                          ),
                           SwitchListTile.adaptive(
                             contentPadding: EdgeInsets.zero,
                             title: const Text(

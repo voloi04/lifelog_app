@@ -9,7 +9,7 @@ import '../../models/study_model.dart';
 import '../../services/device_bridge_service.dart';
 import '../../services/sound_feedback_service.dart';
 
-/// 5 chế độ Luyện tập & Trò chơi kiểm tra từ vựng tiếng Đức chuyên nghiệp.
+/// 6 chế độ Luyện tập & Trò chơi kiểm tra từ vựng tiếng Đức chuyên nghiệp.
 enum GermanPracticeMode {
   flashcard(
     key: 'flashcard',
@@ -50,6 +50,14 @@ enum GermanPracticeMode {
     subtitle: '4 đáp án nhanh + Chế độ chỉ nghe phát âm (Listening Mode)',
     icon: Icons.quiz_rounded,
     color: Color(0xFF0369A1),
+  ),
+  fillInBlank(
+    key: 'fill_blank',
+    label: 'Điền Từ Vào Câu',
+    shortLabel: 'Điền vào câu',
+    subtitle: 'Đọc ngữ cảnh câu tiếng Đức & đoán từ còn thiếu (Chọn 4 đáp án hoặc Tự gõ)',
+    icon: Icons.edit_note_rounded,
+    color: Color(0xFF7C3AED),
   );
 
   const GermanPracticeMode({
@@ -80,6 +88,8 @@ Future<void> showGermanPracticeSheet({
   List<GermanVocabWord>? allAvailableWords,
   Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)?
       onReviewWord,
+  Future<void> Function(String modeKey, Set<String> completedWordIds)?
+      onUpdateCycleState,
   Future<void> Function(
     GermanPracticeMode mode,
     int totalItems,
@@ -102,6 +112,7 @@ Future<void> showGermanPracticeSheet({
       adminConfig: adminConfig,
       allAvailableWords: allAvailableWords,
       onReviewWord: onReviewWord,
+      onUpdateCycleState: onUpdateCycleState,
       onSessionComplete: onSessionComplete,
       onSpeak: onSpeak,
     ),
@@ -118,6 +129,7 @@ class GermanPracticeSheet extends StatefulWidget {
     this.adminConfig = GermanStudyAdminConfig.defaults,
     this.allAvailableWords,
     this.onReviewWord,
+    this.onUpdateCycleState,
     this.onSessionComplete,
     this.onSpeak,
   });
@@ -130,6 +142,8 @@ class GermanPracticeSheet extends StatefulWidget {
   final List<GermanVocabWord>? allAvailableWords;
   final Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)?
       onReviewWord;
+  final Future<void> Function(String modeKey, Set<String> completedWordIds)?
+      onUpdateCycleState;
   final Future<void> Function(
     GermanPracticeMode mode,
     int totalItems,
@@ -201,6 +215,24 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   int? _quizSelectedIdx;
   bool _quizAnswered = false;
 
+  // Mode 6: Điền từ vào câu (Cloze Sentence — 4 đáp án hoặc Tự gõ)
+  bool _fillBlankTypingMode = false;
+  String _fillBlankMaskedSentence = '';
+  String _fillBlankFullSentence = '';
+  String _fillBlankTranslation = '';
+  String _fillBlankExpectedToken = '';
+  List<String> _fillBlankOptions = <String>[];
+  int? _fillBlankSelectedIdx;
+  bool _fillBlankAnswered = false;
+  bool _fillBlankCorrect = false;
+  int _fillBlankHintChars = 0;
+  final TextEditingController _fillBlankCtrl = TextEditingController();
+
+  // Theo dõi vòng chơi không lặp từ đã làm đúng (từ làm sai vẫn có thể xuất hiện lại)
+  late final Map<String, Set<String>> _cycleByMode;
+  bool _cycleJustReset = false;
+  bool _artikelSupplemented = false;
+
   GermanStudyAdminConfig get _cfg => widget.adminConfig;
 
   List<GermanVocabWord> get _wordPool =>
@@ -211,6 +243,10 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     super.initState();
     _mode = widget.initialMode;
     _requireArticle = _cfg.typingRequireArticleDefault;
+    _cycleByMode = <String, Set<String>>{
+      for (final e in widget.progress.completedCycleByMode.entries)
+        e.key: Set<String>.from(e.value),
+    };
     _flipCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 340),
@@ -224,53 +260,189 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     _flipCtrl.dispose();
     _typingCtrl.dispose();
     _typingFocus.dispose();
+    _fillBlankCtrl.dispose();
     super.dispose();
+  }
+
+  /// Lọc chỉ các từ CHƯA làm đúng trong vòng chơi hiện tại của `mode`.
+  /// Nếu đã hoàn thành sạch 100% phạm vi thì tự reset vòng cho đúng phạm vi đó để bắt đầu vòng mới.
+  List<GermanVocabWord> _selectUnseenCycleWords(
+    GermanPracticeMode mode,
+    List<GermanVocabWord> pool, {
+    bool bypassCycle = false,
+  }) {
+    if (bypassCycle || pool.isEmpty) return List<GermanVocabWord>.from(pool);
+    final passed = _cycleByMode.putIfAbsent(mode.key, () => <String>{});
+    final unseen = pool.where((w) => !passed.contains(w.id)).toList();
+    if (unseen.isNotEmpty) return unseen;
+
+    // Đã làm đúng sạch 100% từ trong phạm vi → đặt lại vòng cho phạm vi này
+    for (final w in pool) {
+      passed.remove(w.id);
+    }
+    _cycleJustReset = true;
+    widget.onUpdateCycleState?.call(mode.key, Set<String>.from(passed));
+    return List<GermanVocabWord>.from(pool);
+  }
+
+  /// Danh sách toàn bộ từ hợp lệ trong phạm vi hiện tại cho `mode`.
+  List<GermanVocabWord> _eligibleScopePool(GermanPracticeMode mode) {
+    final source = List<GermanVocabWord>.from(widget.words);
+    if (mode == GermanPracticeMode.artikelSprint) {
+      final scopeNouns = source.where((w) => w.article != null).toList();
+      if (scopeNouns.length >= _cfg.artikelRoundCount) return scopeNouns;
+      // Nếu chủ đề đang chọn có ít hơn `artikelRoundCount` danh từ (VD: 4 danh từ),
+      // tự động bổ sung danh từ cùng trình độ CEFR (hoặc toàn bộ kho) để luôn đủ ván đầy đặn!
+      final preferredLevel =
+          source.isNotEmpty ? source.first.cefrLevel : null;
+      final seen = scopeNouns.map((w) => w.id).toSet();
+      final combined = <GermanVocabWord>[...scopeNouns];
+      for (final w in _wordPool) {
+        if (w.article != null &&
+            seen.add(w.id) &&
+            (preferredLevel == null || w.cefrLevel == preferredLevel)) {
+          combined.add(w);
+        }
+      }
+      if (combined.length < _cfg.artikelRoundCount) {
+        for (final w in _wordPool) {
+          if (w.article != null && seen.add(w.id)) {
+            combined.add(w);
+          }
+        }
+      }
+      return combined;
+    }
+    if (mode == GermanPracticeMode.fillInBlank) {
+      final withExamples = source.where((w) => w.examples.isNotEmpty).toList();
+      if (withExamples.isNotEmpty) return withExamples;
+      return _wordPool.where((w) => w.examples.isNotEmpty).toList();
+    }
+    return source;
+  }
+
+  int _remainingUnseenCount(GermanPracticeMode mode) {
+    final eligible = _eligibleScopePool(mode);
+    final passed = _cycleByMode[mode.key] ?? const <String>{};
+    return eligible.where((w) => !passed.contains(w.id)).length;
+  }
+
+  int _batchSizeForMode(GermanPracticeMode mode) {
+    switch (mode) {
+      case GermanPracticeMode.artikelSprint:
+        return _cfg.artikelRoundCount;
+      case GermanPracticeMode.speedMatch:
+        return _cfg.speedMatchPairsPerRound * 5;
+      case GermanPracticeMode.flashcard:
+        return _cfg.flashcardBatchSize;
+      case GermanPracticeMode.typing:
+        return _cfg.typingBatchSize;
+      case GermanPracticeMode.quiz:
+        return _cfg.quizBatchSize;
+      case GermanPracticeMode.fillInBlank:
+        return _cfg.fillBlankBatchSize;
+    }
   }
 
   List<GermanVocabWord> _buildDeckForMode(
     GermanPracticeMode mode, {
     List<GermanVocabWord>? overrideWords,
   }) {
+    _cycleJustReset = false;
+    _artikelSupplemented = false;
+    final isManualReview = overrideWords != null;
     final source = List<GermanVocabWord>.from(overrideWords ?? widget.words);
+
     if (mode == GermanPracticeMode.artikelSprint) {
-      var nouns = source.where((w) => w.article != null).toList();
-      if (nouns.length < 4) {
-        // Tự động mở rộng cùng trình độ CEFR hoặc toàn bộ danh từ Đức để luôn chơi được!
+      final scopeNouns = source.where((w) => w.article != null).toList();
+      final unseenPrimary = _selectUnseenCycleWords(
+        mode,
+        scopeNouns,
+        bypassCycle: isManualReview,
+      )..shuffle(_rng);
+
+      final result = <GermanVocabWord>[...unseenPrimary];
+      final seenIds = result.map((w) => w.id).toSet();
+
+      if (!isManualReview && result.length < _cfg.artikelRoundCount) {
         final preferredLevel =
             source.isNotEmpty ? source.first.cefrLevel : null;
-        nouns = _wordPool
+        final sameLevelExtras = _wordPool
             .where(
               (w) =>
                   w.article != null &&
+                  !seenIds.contains(w.id) &&
                   (preferredLevel == null || w.cefrLevel == preferredLevel),
             )
             .toList();
-        if (nouns.length < 4) {
-          nouns = _wordPool.where((w) => w.article != null).toList();
+        final unseenExtras = _selectUnseenCycleWords(mode, sameLevelExtras)
+          ..shuffle(_rng);
+        for (final w in unseenExtras) {
+          if (result.length >= _cfg.artikelRoundCount) break;
+          if (seenIds.add(w.id)) {
+            result.add(w);
+            _artikelSupplemented = true;
+          }
+        }
+        if (result.length < _cfg.artikelRoundCount) {
+          final allExtras = _wordPool
+              .where((w) => w.article != null && !seenIds.contains(w.id))
+              .toList();
+          final unseenAll = _selectUnseenCycleWords(mode, allExtras)
+            ..shuffle(_rng);
+          for (final w in unseenAll) {
+            if (result.length >= _cfg.artikelRoundCount) break;
+            if (seenIds.add(w.id)) {
+              result.add(w);
+              _artikelSupplemented = true;
+            }
+          }
         }
       }
-      nouns.shuffle(_rng);
-      return nouns.take(_cfg.artikelRoundCount).toList();
+      return result.take(_cfg.artikelRoundCount).toList();
     }
 
     if (mode == GermanPracticeMode.speedMatch) {
       final pairsPerRound = _cfg.speedMatchPairsPerRound;
-      source.shuffle(_rng);
-      if (source.length < pairsPerRound) {
+      final unseen = _selectUnseenCycleWords(
+        mode,
+        source,
+        bypassCycle: isManualReview,
+      )..shuffle(_rng);
+      if (unseen.length < pairsPerRound) {
+        final seenIds = unseen.map((w) => w.id).toSet();
         final extras = _wordPool
-            .where((w) => !source.any((s) => s.id == w.id))
+            .where((w) => !seenIds.contains(w.id))
             .toList()
           ..shuffle(_rng);
-        source.addAll(extras.take(pairsPerRound - source.length));
+        unseen.addAll(extras.take(pairsPerRound - unseen.length));
       }
-      return source.take(pairsPerRound * 5).toList();
+      return unseen.take(pairsPerRound * 5).toList();
     }
 
-    // Ưu tiên từ đến hạn SRS trước rồi trộn đều
+    if (mode == GermanPracticeMode.fillInBlank) {
+      final candidates = source.where((w) => w.examples.isNotEmpty).toList();
+      final effective = candidates.isNotEmpty
+          ? candidates
+          : _wordPool.where((w) => w.examples.isNotEmpty).toList();
+      final unseen = _selectUnseenCycleWords(
+        mode,
+        effective,
+        bypassCycle: isManualReview,
+      )..shuffle(_rng);
+      return unseen.take(_cfg.fillBlankBatchSize).toList();
+    }
+
+    // Ưu tiên từ chưa làm đúng trong vòng hiện tại, ưu tiên từ đến hạn SRS trước rồi trộn đều
+    final unseen = _selectUnseenCycleWords(
+      mode,
+      source,
+      bypassCycle: isManualReview,
+    );
     final now = DateTime.now();
     final due = <GermanVocabWord>[];
     final rest = <GermanVocabWord>[];
-    for (final w in source) {
+    for (final w in unseen) {
       if (widget.progress.isDue(w.id, now)) {
         due.add(w);
       } else {
@@ -321,6 +493,13 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     _quizAnswered = false;
     _quizOptions = <GermanVocabWord>[];
 
+    _fillBlankCtrl.clear();
+    _fillBlankSelectedIdx = null;
+    _fillBlankAnswered = false;
+    _fillBlankCorrect = false;
+    _fillBlankHintChars = 0;
+    _fillBlankOptions = <String>[];
+
     if (_mode == GermanPracticeMode.speedMatch) {
       _matchSecondsLeft = _cfg.speedMatchSeconds;
       _matchRound = 0;
@@ -330,6 +509,8 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       _startMatchTimer();
     } else if (_mode == GermanPracticeMode.quiz && _queue.isNotEmpty) {
       _prepareQuizQuestion();
+    } else if (_mode == GermanPracticeMode.fillInBlank && _queue.isNotEmpty) {
+      _prepareFillBlankQuestion();
     }
   }
 
@@ -375,8 +556,19 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
           ? _cfg.artikelPointsPerHit
           : 100;
       _score += basePts * multiplier;
+
+      // Ghi nhận từ đã làm ĐÚNG vào vòng hiện tại để KHÔNG lặp lại tới khi xong cả vòng
+      final modeSet = _cycleByMode.putIfAbsent(_mode.key, () => <String>{});
+      if (modeSet.add(word.id)) {
+        widget.onUpdateCycleState?.call(_mode.key, Set<String>.from(modeSet));
+      }
     } else {
       _combo = 0;
+      // Từ làm SAI bị bỏ khỏi danh sách đã qua để có thể xuất hiện lại cho tới khi làm đúng
+      final modeSet = _cycleByMode[_mode.key];
+      if (modeSet != null && modeSet.remove(word.id)) {
+        widget.onUpdateCycleState?.call(_mode.key, Set<String>.from(modeSet));
+      }
     }
 
     widget.onReviewWord?.call(word, grade);
@@ -754,6 +946,216 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   }
 
   // ===========================================================================
+  // MODE 6: ĐIỀN TỪ VÀO CÂU (CLOZE SENTENCE — CHỌN 4 ĐÁP ÁN HOẶC TỰ GÕ)
+  // ===========================================================================
+
+  ({String masked, String token}) _extractClozeBlank(
+    GermanVocabWord word,
+    String sentence,
+  ) {
+    final bare = word.bareWordWithoutArticle
+        .replaceAll(RegExp(r'\s*\(.*?\)'), '')
+        .trim();
+    if (bare.isNotEmpty) {
+      final exactRe = RegExp(
+        '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(bare)}(?![A-Za-zÄÖÜäöüß])',
+        caseSensitive: false,
+      );
+      final exactMatch = exactRe.firstMatch(sentence);
+      if (exactMatch != null) {
+        final found = exactMatch.group(0)!;
+        final masked = sentence.replaceRange(
+          exactMatch.start,
+          exactMatch.end,
+          '______',
+        );
+        return (masked: masked, token: found);
+      }
+
+      // Thử khớp theo gốc động từ/tính từ (bỏ -en / -n hoặc 4 ký tự đầu) để che đúng từ đã chia trong câu
+      final firstPart = bare.split(' ').first;
+      String stem = firstPart;
+      if (stem.length > 4 && stem.toLowerCase().endsWith('en')) {
+        stem = stem.substring(0, stem.length - 2);
+      } else if (stem.length > 4 && stem.toLowerCase().endsWith('n')) {
+        stem = stem.substring(0, stem.length - 1);
+      }
+      if (stem.length >= 3) {
+        final stemRe = RegExp(
+          '(?<![A-Za-zÄÖÜäöüß])${RegExp.escape(stem)}[A-Za-zÄÖÜäöüß]*',
+          caseSensitive: false,
+        );
+        final stemMatch = stemRe.firstMatch(sentence);
+        if (stemMatch != null) {
+          final found = stemMatch.group(0)!;
+          final masked = sentence.replaceRange(
+            stemMatch.start,
+            stemMatch.end,
+            '______',
+          );
+          return (masked: masked, token: found);
+        }
+      }
+    }
+
+    // Dự phòng nếu câu ví dụ dùng dạng bất quy tắc (VD: gehen -> ging)
+    final wordsInSentence =
+        RegExp(r'[A-Za-zÄÖÜäöüß-]{4,}').allMatches(sentence).toList();
+    if (wordsInSentence.isNotEmpty) {
+      final targetMatch = wordsInSentence[wordsInSentence.length ~/ 2];
+      final found = targetMatch.group(0)!;
+      final masked = sentence.replaceRange(
+        targetMatch.start,
+        targetMatch.end,
+        '______',
+      );
+      return (masked: masked, token: found);
+    }
+    return (masked: '______', token: word.bareWordWithoutArticle);
+  }
+
+  void _prepareFillBlankQuestion() {
+    if (_index >= _queue.length) return;
+    final current = _queue[_index];
+    final ex = current.examples.isNotEmpty
+        ? current.examples[_rng.nextInt(current.examples.length)]
+        : StudyExampleSentence(
+            sentence: '${current.displayWordWithArticle}.',
+            translation: current.primaryMeaning,
+          );
+
+    final extracted = _extractClozeBlank(current, ex.sentence);
+    _fillBlankFullSentence = ex.sentence;
+    _fillBlankTranslation = ex.translation;
+    _fillBlankMaskedSentence = extracted.masked;
+    _fillBlankExpectedToken = extracted.token;
+
+    // Tạo 3 đáp án nhiễu cùng loại từ & cùng trình độ CEFR (không trùng văn bản)
+    final expectedLower = _fillBlankExpectedToken.toLowerCase();
+    final distractorWords = _wordPool
+        .where(
+          (w) =>
+              w.id != current.id &&
+              w.bareWordWithoutArticle.toLowerCase() != expectedLower,
+        )
+        .toList()
+      ..shuffle(_rng);
+
+    final pickedTexts = <String>[];
+    final seenLower = <String>{expectedLower};
+    void addCandidates(Iterable<GermanVocabWord> source) {
+      for (final w in source) {
+        if (pickedTexts.length >= 3) break;
+        final label = w.bareWordWithoutArticle
+            .replaceAll(RegExp(r'\s*\(.*?\)'), '')
+            .trim();
+        if (label.isEmpty) continue;
+        final lower = label.toLowerCase();
+        if (seenLower.add(lower)) {
+          pickedTexts.add(label);
+        }
+      }
+    }
+
+    addCandidates(
+      distractorWords.where(
+        (w) =>
+            w.wordType == current.wordType &&
+            w.cefrLevel == current.cefrLevel,
+      ),
+    );
+    addCandidates(distractorWords.where((w) => w.wordType == current.wordType));
+    addCandidates(distractorWords);
+
+    _fillBlankOptions = <String>[_fillBlankExpectedToken, ...pickedTexts]
+      ..shuffle(_rng);
+    _fillBlankSelectedIdx = null;
+    _fillBlankAnswered = false;
+    _fillBlankCorrect = false;
+    _fillBlankHintChars = 0;
+    _fillBlankCtrl.clear();
+  }
+
+  void _selectFillBlankOption(int optionIdx) {
+    if (_fillBlankAnswered || _index >= _queue.length) return;
+    final current = _queue[_index];
+    final picked = _fillBlankOptions[optionIdx];
+    final ok = picked.toLowerCase() == _fillBlankExpectedToken.toLowerCase();
+    if (ok) {
+      SoundFeedbackService.instance.playTing();
+    } else {
+      SoundFeedbackService.instance.playPop();
+    }
+    _recordResult(
+      current,
+      ok,
+      ok ? StudyReviewGrade.good : StudyReviewGrade.again,
+    );
+    _speakGerman(_fillBlankFullSentence);
+    setState(() {
+      _fillBlankSelectedIdx = optionIdx;
+      _fillBlankAnswered = true;
+      _fillBlankCorrect = ok;
+    });
+  }
+
+  void _submitFillBlankTyping() {
+    if (_fillBlankAnswered || _index >= _queue.length) return;
+    final current = _queue[_index];
+    final typed = _fillBlankCtrl.text
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .toLowerCase();
+    if (typed.isEmpty) return;
+
+    final expectedToken = _fillBlankExpectedToken.trim().toLowerCase();
+    final ok = typed == expectedToken ||
+        current.matchesTypedAnswer(typed, requireArticle: false);
+    if (ok) {
+      SoundFeedbackService.instance.playTing();
+    } else {
+      SoundFeedbackService.instance.playPop();
+    }
+    _recordResult(
+      current,
+      ok,
+      ok
+          ? (_fillBlankHintChars == 0
+              ? StudyReviewGrade.mastered
+              : StudyReviewGrade.good)
+          : StudyReviewGrade.again,
+    );
+    _speakGerman(_fillBlankFullSentence);
+    setState(() {
+      _fillBlankAnswered = true;
+      _fillBlankCorrect = ok;
+    });
+  }
+
+  void _nextFillBlankQuestion() {
+    if (_index + 1 >= _queue.length) {
+      _finishSession();
+      return;
+    }
+    setState(() {
+      _index += 1;
+      _prepareFillBlankQuestion();
+    });
+  }
+
+  void _insertFillBlankGermanChar(String ch) {
+    final text = _fillBlankCtrl.text;
+    final sel = _fillBlankCtrl.selection;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    final next = text.replaceRange(start, end, ch);
+    _fillBlankCtrl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + ch.length),
+    );
+  }
+
+  // ===========================================================================
   // BUILD
   // ===========================================================================
 
@@ -860,7 +1262,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                 ),
               ),
 
-              // Thanh chuyển nhanh 5 chế độ luyện tập & trò chơi
+              // Thanh chuyển nhanh 6 chế độ luyện tập & trò chơi
               SizedBox(
                 height: 36,
                 child: ListView.separated(
@@ -993,6 +1395,8 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                           GermanPracticeMode.typing =>
                             _buildTypingView(isDark),
                           GermanPracticeMode.quiz => _buildQuizView(isDark),
+                          GermanPracticeMode.fillInBlank =>
+                            _buildFillBlankView(isDark),
                         },
                 ),
               ),
@@ -1138,11 +1542,14 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
           FilledButton.icon(
             onPressed: _toggleFlip,
             icon: const Icon(Icons.flip_rounded, size: 18),
-            label: const Text('Chạm thẻ hoặc bấm để xem nghĩa & giải thích'),
+            label: const Text(
+              'Lật thẻ',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
             style: FilledButton.styleFrom(
               backgroundColor: accent,
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              padding: const EdgeInsets.symmetric(vertical: 13),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
@@ -2444,6 +2851,392 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   }
 
   // ===========================================================================
+  // VIEW 6: ĐIỀN TỪ VÀO CÂU (CLOZE SENTENCE)
+  // ===========================================================================
+
+  Widget _buildFillBlankView(bool isDark) {
+    final card = _queue[_index];
+    final accent = GermanPracticeMode.fillInBlank.color;
+    final tokenLen = _fillBlankExpectedToken.length;
+    final revealedPrefix = _fillBlankHintChars > 0
+        ? _fillBlankExpectedToken.substring(
+            0,
+            _fillBlankHintChars.clamp(0, tokenLen),
+          )
+        : '';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Wrap(
+              spacing: 6,
+              children: [
+                _cefrPill(card.cefrLevel),
+                _wordTypePill(card.wordType),
+              ],
+            ),
+            InkWell(
+              borderRadius: BorderRadius.circular(99),
+              onTap: _fillBlankAnswered
+                  ? null
+                  : () => setState(
+                        () => _fillBlankTypingMode = !_fillBlankTypingMode,
+                      ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(99),
+                  color: accent.withValues(alpha: 0.13),
+                  border: Border.all(color: accent.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _fillBlankTypingMode
+                          ? Icons.keyboard_rounded
+                          : Icons.checklist_rounded,
+                      size: 14,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _fillBlankTypingMode ? 'Chế độ: Tự gõ' : 'Chế độ: 4 đáp án',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Thẻ câu tiếng Đức bị che chỗ trống + Nghĩa câu + Gợi ý nghĩa từ cần điền
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            color: isDark ? const Color(0xFF141824) : Colors.white,
+            border: Border.all(
+              color: _fillBlankAnswered
+                  ? (_fillBlankCorrect
+                      ? AppTheme.accentEmerald
+                      : const Color(0xFFE11D48))
+                  : accent.withValues(alpha: 0.35),
+              width: 1.5,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _fillBlankAnswered
+                    ? _fillBlankFullSentence
+                    : _fillBlankMaskedSentence,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.05)
+                      : const Color(0xFFF8FAFC),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      _fillBlankTranslation,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? Colors.grey.shade200
+                            : Colors.grey.shade800,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Gợi ý từ cần điền: ${card.meanings.join(' · ')}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_fillBlankAnswered) ...[
+                const SizedBox(height: 10),
+                _buildTtsButtonRow(_fillBlankFullSentence, accent),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        if (!_fillBlankTypingMode) ...[
+          for (int i = 0; i < _fillBlankOptions.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 9),
+              child: _buildFillBlankOptionTile(i, isDark),
+            ),
+        ] else ...[
+          if (revealedPrefix.isNotEmpty && !_fillBlankAnswered) ...[
+            Text(
+              'Gợi ý chữ cái: $revealedPrefix${'_' * (tokenLen - revealedPrefix.length).clamp(0, 20)}',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: accent,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          TextField(
+            controller: _fillBlankCtrl,
+            enabled: !_fillBlankAnswered,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submitFillBlankTyping(),
+            decoration: InputDecoration(
+              labelText: 'Nhập từ tiếng Đức vào chỗ trống...',
+              suffixIcon: !_fillBlankAnswered
+                  ? TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _fillBlankHintChars =
+                              (_fillBlankHintChars + 1).clamp(0, tokenLen);
+                        });
+                      },
+                      child: const Text('Gợi ý'),
+                    )
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final ch in kGermanQuickChars)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _fillBlankAnswered
+                      ? null
+                      : () => _insertFillBlankGermanChar(ch),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.grey.shade100,
+                    ),
+                    child: Text(
+                      ch,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (!_fillBlankAnswered)
+            FilledButton.icon(
+              onPressed: _submitFillBlankTyping,
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.check_rounded, size: 19),
+              label: const Text(
+                'Kiểm tra đáp án',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+            ),
+        ],
+
+        if (_fillBlankAnswered) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: (_fillBlankCorrect
+                      ? AppTheme.accentEmerald
+                      : const Color(0xFFE11D48))
+                  .withValues(alpha: 0.11),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _fillBlankCorrect
+                      ? 'Chính xác! "${card.displayWordWithArticle}"'
+                      : 'Đáp án đúng: "$_fillBlankExpectedToken" (${card.displayWordWithArticle})',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: _fillBlankCorrect
+                        ? AppTheme.accentEmerald
+                        : const Color(0xFFE11D48),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  card.explanation,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _nextFillBlankQuestion,
+            style: FilledButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            icon: Icon(
+              _index + 1 >= _queue.length
+                  ? Icons.emoji_events_rounded
+                  : Icons.arrow_forward_rounded,
+              size: 19,
+            ),
+            label: Text(
+              _index + 1 >= _queue.length
+                  ? 'Hoàn thành & Xem điểm'
+                  : 'Câu tiếp theo',
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFillBlankOptionTile(int idx, bool isDark) {
+    final option = _fillBlankOptions[idx];
+    final isCorrect =
+        option.toLowerCase() == _fillBlankExpectedToken.toLowerCase();
+    final isPicked = _fillBlankSelectedIdx == idx;
+
+    Color bg = isDark ? const Color(0xFF141824) : Colors.white;
+    Color border = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.grey.shade300;
+    Color fg = isDark ? Colors.white : const Color(0xFF0F172A);
+
+    if (_fillBlankAnswered) {
+      if (isCorrect) {
+        bg = AppTheme.accentEmerald.withValues(alpha: 0.16);
+        border = AppTheme.accentEmerald;
+        fg = AppTheme.accentEmerald;
+      } else if (isPicked) {
+        bg = const Color(0xFFE11D48).withValues(alpha: 0.14);
+        border = const Color(0xFFE11D48);
+        fg = const Color(0xFFE11D48);
+      }
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: _fillBlankAnswered ? null : () => _selectFillBlankOption(idx),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: bg,
+          border: Border.all(color: border, width: 1.4),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 13,
+              backgroundColor: border.withValues(alpha: 0.22),
+              child: Text(
+                String.fromCharCode(65 + idx),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: fg,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                option,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                  color: fg,
+                ),
+              ),
+            ),
+            if (_fillBlankAnswered && isCorrect)
+              const Icon(
+                Icons.check_circle_rounded,
+                size: 19,
+                color: AppTheme.accentEmerald,
+              )
+            else if (_fillBlankAnswered && isPicked && !isCorrect)
+              const Icon(
+                Icons.cancel_rounded,
+                size: 19,
+                color: Color(0xFFE11D48),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ===========================================================================
   // SUMMARY VIEW
   // ===========================================================================
 
@@ -2459,10 +3252,17 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
             ? 0
             : ((_matchTotalPairsCleared / _matchTotalAttempts) * 100).round())
         : (total <= 0 ? 0 : ((correct / total) * 100).round());
-    final xpEligible = total >= StudyPracticeSessionModel.kMinCardsForXp;
-    final missedWords = widget.words
+    final xpEligible = total >= _cfg.minCardsForXp;
+    final missedWords = _queue
         .where((w) => _missedWordIds.contains(w.id))
         .toList();
+    final remainingUnseen = _remainingUnseenCount(_mode);
+    final nextBatchPreview = remainingUnseen > 0
+        ? math.min(remainingUnseen, _batchSizeForMode(_mode))
+        : math.min(
+            _eligibleScopePool(_mode).length,
+            _batchSizeForMode(_mode),
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2542,7 +3342,50 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: const Color(0xFF14161A).withValues(alpha: isDark ? 0.55 : 0.06),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.autorenew_rounded,
+                size: 18,
+                color: Color(0xFFCA8A04),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  remainingUnseen > 0
+                      ? 'Vòng không lặp: còn $remainingUnseen từ mới trong phạm vi này (từ làm đúng không xuất hiện lại; từ sai vẫn hiện lại để ôn).'
+                      : (_cycleJustReset
+                          ? 'Tuyệt vời! Bạn đã đi trọn vòng mới — sẵn sàng cho lượt tiếp theo.'
+                          : 'Chúc mừng! Bạn đã làm đúng sạch 100% từ trong phạm vi này — bấm chơi tiếp để bắt đầu vòng ôn mới.'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_artikelSupplemented &&
+            _mode == GermanPracticeMode.artikelSprint) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Đã tự động bổ sung thêm danh từ cùng cấp độ để đủ ${_cfg.artikelRoundCount} câu Săn mạo từ.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
 
         if (missedWords.isNotEmpty) ...[
           OutlinedButton.icon(
@@ -2567,7 +3410,11 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
               child: OutlinedButton.icon(
                 onPressed: () => setState(() => _startSession()),
                 icon: const Icon(Icons.shuffle_rounded, size: 18),
-                label: const Text('Chơi ván mới'),
+                label: Text(
+                  remainingUnseen > 0
+                      ? 'Lượt tiếp ($nextBatchPreview câu mới)'
+                      : 'Chơi vòng mới',
+                ),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(

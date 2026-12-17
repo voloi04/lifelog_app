@@ -423,7 +423,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
     }
   }
 
-  // 10. Học Tiếng Đức — 870 từ vựng CEFR A1–C2 + Từ thủ công & 27 bài Ngữ pháp (Tab 3)
+  // 10. Học Tiếng Đức — 1.020 từ vựng CEFR A1–C2 + Từ thủ công & 27 bài Ngữ pháp (Tab 3)
   final allStudyTopics = GermanCurriculum.allTopicsWith(customGermanTopics);
   final topicTitleById = <String, String>{
     for (final t in allStudyTopics) t.id: t.title,

@@ -760,6 +760,7 @@ class GermanStudyAdminConfig {
     this.typingBatchSize = 12,
     this.typingRequireArticleDefault = false,
     this.quizBatchSize = 12,
+    this.fillBlankBatchSize = 12,
     this.minCardsForXp = 5,
     this.grammarQuizOverrides = const <String, List<GermanGrammarQuizQuestion>>{},
     this.customQuizQuestions = const <AdminStudyQuizQuestion>[],
@@ -777,6 +778,7 @@ class GermanStudyAdminConfig {
   final int typingBatchSize;
   final bool typingRequireArticleDefault;
   final int quizBatchSize;
+  final int fillBlankBatchSize;
   final int minCardsForXp;
   final Map<String, List<GermanGrammarQuizQuestion>> grammarQuizOverrides;
   final List<AdminStudyQuizQuestion> customQuizQuestions;
@@ -803,6 +805,7 @@ class GermanStudyAdminConfig {
     int? typingBatchSize,
     bool? typingRequireArticleDefault,
     int? quizBatchSize,
+    int? fillBlankBatchSize,
     int? minCardsForXp,
     Map<String, List<GermanGrammarQuizQuestion>>? grammarQuizOverrides,
     List<AdminStudyQuizQuestion>? customQuizQuestions,
@@ -821,6 +824,8 @@ class GermanStudyAdminConfig {
       typingRequireArticleDefault:
           typingRequireArticleDefault ?? this.typingRequireArticleDefault,
       quizBatchSize: (quizBatchSize ?? this.quizBatchSize).clamp(5, 30),
+      fillBlankBatchSize:
+          (fillBlankBatchSize ?? this.fillBlankBatchSize).clamp(5, 30),
       minCardsForXp: (minCardsForXp ?? this.minCardsForXp).clamp(1, 20),
       grammarQuizOverrides: grammarQuizOverrides ?? this.grammarQuizOverrides,
       customQuizQuestions: customQuizQuestions ?? this.customQuizQuestions,
@@ -845,6 +850,7 @@ class GermanStudyAdminConfig {
       'typingBatchSize': typingBatchSize,
       'typingRequireArticleDefault': typingRequireArticleDefault,
       'quizBatchSize': quizBatchSize,
+      'fillBlankBatchSize': fillBlankBatchSize,
       'minCardsForXp': minCardsForXp,
       'grammarQuizOverrides': gramMap,
       'customQuizQuestions': customQuizQuestions.map((q) => q.toMap()).toList(),
@@ -903,6 +909,8 @@ class GermanStudyAdminConfig {
       typingRequireArticleDefault:
           data['typingRequireArticleDefault'] as bool? ?? false,
       quizBatchSize: ((data['quizBatchSize'] as num?)?.toInt() ?? 12).clamp(5, 30),
+      fillBlankBatchSize:
+          ((data['fillBlankBatchSize'] as num?)?.toInt() ?? 12).clamp(5, 30),
       minCardsForXp: ((data['minCardsForXp'] as num?)?.toInt() ?? 5).clamp(1, 20),
       grammarQuizOverrides: overrides,
       customQuizQuestions: customList,
@@ -946,6 +954,7 @@ class GermanStudyProgress {
     this.wordProgress = const <String, GermanWordProgress>{},
     this.completedGrammarIds = const <String>{},
     this.gameHighScores = const <String, int>{},
+    this.completedCycleByMode = const <String, Set<String>>{},
     this.totalGamesPlayed = 0,
   });
 
@@ -954,14 +963,27 @@ class GermanStudyProgress {
   final Map<String, GermanWordProgress> wordProgress;
   final Set<String> completedGrammarIds;
   final Map<String, int> gameHighScores;
+
+  /// Theo dõi các từ ĐÃ LÀM ĐÚNG trong vòng chơi hiện tại theo từng chế độ (`mode.key`)
+  /// để từ làm đúng KHÔNG lặp lại cho tới khi hoàn thành toàn bộ phạm vi (câu sai vẫn có thể xuất hiện lại).
+  final Map<String, Set<String>> completedCycleByMode;
   final int totalGamesPlayed;
 
   GermanWordProgress progressFor(String wordId) =>
       wordProgress[wordId] ?? GermanWordProgress(wordId: wordId);
 
+  Set<String> completedCycleIdsFor(String modeKey) =>
+      completedCycleByMode[modeKey] ?? const <String>{};
+
   bool isStarred(String wordId) => wordProgress[wordId]?.isStarred ?? false;
 
   bool isMastered(String wordId) => wordProgress[wordId]?.isMastered ?? false;
+
+  bool isWeak(String wordId) {
+    final p = wordProgress[wordId];
+    if (p == null || p.reviewCount <= 0) return false;
+    return p.masteryLevel < 3 || p.correctCount < p.reviewCount;
+  }
 
   bool isDue(String wordId, DateTime now) =>
       wordProgress[wordId]?.isDueForReview(now) ?? false;
@@ -984,12 +1006,14 @@ class GermanStudyProgress {
     Map<String, GermanWordProgress>? wordProgress,
     Set<String>? completedGrammarIds,
     Map<String, int>? gameHighScores,
+    Map<String, Set<String>>? completedCycleByMode,
     int? totalGamesPlayed,
   }) {
     return GermanStudyProgress(
       wordProgress: wordProgress ?? this.wordProgress,
       completedGrammarIds: completedGrammarIds ?? this.completedGrammarIds,
       gameHighScores: gameHighScores ?? this.gameHighScores,
+      completedCycleByMode: completedCycleByMode ?? this.completedCycleByMode,
       totalGamesPlayed: totalGamesPlayed ?? this.totalGamesPlayed,
     );
   }
@@ -1001,10 +1025,17 @@ class GermanStudyProgress {
         compactWords[entry.key] = entry.value.toMap();
       }
     }
+    final compactCycle = <String, List<String>>{};
+    for (final entry in completedCycleByMode.entries) {
+      if (entry.value.isNotEmpty) {
+        compactCycle[entry.key] = entry.value.toList();
+      }
+    }
     return <String, dynamic>{
       'words': compactWords,
       'completedGrammarIds': completedGrammarIds.toList(),
       'gameHighScores': gameHighScores,
+      if (compactCycle.isNotEmpty) 'cycle': compactCycle,
       'totalGamesPlayed': totalGamesPlayed,
       'updatedAt': FieldValue.serverTimestamp(),
     };
@@ -1041,10 +1072,27 @@ class GermanStudyProgress {
       }
     }
 
+    final cycleMap = <String, Set<String>>{};
+    final rawCycle = data['cycle'];
+    if (rawCycle is Map) {
+      for (final entry in rawCycle.entries) {
+        if (entry.value is List) {
+          final ids = (entry.value as List)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toSet();
+          if (ids.isNotEmpty) {
+            cycleMap[entry.key.toString()] = ids;
+          }
+        }
+      }
+    }
+
     return GermanStudyProgress(
       wordProgress: wordsMap,
       completedGrammarIds: grammarIds,
       gameHighScores: highScores,
+      completedCycleByMode: cycleMap,
       totalGamesPlayed: (data['totalGamesPlayed'] as num?)?.toInt() ?? 0,
     );
   }
@@ -1096,6 +1144,8 @@ class StudyPracticeSessionModel {
         return 'Xem nghĩa gõ chữ';
       case 'quiz':
         return 'Trắc nghiệm & Nghe';
+      case 'fill_blank':
+        return 'Điền từ vào câu';
       case 'speed_match':
         return 'Ghép cặp tốc độ';
       case 'grammar_quiz':

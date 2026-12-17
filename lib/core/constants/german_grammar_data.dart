@@ -2,9 +2,9 @@ import '../../models/study_model.dart';
 import 'german_grammar_b2_c1.dart';
 import 'german_grammar_c2.dart';
 
-/// Giáo trình Ngữ pháp Tiếng Đức trọn bộ **27 bài từ A1 → A2 → B1 → B2 → C1 → C2** (81 câu bài tập),
+/// Giáo trình Ngữ pháp Tiếng Đức trọn bộ **27 bài từ A1 → A2 → B1 → B2 → C1 → C2** (162 câu bài tập),
 /// mỗi bài gồm: công thức cốt lõi, bảng tóm tắt trực quan, ví dụ có phát âm `de-DE`,
-/// lưu ý tránh sai thường gặp & bộ 3 câu mini-quiz kiểm tra hiểu bài ngay lập tức (Admin có thể tùy chỉnh).
+/// lưu ý tránh sai thường gặp & bộ 6 câu mini-quiz kiểm tra hiểu bài ngay lập tức (Admin có thể tùy chỉnh).
 abstract final class GermanGrammarCatalog {
   static const List<GermanGrammarLesson> _a1ToB1Lessons = <GermanGrammarLesson>[
     // =========================================================================
@@ -74,22 +74,40 @@ abstract final class GermanGrammarCatalog {
       ],
       quiz: [
         GermanGrammarQuizQuestion(
-          prompt: 'Danh từ "die Gesundheit" (sức khỏe) mang giống cái vì kết thúc bằng đuôi nào?',
-          options: ['-heit', '-er', '-chen', '-ment'],
-          correctIndex: 0,
-          explanation: 'Mọi danh từ kết thúc bằng "-heit" hoặc "-keit" luôn mang mạo từ "die".',
+          prompt: 'Chọn mạo từ đúng cho danh từ "___ Gesundheit" (sức khỏe):',
+          options: ['der', 'die', 'das', 'den'],
+          correctIndex: 1,
+          explanation: 'Mọi danh từ kết thúc bằng đuôi "-heit" hoặc "-keit" luôn mang giống cái ("die").',
         ),
         GermanGrammarQuizQuestion(
-          prompt: 'Chọn mạo từ đúng cho danh từ ghép "___ Wörterbuch" (Wörter + das Buch):',
+          prompt: 'Chọn mạo từ đúng cho danh từ ghép "___ Schlafzimmer" (ghép từ schlafen + Zimmer):',
           options: ['der', 'die', 'das', 'den'],
           correctIndex: 2,
-          explanation: 'Từ ghép lấy giống theo từ cuối cùng ("das Buch") nên là "das Wörterbuch".',
+          explanation: 'Danh từ ghép luôn lấy giống theo thành phần cuối cùng ("das Zimmer") → "das Schlafzimmer".',
         ),
         GermanGrammarQuizQuestion(
           prompt: 'Chọn câu phủ định đúng cho danh từ số nhiều: "Ich habe ___ Geschwister."',
           options: ['kein', 'keine', 'nicht ein', 'keinen'],
           correctIndex: 1,
           explanation: 'Ở số nhiều (Plural), mạo từ phủ định luôn là "keine".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn mạo từ đúng cho danh từ "___ Brötchen" (bánh mì tròn nhỏ):',
+          options: ['der', 'die', 'das', 'einem'],
+          correctIndex: 2,
+          explanation: 'Mọi danh từ kết thúc bằng đuôi thu nhỏ "-chen" hoặc "-lein" 100% là giống trung ("das").',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Đuôi danh từ nào sau đây LUÔN báo hiệu giống đực (der)?',
+          options: ['-ung', '-chen', '-ling', '-keit'],
+          correctIndex: 2,
+          explanation: 'Đuôi "-ling" luôn mang giống đực (VD: der Frühling, der Schmetterling); -ung/-keit là "die", -chen là "das".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn mạo từ xác định đúng cho danh từ số nhiều: "___ Bücher liegen auf dem Tisch."',
+          options: ['Der', 'Die', 'Das', 'Ein'],
+          correctIndex: 1,
+          explanation: 'Ở số nhiều (Plural) cách Nominativ, cả 3 giống đều dùng chung mạo từ xác định "die".',
         ),
       ],
     ),
@@ -166,6 +184,24 @@ abstract final class GermanGrammarCatalog {
           options: ['arbeitt', 'arbeitst', 'arbeitet', 'arbeiten'],
           correctIndex: 2,
           explanation: 'Gốc "arbeit-" kết thúc bằng -t nên chèn thêm -e- → "er arbeitet".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chia đúng động từ "fahren": "Wohin ___ du am Wochenende?"',
+          options: ['fahrst', 'fährst', 'fährt', 'fahren'],
+          correctIndex: 1,
+          explanation: '"fahren" đổi nguyên âm a → ä ở ngôi du và er/sie/es → "du fährst".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chia đúng động từ "lesen": "Abends ___ mein Vater gern ein Buch."',
+          options: ['lest', 'liest', 'lese', 'lesen'],
+          correctIndex: 1,
+          explanation: '"lesen" đổi nguyên âm e → ie ở ngôi du và er/sie/es → "er liest".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chia đúng động từ "haben": "___ du heute Nachmittag Zeit?"',
+          options: ['Habst', 'Hast', 'Hat', 'Habt'],
+          correctIndex: 1,
+          explanation: '"haben" bỏ chữ "b" ở ngôi du và er/sie/es → "du hast", "er hat".',
         ),
       ],
     ),
@@ -254,6 +290,34 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 2,
           explanation: 'Wo (ở đâu), Wohin (đi đâu), Woher (từ đâu đến: Woher kommst du?).',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn câu hỏi có từ để hỏi đúng trật tự từ:',
+          options: [
+            'Wann der Bus kommt an?',
+            'Wann kommt der Bus an?',
+            'Kommt wann der Bus an?',
+            'Der Bus wann kommt an?',
+          ],
+          correctIndex: 1,
+          explanation: 'Trong câu hỏi W-Fragen, từ để hỏi đứng Vị trí 1 và động từ chia đứng ngay Vị trí 2.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu khi nhấn mạnh nơi chốn ở đầu câu: "Am Wochenende ___."',
+          options: [
+            'wir besuchen unsere Großeltern',
+            'besuchen wir unsere Großeltern',
+            'unsere Großeltern wir besuchen',
+            'wir unsere Großeltern besuchen',
+          ],
+          correctIndex: 1,
+          explanation: '"Am Wochenende" chiếm Vị trí 1 → động từ chia "besuchen" phải đứng ngay Vị trí 2 rồi mới đến chủ ngữ "wir".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn từ để hỏi đúng cho hướng di chuyển: "___ fährst du im Urlaub?"',
+          options: ['Wo', 'Woher', 'Wohin', 'Wann'],
+          correctIndex: 2,
+          explanation: 'Hỏi hướng di chuyển ("đi đâu") luôn dùng "Wohin" ("Wohin fährst du?").',
+        ),
       ],
     ),
 
@@ -299,22 +363,45 @@ abstract final class GermanGrammarCatalog {
       ],
       quiz: [
         GermanGrammarQuizQuestion(
-          prompt: 'Chọn đáp án đúng (der Kaffee): "Ich möchte bitte ___ Kaffee."',
+          prompt: 'Chọn đáp án đúng cho danh từ giống đực ("Kaffee"): "Ich möchte bitte ___ Kaffee."',
           options: ['ein', 'eine', 'einen', 'einem'],
           correctIndex: 2,
-          explanation: '"der Kaffee" là giống đực, làm tân ngữ trực tiếp của "möchte" → Akkusativ là "einen".',
+          explanation: '"Kaffee" là giống đực, làm tân ngữ trực tiếp của "möchte" → Akkusativ đổi thành "einen".',
         ),
         GermanGrammarQuizQuestion(
-          prompt: 'Chọn đáp án đúng (das Buch): "Ich suche ___ Buch."',
-          options: ['den', 'das', 'dem', 'einen'],
-          correctIndex: 1,
-          explanation: 'Giống trung (das) giữ nguyên ở Akkusativ → "das Buch".',
+          prompt: 'Giống danh từ nào DUY NHẤT thay đổi mạo từ khi chuyển từ Nominativ sang Akkusativ?',
+          options: [
+            'Giống đực (Maskulinum)',
+            'Giống cái (Femininum)',
+            'Giống trung (Neutrum)',
+            'Số nhiều (Plural)',
+          ],
+          correctIndex: 0,
+          explanation: 'Chỉ duy nhất giống đực đổi (der → den, ein → einen, kein → keinen); các giống còn lại giữ nguyên!',
         ),
         GermanGrammarQuizQuestion(
           prompt: 'Giới từ nào sau đây LUÔN đi với Akkusativ?',
           options: ['mit', 'für', 'bei', 'von'],
           correctIndex: 1,
           explanation: 'Nhóm F-U-D-G-O (für, um, durch, gegen, ohne) luôn đi với Akkusativ.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu với giới từ "für" (giống đực): "Das Geschenk ist für ___ Vater."',
+          options: ['mein', 'meine', 'meinen', 'meinem'],
+          correctIndex: 2,
+          explanation: 'Sau "für" là Akkusativ; "Vater" là giống đực nên đại từ sở hữu đổi thành "meinen".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn mạo từ phủ định đúng cho danh từ giống đực: "Er hat leider ___ Hund."',
+          options: ['kein', 'keine', 'keinen', 'keinem'],
+          correctIndex: 2,
+          explanation: '"haben" đi với Akkusativ; "Hund" là giống đực → "keinen Hund".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn mạo từ bất định đúng cho giống trung ("Fahrrad"): "Sie kauft morgen ___ neues Fahrrad."',
+          options: ['einen', 'ein', 'eine', 'einem'],
+          correctIndex: 1,
+          explanation: 'Giống trung giữ nguyên ở Akkusativ → "ein neues Fahrrad".',
         ),
       ],
     ),
@@ -390,6 +477,29 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 1,
           explanation: '"nicht dürfen" luôn mang nghĩa "không được phép / bị cấm".',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn Modalverb đúng nghĩa "không cần phải": "Morgen ist Sonntag, ich ___ nicht früh aufstehen."',
+          options: ['darf', 'muss', 'will', 'soll'],
+          correctIndex: 1,
+          explanation: '"nicht müssen" mang nghĩa "không cần phải / không bắt buộc", khác hẳn với "nicht dürfen" (bị cấm).',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chia đúng động từ "wollen" ở ngôi 2 số ít: "Was ___ du am Wochenende machen?"',
+          options: ['wollst', 'willst', 'will', 'wollt'],
+          correctIndex: 1,
+          explanation: '"wollen" đổi o → i ở cả 3 ngôi số ít: ich will, du willst, er/sie/es will.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn câu đúng để diễn đạt lời khuyên của bác sĩ ("Bác sĩ bảo tôi nên uống nhiều nước"):',
+          options: [
+            'Ich soll viel Wasser trinken.',
+            'Ich darf viel Wasser trinken.',
+            'Ich kann viel Wasser trinke.',
+            'Ich soll trinke viel Wasser.',
+          ],
+          correctIndex: 0,
+          explanation: '"sollen" diễn đạt lời khuyên hoặc yêu cầu từ người khác, kèm động từ nguyên mẫu "trinken" ở cuối câu.',
+        ),
       ],
     ),
 
@@ -461,6 +571,39 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 1,
           explanation: 'Khi có Modalverb, động từ tách giữ nguyên dạng nguyên mẫu dính liền ở cuối câu ("aufstehen").',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu với động từ tách "ankommen": "Der Zug ___ um neun Uhr in Köln ___."',
+          options: [
+            'ankommt ... —',
+            'kommt ... an',
+            'an ... kommt',
+            'kommst ... an',
+          ],
+          correctIndex: 1,
+          explanation: 'Gốc "kommt" chia theo ngôi "Der Zug" đứng Vị trí 2, tiền tố "an" đứng cuối câu.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Nhóm tiền tố nào sau đây KHÔNG BAO GIỜ tách ra khỏi gốc động từ?',
+          options: [
+            'ab-, an-, auf-, aus-',
+            'ein-, mit-, vor-, zu-',
+            'be-, ver-, ent-, er-',
+            'zurück-, zusammen-, weg-',
+          ],
+          correctIndex: 2,
+          explanation: '8 tiền tố không bao giờ tách: be-, emp-, ent-, er-, ge-, miss-, ver-, zer-.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn câu hỏi đúng với động từ "anrufen" (gọi điện):',
+          options: [
+            'Anrufst du mich heute Abend?',
+            'Rufst du mich heute Abend an?',
+            'Rufst an du mich heute Abend?',
+            'Du anrufst mich heute Abend?',
+          ],
+          correctIndex: 1,
+          explanation: 'Trong câu hỏi Ja/Nein, gốc "Rufst" lên Vị trí 1 còn tiền tố "an" vẫn đứng cuối câu.',
+        ),
       ],
     ),
 
@@ -506,7 +649,7 @@ abstract final class GermanGrammarCatalog {
       ],
       quiz: [
         GermanGrammarQuizQuestion(
-          prompt: 'Chọn đáp án đúng (die U-Bahn): "Ich fahre mit ___ U-Bahn."',
+          prompt: 'Chọn đáp án đúng cho giống cái ("U-Bahn"): "Ich fahre mit ___ U-Bahn."',
           options: ['die', 'der', 'dem', 'den'],
           correctIndex: 1,
           explanation: '"mit" luôn đi với Dativ; giống cái "die" đổi thành "der" ở Dativ.',
@@ -518,10 +661,28 @@ abstract final class GermanGrammarCatalog {
           explanation: 'Động từ "helfen" luôn đi với Dativ → "ich" chuyển thành "mir".',
         ),
         GermanGrammarQuizQuestion(
-          prompt: 'Số nhiều ở Dativ đúng của "die Kinder" là gì?',
+          prompt: 'Số nhiều ở Dativ đúng của "Kinder" sau giới từ "mit" là gì?',
           options: ['mit die Kinder', 'mit den Kinder', 'mit den Kindern', 'mit dem Kindern'],
           correctIndex: 2,
           explanation: 'Dativ số nhiều dùng mạo từ "den" và thêm đuôi "-n" vào danh từ → "den Kindern".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Điền đại từ Dativ đúng: "Das neue Hemd gefällt ___ sehr gut." (cô ấy thích)',
+          options: ['sie', 'ihr', 'ihm', 'mich'],
+          correctIndex: 1,
+          explanation: '"gefallen" đi với Dativ; đại từ ngôi "sie" (cô ấy) ở Dativ là "ihr".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu với giới từ Dativ "aus" (giống trung "Haus"): "Er kommt gerade aus ___ Haus."',
+          options: ['das', 'dem', 'der', 'den'],
+          correctIndex: 1,
+          explanation: '"aus" luôn đi với Dativ; giống trung "das" đổi thành "dem" ở Dativ.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Động từ nào sau đây LUÔN đòi hỏi tân ngữ ở cách Dativ?',
+          options: ['kaufen', 'danken', 'lesen', 'trinken'],
+          correctIndex: 1,
+          explanation: 'Nhóm động từ Dativ quen thuộc: helfen, danken, gefallen, gehören, antworten ("Ich danke dir!").',
         ),
       ],
     ),
@@ -583,6 +744,24 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 1,
           explanation: 'Với động từ tách, "ge-" luôn kẹp vào giữa tiền tố và gốc động từ → "ist aufgestanden".',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn trợ động từ đúng với "bleiben": "Am Sonntag ___ ich zu Hause geblieben."',
+          options: ['habe', 'bin', 'war', 'werde'],
+          correctIndex: 1,
+          explanation: '3 động từ đặc biệt dù không di chuyển vẫn dùng "sein" ở Perfekt: sein, bleiben, passieren → "bin geblieben".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Partizip II đúng của động từ không tách "verstehen" là gì?',
+          options: ['geverstanden', 'vergestanden', 'verstanden', 'versteht'],
+          correctIndex: 2,
+          explanation: 'Động từ có tiền tố không tách ("ver-") không bao giờ thêm "ge-" → "hat verstanden".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu ở thì Perfekt với động từ "trinken": "Er hat heute drei Gläser Wasser ___."',
+          options: ['getrinkt', 'getrunken', 'trank', 'trunken'],
+          correctIndex: 1,
+          explanation: '"trinken" là động từ mạnh bất quy tắc: trinkt · trank · hat getrunken.',
+        ),
       ],
     ),
 
@@ -626,13 +805,13 @@ abstract final class GermanGrammarCatalog {
       ],
       quiz: [
         GermanGrammarQuizQuestion(
-          prompt: '"Das Handy liegt auf ___ Tisch." (der Tisch — vị trí tĩnh)',
+          prompt: 'Chọn mạo từ đúng (giống đực, vị trí tĩnh): "Das Handy liegt auf ___ Tisch."',
           options: ['den', 'dem', 'der', 'das'],
           correctIndex: 1,
           explanation: 'Động từ "liegen" trả lời cho "Wo?" (ở đâu, tĩnh) → Dativ của "der Tisch" là "dem Tisch".',
         ),
         GermanGrammarQuizQuestion(
-          prompt: '"Ich lege das Handy auf ___ Tisch." (hành động đặt lên)',
+          prompt: 'Chọn mạo từ đúng (giống đực, hành động đặt lên): "Ich lege das Handy auf ___ Tisch."',
           options: ['dem', 'den', 'der', 'des'],
           correctIndex: 1,
           explanation: 'Động từ "legen" trả lời cho "Wohin?" (đặt đi đâu) → Akkusativ là "den Tisch".',
@@ -642,6 +821,29 @@ abstract final class GermanGrammarCatalog {
           options: ['im', 'ins', 'inm', 'am'],
           correctIndex: 1,
           explanation: 'in + das = ins (ví dụ: Ich gehe ins Bett); in + dem = im (Ich bin im Bett).',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn mạo từ đúng (giống trung, vị trí tĩnh): "Die Lampe hängt über ___ Sofa."',
+          options: ['das', 'dem', 'den', 'der'],
+          correctIndex: 1,
+          explanation: '"hängen" ở nghĩa treo tĩnh trả lời câu hỏi "Wo?" → Dativ của giống trung là "dem Sofa".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn dạng đúng cho hành động đi vào nơi nào đó: "Heute Abend gehen wir ___ Kino."',
+          options: ['im', 'ins', 'am', 'auf'],
+          correctIndex: 1,
+          explanation: '"gehen" chỉ hướng di chuyển (Wohin?) + "das Kino" → "in das Kino" = "ins Kino".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Cặp động từ nào phân biệt đúng giữa "đứng yên (Dativ)" và "đặt đứng lên (Akkusativ)"?',
+          options: [
+            'stehen (Wo?) · stellen (Wohin?)',
+            'stellen (Wo?) · stehen (Wohin?)',
+            'legen (Wo?) · liegen (Wohin?)',
+            'setzen (Wo?) · sitzen (Wohin?)',
+          ],
+          correctIndex: 0,
+          explanation: 'Tĩnh (Wo? + Dativ): stehen, liegen, sitzen. Động (Wohin? + Akkusativ): stellen, legen, setzen.',
         ),
       ],
     ),
@@ -715,6 +917,29 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 2,
           explanation: 'Nhóm A-D-U-S-O (aber, denn, und, sondern, oder) là liên từ vị trí 0 — trật tự câu giữ bình thường ("... denn ich bin krank").',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn liên từ phù hợp: "Ich hoffe, ___ du bald wieder gesund bist."',
+          options: ['weil', 'dass', 'obwohl', 'denn'],
+          correctIndex: 1,
+          explanation: '"dass" (rằng) dẫn mệnh đề bổ ngữ sau hoffen, glauben, denken, wissen...',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn liên từ diễn tả sự tương phản ("mặc dù"): "Er geht joggen, ___ es draußen kalt ist."',
+          options: ['weil', 'wenn', 'obwohl', 'dass'],
+          correctIndex: 2,
+          explanation: '"obwohl" (mặc dù) nối hai vế trái ngược nhau và đẩy động từ chia ("ist") xuống cuối câu.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành mệnh đề phụ ở thì Perfekt: "Sie ist müde, weil sie heute wenig ___."',
+          options: [
+            'hat geschlafen',
+            'geschlafen hat',
+            'schlafen hat',
+            'hatte schlafen',
+          ],
+          correctIndex: 1,
+          explanation: 'Trong mệnh đề phụ, trợ động từ chia ("hat") đứng tận cùng sau Partizip II ("geschlafen hat").',
+        ),
       ],
     ),
 
@@ -782,6 +1007,24 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 2,
           explanation: 'So sánh nhất của "gern" (thích) là "am liebsten".',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn từ nối đúng cho so sánh bằng: "Mein Zimmer ist genauso hell ___ deins."',
+          options: ['als', 'wie', 'so', 'mehr'],
+          correctIndex: 1,
+          explanation: 'So sánh bằng luôn đi với cặp "so / genauso + tính từ + wie".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Dạng so sánh hơn (Komparativ) đúng của tính từ "hoch" (cao) là gì?',
+          options: ['hocher', 'höcher', 'höher', 'am höchsten'],
+          correctIndex: 2,
+          explanation: '"hoch" mất chữ "c" ở so sánh hơn và thêm Umlaut → "höher" (so sánh nhất: "am höchsten").',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu với "viel": "Dieses Jahr lese ich ___ Bücher als letztes Jahr."',
+          options: ['vieler', 'mehr', 'am meisten', 'lieber'],
+          correctIndex: 1,
+          explanation: 'So sánh hơn bất quy tắc của "viel" là "mehr" (nhiều hơn).',
+        ),
       ],
     ),
 
@@ -829,22 +1072,40 @@ abstract final class GermanGrammarCatalog {
       ],
       quiz: [
         GermanGrammarQuizQuestion(
-          prompt: 'Điền đuôi tính từ đúng: "Ich trinke gern ein kalt___ Wasser." (das Wasser, Akk)',
+          prompt: 'Điền đuôi tính từ đúng (giống trung, Akkusativ): "Ich trinke gern ein kalt___ Wasser."',
           options: ['-e', '-er', '-es', '-en'],
           correctIndex: 2,
           explanation: 'Sau "ein" (chưa hiện rõ giống trung), tính từ gánh đuôi "-es" của "das" → "ein kaltes Wasser".',
         ),
         GermanGrammarQuizQuestion(
-          prompt: 'Điền đuôi tính từ đúng: "Ich spreche mit dem nett___ Lehrer." (Dativ)',
+          prompt: 'Điền đuôi tính từ đúng (Dativ): "Ich spreche mit dem nett___ Lehrer."',
           options: ['-e', '-en', '-er', '-em'],
           correctIndex: 1,
           explanation: 'Ở Dativ sau mạo từ xác định/bất định, đuôi tính từ LUÔN là "-en"!',
         ),
         GermanGrammarQuizQuestion(
-          prompt: 'Điền đuôi tính từ đúng: "Das ist ein gut___ Freund von mir." (der Freund, Nom)',
+          prompt: 'Điền đuôi tính từ đúng (giống đực, Nominativ): "Das ist ein gut___ Freund von mir."',
           options: ['-er', '-e', '-en', '-es'],
           correctIndex: 0,
           explanation: 'Giống đực Nominativ sau "ein" → tính từ gánh đuôi "-er" → "ein guter Freund".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Điền đuôi tính từ đúng (giống đực, Akkusativ): "Sie kauft den neu___ Laptop."',
+          options: ['-e', '-er', '-en', '-es'],
+          correctIndex: 2,
+          explanation: 'Sau mạo từ xác định "den" (Akkusativ giống đực), đuôi tính từ luôn là "-en" → "den neuen Laptop".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Điền đuôi tính từ đúng (Số nhiều): "Die alt___ Häuser in der Altstadt sind wunderschön."',
+          options: ['-e', '-en', '-er', '-es'],
+          correctIndex: 1,
+          explanation: 'Sau mạo từ xác định số nhiều ("die"), tính từ luôn mang đuôi "-en" ở mọi cách!',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Điền đuôi tính từ đúng (Dativ giống cái): "Wir wohnen in einer klein___, ruhigen Wohnung."',
+          options: ['-e', '-er', '-en', '-es'],
+          correctIndex: 2,
+          explanation: 'Ở Dativ sau "einer", mọi tính từ đứng trước danh từ đều nhận đuôi "-en" → "einer kleinen".',
         ),
       ],
     ),
@@ -912,6 +1173,29 @@ abstract final class GermanGrammarCatalog {
           correctIndex: 1,
           explanation: '"konnte" (không Umlaut) là quá khứ Präteritum; "könnte" (có Umlaut) là Konjunktiv II.',
         ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu ước hiện tại: "Wenn ich mehr Zeit ___, würde ich öfter selbst kochen."',
+          options: ['habe', 'hatte', 'hätte', 'wäre'],
+          correctIndex: 2,
+          explanation: 'Konjunktiv II của "haben" là "hätte" (có Umlaut: nếu tôi có...).',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn cấu trúc đưa lời khuyên chuẩn B1: "An deiner Stelle ___ ich heute früh schlafen gehen."',
+          options: ['werde', 'würde', 'war', 'hatte'],
+          correctIndex: 1,
+          explanation: 'Với động từ thường, Konjunktiv II dùng "würde + Infinitiv cuối câu".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Trong giao tiếp hằng ngày ở Đức, thì quá khứ nào được ưu tiên cho "sein", "haben" và Modalverben?',
+          options: [
+            'Präteritum (war, hatte, konnte, musste)',
+            'Futur I',
+            'Konjunktiv I',
+            'Präsens',
+          ],
+          correctIndex: 0,
+          explanation: 'Người Đức dùng Perfekt cho đa số động từ, nhưng riêng sein/haben/Modalverben luôn dùng Präteritum cho ngắn gọn.',
+        ),
       ],
     ),
 
@@ -972,6 +1256,29 @@ abstract final class GermanGrammarCatalog {
           options: ['den', 'die', 'denen', 'deren'],
           correctIndex: 2,
           explanation: 'Đại từ quan hệ Dativ số nhiều luôn là "denen" (ví dụ: die Leute, mit denen ich arbeite).',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Điền đúng: "Das Kind, ___ gerade im Garten spielt, ist mein Neffe."',
+          options: ['der', 'die', 'das', 'dem'],
+          correctIndex: 2,
+          explanation: '"Das Kind" giống trung, đóng vai trò chủ ngữ (Nominativ) trong mệnh đề quan hệ → "das".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu: "Die Kollegen, mit ___ ich an diesem Projekt arbeite, sind super."',
+          options: ['den', 'dem', 'denen', 'die'],
+          correctIndex: 2,
+          explanation: 'Số nhiều ("Die Kollegen") sau giới từ Dativ "mit" → đại từ quan hệ là "denen".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Động từ chia trong một mệnh đề quan hệ (Relativsatz) đứng ở vị trí nào?',
+          options: [
+            'Ngay sau đại từ quan hệ',
+            'Đứng ở cuối mệnh đề quan hệ',
+            'Đứng trước dấu phẩy',
+            'Bị lược bỏ hoàn toàn',
+          ],
+          correctIndex: 1,
+          explanation: 'Mệnh đề quan hệ là một dạng mệnh đề phụ (Nebensatz), nên động từ chia luôn đứng cuối cùng.',
         ),
       ],
     ),
@@ -1052,6 +1359,29 @@ abstract final class GermanGrammarCatalog {
           options: ['um...zu', 'damit', 'als', 'ob'],
           correctIndex: 1,
           explanation: 'Khác chủ ngữ (ich vs. ihr) bắt buộc dùng "damit" kèm động từ chia ở cuối câu.',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Chọn dạng Passiv Quá khứ (Präteritum) đúng: "Diese Brücke ___ im Jahr 1995 gebaut."',
+          options: ['wird', 'wurde', 'ist', 'hat'],
+          correctIndex: 1,
+          explanation: 'Passiv quá khứ dùng "wurde / wurden + Partizip II" → "wurde ... gebaut".',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Hoàn thành câu Passiv kết hợp Modalverb: "Die Datei muss noch heute ___."',
+          options: [
+            'speichern werden',
+            'gespeichert werden',
+            'werden gespeichert',
+            'gespeichert wird',
+          ],
+          correctIndex: 1,
+          explanation: 'Cấu trúc Passiv + Modalverb: Modalverb (Vị trí 2) + ... + Partizip II + werden (cuối câu).',
+        ),
+        GermanGrammarQuizQuestion(
+          prompt: 'Điền đúng câu mục đích (cùng chủ ngữ): "Ich stehe früh auf, ___ den ersten Zug zu erreichen."',
+          options: ['damit', 'um', 'weil', 'ob'],
+          correctIndex: 1,
+          explanation: 'Cùng chủ ngữ "ich" dùng cấu trúc "um ... zu + Infinitiv".',
         ),
       ],
     ),

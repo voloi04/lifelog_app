@@ -1,6 +1,8 @@
 import '../../models/study_model.dart';
 import 'german_vocab_a1.dart';
+import 'german_vocab_a1_plus.dart';
 import 'german_vocab_a2_b1.dart';
+import 'german_vocab_a2_plus.dart';
 import 'german_vocab_b2.dart';
 import 'german_vocab_c1.dart';
 import 'german_vocab_c2.dart';
@@ -9,12 +11,12 @@ import 'german_vocab_extra_a1_b1.dart';
 import 'german_vocab_tech_full.dart';
 
 /// Giáo trình Tiếng Đức trọn bộ tích hợp sẵn chuẩn **Goethe CEFR A1 → A2 → B1 → B2 → C1 → C2**:
-/// - **40 chủ đề thực tế, công nghệ & học thuật** (11 A1 · 10 A2 · 6 B1 · 6 B2 · 4 C1 · 3 C2).
-/// - **870 từ vựng chọn lọc** đầy đủ `der/die/das`, số nhiều / chia động từ,
+/// - **46 chủ đề thực tế, công nghệ & học thuật** (14 A1 · 13 A2 · 6 B1 · 6 B2 · 4 C1 · 3 C2).
+/// - **1.020 từ vựng chọn lọc** đầy đủ `der/die/das`, số nhiều / chia động từ,
 ///   phiên âm IPA, nhiều nghĩa tiếng Việt, giải thích chuẩn trình độ & nhiều câu ghép/ví dụ phát âm `de-DE`.
 abstract final class GermanCurriculum {
   static const List<GermanTopic> topics = <GermanTopic>[
-    // ---- A1 (11 chủ đề · 238 từ) ----
+    // ---- A1 (14 chủ đề · 318 từ) ----
     GermanTopic(
       id: 'a1_greetings',
       title: 'Chào hỏi & Giao tiếp',
@@ -114,8 +116,35 @@ abstract final class GermanCurriculum {
       iconKey: 'heart',
       colorHex: '#EC4899',
     ),
+    GermanTopic(
+      id: 'a1_body_hygiene',
+      title: 'Cơ thể & Vệ sinh cá nhân A1',
+      germanSubtitle: 'Körper & Körperpflege',
+      cefrLevel: GermanCefrLevel.a1,
+      description: 'Bộ phận cơ thể cơ bản, đồ dùng phòng tắm & thói quen chăm sóc bản thân mỗi ngày.',
+      iconKey: 'water',
+      colorHex: '#0EA5E9',
+    ),
+    GermanTopic(
+      id: 'a1_kitchen_cooking',
+      title: 'Nhà bếp & Nấu ăn A1',
+      germanSubtitle: 'Küche, Geschirr & Kochen',
+      cefrLevel: GermanCefrLevel.a1,
+      description: 'Chén bát, dao muỗng nĩa, thiết bị bếp & các động từ nấu nướng quen thuộc.',
+      iconKey: 'coffee',
+      colorHex: '#EA580C',
+    ),
+    GermanTopic(
+      id: 'a1_school_office',
+      title: 'Trường học & Văn phòng phẩm A1',
+      germanSubtitle: 'Schule, Kurs & Büro',
+      cefrLevel: GermanCefrLevel.a1,
+      description: 'Dụng cụ học tập, lớp học, bảng viết & động từ giao tiếp trên lớp chuẩn A1.',
+      iconKey: 'study',
+      colorHex: '#4F46E5',
+    ),
 
-    // ---- A2 (10 chủ đề · 206 từ) ----
+    // ---- A2 (13 chủ đề · 276 từ) ----
     GermanTopic(
       id: 'a2_work',
       title: 'Công việc & Nghề nghiệp',
@@ -205,6 +234,33 @@ abstract final class GermanCurriculum {
       description: 'Mở tài khoản, chuyển khoản, hộ chiếu, visa, Anmeldung, biểu mẫu & chữ ký.',
       iconKey: 'money',
       colorHex: '#0F766E',
+    ),
+    GermanTopic(
+      id: 'a2_city_services',
+      title: 'Dịch vụ & Tiện ích thành phố A2',
+      germanSubtitle: 'Stadt, Service & Alltag',
+      cefrLevel: GermanCefrLevel.a2,
+      description: 'Tiệm cắt tóc, giặt ủi, sửa xe, đồn cảnh sát, bưu cục & đặt lịch dịch vụ.',
+      iconKey: 'flag',
+      colorHex: '#2563EB',
+    ),
+    GermanTopic(
+      id: 'a2_nature_animals',
+      title: 'Thiên nhiên & Động vật A2',
+      germanSubtitle: 'Natur, Landschaft & Tiere',
+      cefrLevel: GermanCefrLevel.a2,
+      description: 'Cảnh quan, rừng núi, động vật, thực vật & bảo vệ môi trường ở trình độ A2.',
+      iconKey: 'leaf',
+      colorHex: '#16A34A',
+    ),
+    GermanTopic(
+      id: 'a2_media_everyday',
+      title: 'Truyền thông, Phim & Giải trí A2',
+      germanSubtitle: 'Medien, Film & Freizeit',
+      cefrLevel: GermanCefrLevel.a2,
+      description: 'Tin tức, phim rạp, podcast, sân khấu, âm nhạc & thảo luận giải trí chuẩn A2.',
+      iconKey: 'camera',
+      colorHex: '#DB2777',
     ),
 
     // ---- B1 (6 chủ đề · 124 từ) ----
@@ -390,7 +446,9 @@ abstract final class GermanCurriculum {
   static final List<GermanVocabWord> words = List<GermanVocabWord>.unmodifiable(
     <GermanVocabWord>[
       ...kGermanVocabA1,
+      ...kGermanVocabA1Plus,
       ...kGermanVocabA2B1,
+      ...kGermanVocabA2Plus,
       ...kGermanVocabExtraA1B1,
       ...kGermanVocabDailyExt,
       ...kGermanVocabTechFull,
@@ -400,13 +458,13 @@ abstract final class GermanCurriculum {
     ],
   );
 
-  /// Gộp danh sách chủ đề tích hợp sẵn (40 chủ đề) + chủ đề thủ công của người dùng.
+  /// Gộp danh sách chủ đề tích hợp sẵn (46 chủ đề) + chủ đề thủ công của người dùng.
   static List<GermanTopic> allTopicsWith(List<GermanTopic> customTopics) {
     if (customTopics.isEmpty) return topics;
     return <GermanTopic>[...customTopics, ...topics];
   }
 
-  /// Gộp danh sách từ vựng tích hợp sẵn (870 từ) + từ vựng thủ công của người dùng.
+  /// Gộp danh sách từ vựng tích hợp sẵn (1.020 từ) + từ vựng thủ công của người dùng.
   static List<GermanVocabWord> allWordsWith(List<GermanVocabWord> customWords) {
     if (customWords.isEmpty) return words;
     return <GermanVocabWord>[...customWords, ...words];

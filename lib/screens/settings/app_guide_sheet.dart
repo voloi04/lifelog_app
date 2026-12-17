@@ -98,12 +98,12 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     color: Color(0xFFDC2626),
     title: '5. Trang Học tập — Tiếng Đức Chuyên Nghiệp (A1 → C2)',
     summary:
-        'Phong cách Quốc kỳ Đức Schwarz · Rot · Gold với 40 chủ đề · 870+ từ vựng (ưu tiên Công nghệ & Đời sống), thêm thủ công & 27 bài Ngữ pháp.',
+        'Phong cách Quốc kỳ Đức Schwarz · Rot · Gold với 46 chủ đề · 1.020+ từ vựng (ưu tiên Đời sống & Công nghệ), thêm thủ công, 6 chế độ chơi & 27 bài Ngữ pháp.',
     howToUse: [
-      'Từ vựng chuẩn Goethe A1 → C2 (40 chủ đề · 870 từ sẵn + Thêm thủ công): Học ngay đủ 6 trình độ (A1: 238 · A2: 206 · B1: 124 · B2: 140 · C1: 96 · C2: 66) gồm 5 chuyên đề Công nghệ / Lập trình / AI / Bảo mật / Lượng tử. Bấm "Thêm chủ đề" hoặc "Thêm từ & ví dụ" để tự bổ sung chủ đề và từ vựng riêng kèm nhiều nghĩa & không giới hạn câu ghép / câu ví dụ có nút nghe thử de-DE.',
-      'Sắp xếp & Lọc chuyên sâu cho cả Từ vựng lẫn Ngữ pháp: Sắp xếp 6 kiểu (Giáo trình A1 → C2, Chữ cái A → Z / Z → A, Trình độ C2 → A1, Ưu tiên Cần ôn SRS, Ưu tiên Đánh sao) kết hợp 14 bộ lọc (Tất cả, Từ tự tạo, der, die, das, Danh từ, Động từ, Tính từ, Trạng từ, Cụm / Nối, Cần ôn, Chưa học, Đã thuộc, Đánh sao) & tìm kiếm theo cụm chính xác.',
-      'Đấu trường 5 chế độ Chơi & Test + Bộ câu hỏi Thử thách của Admin: (1) Săn mạo từ der/die/das, (2) Ghép cặp tốc độ, (3) Flashcard 3D SRS, (4) Xem nghĩa gõ chữ Đức có phím ä ö ü ß và (5) Trắc nghiệm + Chế độ Nghe. Tài khoản Admin có thể tùy chỉnh trực tiếp luật game (số câu, số tim, thời gian, điểm), tạo bộ câu hỏi Thử thách riêng và chỉnh sửa câu hỏi của toàn bộ 27 bài Ngữ pháp.',
-      '27 bài Ngữ pháp Tiếng Đức A1 → C2 (81 câu hỏi): Bao phủ trọn bộ từ sơ cấp A1 đến cao cấp C2 (Modalpartikeln bản ngữ, Konjunktiv II Vergangenheit & als ob, Định ngữ phân từ mở rộng C2) kèm tìm kiếm, lọc trạng thái & sắp xếp.',
+      'Từ vựng chuẩn Goethe A1 → C2 (46 chủ đề · 1.020 từ sẵn + Thêm thủ công): Học ngay đủ 6 trình độ (A1: 318 · A2: 276 · B1: 124 · B2: 140 · C1: 96 · C2: 66) gồm 6 chuyên đề Đời sống A1–A2 mới & 5 chuyên đề Công nghệ / Lập trình / AI / Bảo mật / Lượng tử. Bấm "Thêm chủ đề" hoặc "Thêm từ & ví dụ" để tự bổ sung từ vựng kèm nhiều nghĩa & không giới hạn câu ví dụ có nút nghe thử de-DE.',
+      'Sắp xếp & Lọc chuyên sâu cho cả Từ vựng lẫn Ngữ pháp: Sắp xếp 6 kiểu (Giáo trình A1 → C2, Chữ cái A → Z / Z → A, Trình độ C2 → A1, Ưu tiên Cần ôn SRS, Ưu tiên Đánh sao) kết hợp 14 bộ lọc & tìm kiếm theo cụm chính xác.',
+      'Đấu trường 6 chế độ Chơi & 8 Phạm vi ôn tập + Vòng xoay không lặp từ: (1) Săn mạo từ der/die/das (tự bù đủ 15 câu cùng trình độ), (2) Điền từ vào câu (4 đáp án hoặc Tự gõ kèm phím ä ö ü ß), (3) Ghép cặp tốc độ, (4) Flashcard 3D SRS, (5) Xem nghĩa gõ chữ Đức và (6) Trắc nghiệm + Chế độ Nghe. Chọn ôn riêng Từ đã thuộc, Từ hay sai / Chưa vững, Từ chưa học, Cần ôn (SRS), Đánh sao hay Từ tự tạo; từ đã trả lời ĐÚNG sẽ không lặp lại cho tới khi bạn vượt qua hết phạm vi (từ SAI vẫn xuất hiện lại để ôn chắc).',
+      '27 bài Ngữ pháp Tiếng Đức A1 → C2 (162 câu hỏi logic không lộ đáp án): Mỗi bài có đủ 6 câu bài tập chấm điểm ngay kèm bảng chia trực quan & ví dụ phát âm.',
       'Thưởng XP & Streak: Hoàn thành phiên luyện đạt ngưỡng mục tự cộng +10 XP (tối đa 3 phiên XP/ngày chống spam) & tính Streak hằng ngày.',
     ],
     dailyExamples: [

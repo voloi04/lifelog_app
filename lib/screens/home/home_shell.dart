@@ -2433,6 +2433,14 @@ class _HomeShellState extends State<HomeShell>
           );
           if (mounted) setState(() => _germanProgress = next);
         },
+        onUpdateCycleState: (modeKey, completedWordIds) async {
+          final next = await _repo.updateGermanCycleState(
+            current: _germanProgress,
+            modeKey: modeKey,
+            completedWordIds: completedWordIds,
+          );
+          if (mounted) setState(() => _germanProgress = next);
+        },
         onToggleGrammarCompleted: (lessonId) async {
           final next = await _repo.toggleGermanGrammarCompleted(
             current: _germanProgress,
@@ -3317,7 +3325,7 @@ const List<_LifeLogModuleSpec> _kLifeLogModules = [
     activeIcon: Icons.school_rounded,
     shortLabel: 'Học tập',
     fullTitle: 'Học Tiếng Đức (A1–C2)',
-    subtitle: '870+ từ A1–C2, Từ thủ công & 27 Ngữ pháp',
+    subtitle: '1.020+ từ A1–C2, 6 Game & 27 Ngữ pháp',
     accent: Color(0xFFDC2626),
   ),
   _LifeLogModuleSpec(
