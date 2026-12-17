@@ -106,6 +106,7 @@ class StudyTab extends StatefulWidget {
     this.isAdmin = false,
     required this.onToggleWordStar,
     required this.onReviewWord,
+    this.onRecordGameAttempt,
     this.onUpdateCycleState,
     required this.onToggleGrammarCompleted,
     required this.onCompletePracticeSession,
@@ -128,6 +129,8 @@ class StudyTab extends StatefulWidget {
   final Future<void> Function(String wordId) onToggleWordStar;
   final Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)
       onReviewWord;
+  final Future<void> Function(GermanVocabWord word, bool isCorrect)?
+      onRecordGameAttempt;
   final Future<void> Function(String modeKey, Set<String> completedWordIds)?
       onUpdateCycleState;
   final Future<void> Function(String lessonId) onToggleGrammarCompleted;
@@ -421,9 +424,9 @@ class _StudyTabState extends State<StudyTab>
     return list;
   }
 
-  List<GermanVocabWord> _resolveGamePool() {
+  List<GermanVocabWord> _resolveGamePoolFor(_GameDeckScope scope) {
     final now = DateTime.now();
-    switch (_gameScope) {
+    switch (scope) {
       case _GameDeckScope.levelOrTopic:
         return _baseScopedWords;
       case _GameDeckScope.dueOnly:
@@ -446,6 +449,8 @@ class _StudyTabState extends State<StudyTab>
         return _allWords;
     }
   }
+
+  List<GermanVocabWord> _resolveGamePool() => _resolveGamePoolFor(_gameScope);
 
   String _resolveGameDeckTitle() {
     switch (_gameScope) {
@@ -503,6 +508,7 @@ class _StudyTabState extends State<StudyTab>
       adminConfig: widget.adminConfig,
       allAvailableWords: _allWords,
       onReviewWord: widget.onReviewWord,
+      onRecordGameAttempt: widget.onRecordGameAttempt,
       onUpdateCycleState: widget.onUpdateCycleState,
       onSessionComplete: (finishedMode, total, correct, score) async {
         await widget.onCompletePracticeSession(
@@ -605,7 +611,9 @@ class _StudyTabState extends State<StudyTab>
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         bool starred = widget.progress.isStarred(word.id);
-        int mastery = widget.progress.progressFor(word.id).masteryLevel;
+        final initWp = widget.progress.progressFor(word.id);
+        int mastery = initWp.masteryLevel;
+        bool isDueFlag = initWp.isDueForReview(DateTime.now());
 
         return StatefulBuilder(
           builder: (ctx, setModalState) {
@@ -978,11 +986,13 @@ class _StudyTabState extends State<StudyTab>
                                   ),
                                 const SizedBox(height: 10),
 
-                                // Đánh dấu nhanh mức độ ghi nhớ SRS
+                                // Đánh dấu nhanh mức độ ghi nhớ (chỉ đổi khi bạn tự thao tác)
                                 Text(
                                   mastery >= 3
-                                      ? 'Trạng thái: Đã thuộc (cấp $mastery/5) — cập nhật lại nếu muốn:'
-                                      : 'Đánh dấu nhanh mức độ nhớ từ này:',
+                                      ? 'Trạng thái hiện tại: Đã thuộc (cấp $mastery/5) — chỉ đổi khi bạn bấm:'
+                                      : (isDueFlag
+                                          ? 'Trạng thái hiện tại: Cần ôn — chỉ đổi khi bạn bấm:'
+                                          : 'Đánh dấu thủ công mức độ nhớ từ này:'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -1022,13 +1032,44 @@ class _StudyTabState extends State<StudyTab>
                                                                 .good
                                                         ? 1
                                                         : 0);
+                                                isDueFlag =
+                                                    g == StudyReviewGrade.again;
                                               });
                                             },
                                             style: OutlinedButton.styleFrom(
                                               foregroundColor: g.color,
+                                              backgroundColor: ((g ==
+                                                              StudyReviewGrade
+                                                                  .mastered &&
+                                                          mastery >= 3) ||
+                                                      (g ==
+                                                              StudyReviewGrade
+                                                                  .again &&
+                                                          isDueFlag &&
+                                                          mastery == 0) ||
+                                                      (g ==
+                                                              StudyReviewGrade
+                                                                  .good &&
+                                                          mastery > 0 &&
+                                                          mastery < 3))
+                                                  ? g.color.withValues(
+                                                      alpha: 0.14,
+                                                    )
+                                                  : null,
                                               side: BorderSide(
                                                 color: g.color
-                                                    .withValues(alpha: 0.45),
+                                                    .withValues(alpha: 0.55),
+                                                width: ((g ==
+                                                                StudyReviewGrade
+                                                                    .mastered &&
+                                                            mastery >= 3) ||
+                                                        (g ==
+                                                                StudyReviewGrade
+                                                                    .again &&
+                                                            isDueFlag &&
+                                                            mastery == 0))
+                                                    ? 1.8
+                                                    : 1.1,
                                               ),
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -2844,35 +2885,75 @@ class _StudyTabState extends State<StudyTab>
                 runSpacing: 7,
                 children: [
                   for (final scope in _GameDeckScope.values)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(99),
-                      onTap: () => setState(() => _gameScope = scope),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
+                    Builder(
+                      builder: (_) {
+                        final active = _gameScope == scope;
+                        final count = _resolveGamePoolFor(scope).length;
+                        return InkWell(
                           borderRadius: BorderRadius.circular(99),
-                          color: _gameScope == scope
-                              ? _kDeSchwarz
-                              : (isDark
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : Colors.grey.shade100),
-                        ),
-                        child: Text(
-                          scope.label,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: _gameScope == scope
-                                ? _kDeGold
-                                : (isDark
-                                    ? Colors.grey.shade200
-                                    : Colors.grey.shade800),
+                          onTap: () => setState(() => _gameScope = scope),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(99),
+                              color: active
+                                  ? _kDeSchwarz
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : Colors.grey.shade100),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  scope.label,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: active
+                                        ? _kDeGold
+                                        : (isDark
+                                            ? Colors.grey.shade200
+                                            : Colors.grey.shade800),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(99),
+                                    color: active
+                                        ? _kDeGold.withValues(alpha: 0.22)
+                                        : (isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.09)
+                                            : Colors.black
+                                                .withValues(alpha: 0.06)),
+                                  ),
+                                  child: Text(
+                                    '$count',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: active
+                                          ? _kDeGold
+                                          : (isDark
+                                              ? Colors.grey.shade300
+                                              : Colors.grey.shade700),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                 ],
               ),
@@ -2883,6 +2964,14 @@ class _StudyTabState extends State<StudyTab>
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'Đã thuộc & Cần ôn luôn được giữ nguyên khi ôn — chỉ đổi khi bạn tự thao tác. Mỗi trò chơi tính vòng riêng.',
+                style: TextStyle(
+                  fontSize: 10.8,
+                  color: isDark ? Colors.grey.shade500 : Colors.grey.shade600,
                 ),
               ),
             ],

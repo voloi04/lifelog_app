@@ -6509,7 +6509,38 @@ void main() {
       final pMaster = pGood1.applyGrade(StudyReviewGrade.mastered, now);
       expect(pMaster.masteryLevel, 3);
       expect(pMaster.isMastered, isTrue);
+      expect(pMaster.isDueForReview(now), isFalse);
       expect(AppDateUtils.toIsoDate(pMaster.nextReviewAt!), '2026-12-23');
+
+      // 4B. Chơi game (recordGameAttempt) TUYỆT ĐỐI giữ nguyên trạng thái Đã thuộc & Cần ôn!
+      final pMasterAfterRight = pMaster.recordGameAttempt(
+        isCorrect: true,
+        now: now,
+      );
+      expect(pMasterAfterRight.isMastered, isTrue);
+      expect(pMasterAfterRight.masteryLevel, 3);
+      expect(pMasterAfterRight.reviewCount, pMaster.reviewCount + 1);
+
+      final pMasterAfterWrong = pMaster.recordGameAttempt(
+        isCorrect: false,
+        now: now,
+      );
+      expect(pMasterAfterWrong.isMastered, isTrue);
+      expect(pMasterAfterWrong.masteryLevel, 3);
+
+      final pDueAfterRight = pAgain.recordGameAttempt(
+        isCorrect: true,
+        now: now,
+      );
+      expect(pDueAfterRight.isDueForReview(now), isTrue);
+      expect(pDueAfterRight.masteryLevel, 0);
+
+      final pUnlearnedAfterPlay = p0.recordGameAttempt(
+        isCorrect: false,
+        now: now,
+      );
+      expect(pUnlearnedAfterPlay.isDueForReview(now), isFalse);
+      expect(pUnlearnedAfterPlay.isMastered, isFalse);
 
       // 5. Compact round-trip serialization của GermanStudyProgress (gồm completedCycleByMode & isWeak)
       final state = GermanStudyProgress(
@@ -6996,8 +7027,22 @@ void main() {
       addTearDown(tester.view.reset);
 
       final reviewed = <(String, StudyReviewGrade)>[];
+      final gameAttempts = <(String, bool)>[];
       final cycleUpdates = <String, Set<String>>{};
       final sampleWords = GermanCurriculum.wordsForTopic('a1_food');
+      final nineMasteredWords = sampleWords.take(9).toList();
+      final nineMasteredProgress = GermanStudyProgress(
+        wordProgress: {
+          for (final w in nineMasteredWords)
+            w.id: GermanWordProgress(
+              wordId: w.id,
+              masteryLevel: 3,
+              reviewCount: 1,
+              correctCount: 1,
+              nextReviewAt: DateTime(2026, 12, 24),
+            ),
+        },
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -7015,6 +7060,8 @@ void main() {
                       initialMode: GermanPracticeMode.flashcard,
                       progress: GermanStudyProgress.empty,
                       onReviewWord: (w, g) async => reviewed.add((w.id, g)),
+                      onRecordGameAttempt: (w, ok) async =>
+                          gameAttempts.add((w.id, ok)),
                       onUpdateCycleState: (modeKey, ids) async {
                         cycleUpdates[modeKey] = Set<String>.from(ids);
                       },
@@ -7033,6 +7080,23 @@ void main() {
                     ),
                     child: const Text('Test Săn Mạo Từ 15 Câu'),
                   ),
+                  FilledButton(
+                    onPressed: () => showGermanPracticeSheet(
+                      context: ctx,
+                      deckTitle: 'Ôn lại các từ đã thuộc',
+                      words: nineMasteredWords,
+                      initialMode: GermanPracticeMode.fillInBlank,
+                      progress: nineMasteredProgress,
+                      onReviewWord: (w, g) async => reviewed.add((w.id, g)),
+                      onRecordGameAttempt: (w, ok) async =>
+                          gameAttempts.add((w.id, ok)),
+                      onUpdateCycleState: (modeKey, ids) async {
+                        cycleUpdates[modeKey] = Set<String>.from(ids);
+                      },
+                      onSpeak: (_, {rate = 0.92}) async {},
+                    ),
+                    child: const Text('Test 9 Từ Đã Thuộc'),
+                  ),
                 ],
               ),
             ),
@@ -7043,11 +7107,15 @@ void main() {
       await tester.tap(find.text('Mở Đấu trường Tiếng Đức'));
       await tester.pumpAndSettle();
 
-      // 1. Flashcard 3D: Nút gọn "Lật thẻ" -> bấm Đã thuộc -> ghi nhận vòng xoay không lặp
+      // 1. Flashcard 3D: Nút gọn "Lật thẻ" -> thấy cả nút thủ công & nút Giữ nguyên trạng thái
       expect(find.text('Lật thẻ'), findsOneWidget);
       await tester.tap(find.text('Lật thẻ'));
       await tester.pumpAndSettle();
       expect(find.text('Đã thuộc'), findsOneWidget);
+      expect(
+        find.text('Thẻ tiếp theo (Giữ nguyên trạng thái)'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Đã thuộc'));
       await tester.pumpAndSettle();
       expect(reviewed.length, 1);
@@ -7058,13 +7126,14 @@ void main() {
         (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
       ).first;
 
-      // 2. Chuyển sang game Săn mạo từ der/die/das -> bấm chọn 1 mạo từ
+      // 2. Chuyển sang game Săn mạo từ der/die/das -> ghi gameAttempts, KHÔNG đụng onReviewWord
       await tester.tap(find.text('der/die/das'));
       await tester.pumpAndSettle();
       expect(find.text('Chọn mạo từ đúng cho danh từ này'), findsOneWidget);
       await tester.tap(find.text('der').last);
       await tester.pumpAndSettle();
-      expect(reviewed.length, 2);
+      expect(reviewed.length, 1);
+      expect(gameAttempts.length, 1);
 
       // 3. Cuộn thanh mode -> chuyển sang chế độ Gõ chữ -> thấy thanh ký tự Đức ä ö ü ß
       await tester.scrollUntilVisible(
@@ -7128,6 +7197,73 @@ void main() {
       await tester.tap(find.text('Test Săn Mạo Từ 15 Câu'));
       await tester.pumpAndSettle();
       expect(find.text('Câu 1 / 15'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+
+      // 7. Xác minh đúng kịch bản 9 từ Đã thuộc:
+      //    - Làm xong Điền từ vào câu (9 câu) KHÔNG gọi onReviewWord (không tự mất Đã thuộc!)
+      //    - Chuyển sang Flashcard 3D vẫn đủ 9 thẻ (Thẻ 1 / 9), độc lập từng chế độ!
+      reviewed.clear();
+      gameAttempts.clear();
+      await tester.tap(find.text('Test 9 Từ Đã Thuộc'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu 1 / 9'), findsOneWidget);
+      // Trả lời 1 câu trong Điền từ -> không gọi onReviewWord, chỉ gọi onRecordGameAttempt
+      await tester.tap(find.text('A').first);
+      await tester.pumpAndSettle();
+      expect(reviewed, isEmpty);
+      expect(gameAttempts.length, 1);
+      // Chuyển sang Flashcard 3D -> vẫn đủ cả 9 thẻ (1 / 9)
+      final modeStrip2 = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+      ).first;
+      await tester.scrollUntilVisible(
+        find.text('Flashcard'),
+        -150,
+        scrollable: modeStrip2,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Flashcard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu 1 / 9'), findsOneWidget);
+      expect(find.text('Lật thẻ'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+
+      // 7B. Khi đã làm xong cả 9/9 câu Điền từ (completedCycleByMode['fill_blank'] đầy 9 ID):
+      //     Mở lại Điền từ -> tự khởi vòng mới vẫn đủ cả 9 câu (Câu 1 / 9)!
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: FilledButton(
+                  onPressed: () => showGermanPracticeSheet(
+                    context: ctx,
+                    deckTitle: 'Ôn lại các từ đã thuộc',
+                    words: nineMasteredWords,
+                    initialMode: GermanPracticeMode.fillInBlank,
+                    progress: nineMasteredProgress.copyWith(
+                      completedCycleByMode: {
+                        'fill_blank': nineMasteredWords.map((w) => w.id).toSet(),
+                      },
+                    ),
+                    onUpdateCycleState: (modeKey, ids) async {
+                      cycleUpdates[modeKey] = Set<String>.from(ids);
+                    },
+                    onSpeak: (_, {rate = 0.92}) async {},
+                  ),
+                  child: const Text('Mở Lại 9 Câu Sau Vòng 1'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mở Lại 9 Câu Sau Vòng 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu 1 / 9'), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng'));
       await tester.pumpAndSettle();
     },

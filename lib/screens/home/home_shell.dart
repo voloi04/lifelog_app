@@ -116,6 +116,8 @@ class _HomeShellState extends State<HomeShell>
   List<String> _lifeGoalTabOrder = const [];
   List<LifeGoalModel> _lifeGoals = const [];
   GermanStudyProgress _germanProgress = GermanStudyProgress.empty;
+  Future<void> _germanProgressSaveChain = Future<void>.value();
+  int _germanProgressPendingWrites = 0;
   List<GermanTopic> _customGermanTopics = const [];
   List<GermanVocabWord> _customGermanWords = const [];
   GermanStudyAdminConfig _studyAdminConfig = GermanStudyAdminConfig.defaults;
@@ -318,7 +320,8 @@ class _HomeShellState extends State<HomeShell>
     );
     _subs.add(
       _repo.watchGermanStudyProgress().listen((progress) {
-        if (mounted) setState(() => _germanProgress = progress);
+        if (!mounted || _germanProgressPendingWrites > 0) return;
+        setState(() => _germanProgress = progress);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -1325,6 +1328,32 @@ class _HomeShellState extends State<HomeShell>
       ),
     )
         .then((_) => _loadBackupReminder());
+  }
+
+  /// Cập nhật đồng bộ `_germanProgress` ngay lập tức và xếp hàng lưu Firestore tuần tự
+  /// để các thao tác liên tiếp (ghi kết quả game + cập nhật vòng không lặp + lưu điểm cao)
+  /// KHÔNG BAO GIỜ ghi đè mất dữ liệu của nhau.
+  Future<void> _mutateGermanProgress(
+    GermanStudyProgress Function(GermanStudyProgress current) transform,
+  ) {
+    final next = transform(_germanProgress);
+    if (mounted) {
+      setState(() => _germanProgress = next);
+    } else {
+      _germanProgress = next;
+    }
+    _germanProgressPendingWrites += 1;
+    _germanProgressSaveChain = _germanProgressSaveChain
+        .catchError((_) {})
+        .then((_) async {
+          try {
+            await _repo.saveGermanStudyProgress(_germanProgress);
+          } finally {
+            _germanProgressPendingWrites =
+                (_germanProgressPendingWrites - 1).clamp(0, 999);
+          }
+        });
+    return _germanProgressSaveChain;
   }
 
   @override
@@ -2419,34 +2448,61 @@ class _HomeShellState extends State<HomeShell>
         adminConfig: _studyAdminConfig,
         isAdmin: _isAdmin,
         onToggleWordStar: (wordId) async {
-          final next = await _repo.toggleGermanWordStar(
-            current: _germanProgress,
-            wordId: wordId,
-          );
-          if (mounted) setState(() => _germanProgress = next);
+          await _mutateGermanProgress((cur) {
+            final existing = cur.progressFor(wordId);
+            final nextMap = Map<String, GermanWordProgress>.from(
+              cur.wordProgress,
+            )..[wordId] = existing.copyWith(isStarred: !existing.isStarred);
+            return cur.copyWith(wordProgress: nextMap);
+          });
         },
         onReviewWord: (word, grade) async {
-          final next = await _repo.recordGermanWordReview(
-            current: _germanProgress,
-            wordId: word.id,
-            grade: grade,
-          );
-          if (mounted) setState(() => _germanProgress = next);
+          await _mutateGermanProgress((cur) {
+            final existing = cur.progressFor(word.id);
+            final updatedWord = existing.applyGrade(grade, DateTime.now());
+            final nextMap = Map<String, GermanWordProgress>.from(
+              cur.wordProgress,
+            )..[word.id] = updatedWord;
+            return cur.copyWith(wordProgress: nextMap);
+          });
+        },
+        onRecordGameAttempt: (word, isCorrect) async {
+          await _mutateGermanProgress((cur) {
+            final existing = cur.progressFor(word.id);
+            final updatedWord = existing.recordGameAttempt(
+              isCorrect: isCorrect,
+              now: DateTime.now(),
+            );
+            final nextMap = Map<String, GermanWordProgress>.from(
+              cur.wordProgress,
+            )..[word.id] = updatedWord;
+            return cur.copyWith(wordProgress: nextMap);
+          });
         },
         onUpdateCycleState: (modeKey, completedWordIds) async {
-          final next = await _repo.updateGermanCycleState(
-            current: _germanProgress,
-            modeKey: modeKey,
-            completedWordIds: completedWordIds,
-          );
-          if (mounted) setState(() => _germanProgress = next);
+          await _mutateGermanProgress((cur) {
+            final nextCycle = <String, Set<String>>{
+              for (final e in cur.completedCycleByMode.entries)
+                e.key: Set<String>.from(e.value),
+            };
+            if (completedWordIds.isEmpty) {
+              nextCycle.remove(modeKey);
+            } else {
+              nextCycle[modeKey] = Set<String>.from(completedWordIds);
+            }
+            return cur.copyWith(completedCycleByMode: nextCycle);
+          });
         },
         onToggleGrammarCompleted: (lessonId) async {
-          final next = await _repo.toggleGermanGrammarCompleted(
-            current: _germanProgress,
-            lessonId: lessonId,
-          );
-          if (mounted) setState(() => _germanProgress = next);
+          await _mutateGermanProgress((cur) {
+            final nextSet = Set<String>.from(cur.completedGrammarIds);
+            if (nextSet.contains(lessonId)) {
+              nextSet.remove(lessonId);
+            } else {
+              nextSet.add(lessonId);
+            }
+            return cur.copyWith(completedGrammarIds: nextSet);
+          });
         },
         onCreateCustomTopic: (topic) async {
           await _repo.createCustomGermanTopic(topic);
@@ -2498,12 +2554,17 @@ class _HomeShellState extends State<HomeShell>
           topicId,
         }) async {
           if (score > 0) {
-            final next = await _repo.recordGermanGameScore(
-              current: _germanProgress,
-              modeKey: mode.key,
-              score: score,
-            );
-            if (mounted) setState(() => _germanProgress = next);
+            await _mutateGermanProgress((cur) {
+              final nextScores = Map<String, int>.from(cur.gameHighScores);
+              final prevBest = nextScores[mode.key] ?? 0;
+              if (score > prevBest) {
+                nextScores[mode.key] = score;
+              }
+              return cur.copyWith(
+                gameHighScores: nextScores,
+                totalGamesPlayed: cur.totalGamesPlayed + 1,
+              );
+            });
           }
           await _repo.logStudyPracticeSession(
             mode: mode.key,

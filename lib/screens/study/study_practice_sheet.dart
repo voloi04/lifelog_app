@@ -88,6 +88,8 @@ Future<void> showGermanPracticeSheet({
   List<GermanVocabWord>? allAvailableWords,
   Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)?
       onReviewWord,
+  Future<void> Function(GermanVocabWord word, bool isCorrect)?
+      onRecordGameAttempt,
   Future<void> Function(String modeKey, Set<String> completedWordIds)?
       onUpdateCycleState,
   Future<void> Function(
@@ -112,6 +114,7 @@ Future<void> showGermanPracticeSheet({
       adminConfig: adminConfig,
       allAvailableWords: allAvailableWords,
       onReviewWord: onReviewWord,
+      onRecordGameAttempt: onRecordGameAttempt,
       onUpdateCycleState: onUpdateCycleState,
       onSessionComplete: onSessionComplete,
       onSpeak: onSpeak,
@@ -129,6 +132,7 @@ class GermanPracticeSheet extends StatefulWidget {
     this.adminConfig = GermanStudyAdminConfig.defaults,
     this.allAvailableWords,
     this.onReviewWord,
+    this.onRecordGameAttempt,
     this.onUpdateCycleState,
     this.onSessionComplete,
     this.onSpeak,
@@ -142,6 +146,8 @@ class GermanPracticeSheet extends StatefulWidget {
   final List<GermanVocabWord>? allAvailableWords;
   final Future<void> Function(GermanVocabWord word, StudyReviewGrade grade)?
       onReviewWord;
+  final Future<void> Function(GermanVocabWord word, bool isCorrect)?
+      onRecordGameAttempt;
   final Future<void> Function(String modeKey, Set<String> completedWordIds)?
       onUpdateCycleState;
   final Future<void> Function(
@@ -228,10 +234,14 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
   int _fillBlankHintChars = 0;
   final TextEditingController _fillBlankCtrl = TextEditingController();
 
-  // Theo dõi vòng chơi không lặp từ đã làm đúng (từ làm sai vẫn có thể xuất hiện lại)
+  // Theo dõi vòng chơi không lặp từ đã làm đúng (mỗi chế độ tính vòng độc lập)
   late final Map<String, Set<String>> _cycleByMode;
-  bool _cycleJustReset = false;
+  final Map<String, GermanWordProgress> _localWordProgress =
+      <String, GermanWordProgress>{};
   bool _artikelSupplemented = false;
+
+  GermanWordProgress _progressForWord(String wordId) =>
+      _localWordProgress[wordId] ?? widget.progress.progressFor(wordId);
 
   GermanStudyAdminConfig get _cfg => widget.adminConfig;
 
@@ -280,7 +290,6 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     for (final w in pool) {
       passed.remove(w.id);
     }
-    _cycleJustReset = true;
     widget.onUpdateCycleState?.call(mode.key, Set<String>.from(passed));
     return List<GermanVocabWord>.from(pool);
   }
@@ -348,7 +357,6 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     GermanPracticeMode mode, {
     List<GermanVocabWord>? overrideWords,
   }) {
-    _cycleJustReset = false;
     _artikelSupplemented = false;
     final isManualReview = overrideWords != null;
     final source = List<GermanVocabWord>.from(overrideWords ?? widget.words);
@@ -536,7 +544,11 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     );
   }
 
-  void _recordResult(GermanVocabWord word, bool ok, StudyReviewGrade grade) {
+  void _recordResult(
+    GermanVocabWord word,
+    bool ok, {
+    StudyReviewGrade? manualGrade,
+  }) {
     if (_countedWordIds.add(word.id)) {
       _reviewedUniqueCount += 1;
       if (ok) {
@@ -557,7 +569,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
           : 100;
       _score += basePts * multiplier;
 
-      // Ghi nhận từ đã làm ĐÚNG vào vòng hiện tại để KHÔNG lặp lại tới khi xong cả vòng
+      // Ghi nhận từ đã làm ĐÚNG vào vòng riêng của chế độ hiện tại để KHÔNG lặp lại tới khi xong cả vòng
       final modeSet = _cycleByMode.putIfAbsent(_mode.key, () => <String>{});
       if (modeSet.add(word.id)) {
         widget.onUpdateCycleState?.call(_mode.key, Set<String>.from(modeSet));
@@ -571,7 +583,22 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       }
     }
 
-    widget.onReviewWord?.call(word, grade);
+    final now = DateTime.now();
+    if (manualGrade != null) {
+      // Chỉ thay đổi trạng thái Đã thuộc / Cần ôn khi người dùng chủ động thao tác thủ công!
+      _localWordProgress[word.id] = _progressForWord(word.id).applyGrade(
+        manualGrade,
+        now,
+      );
+      widget.onReviewWord?.call(word, manualGrade);
+    } else {
+      // Các trò chơi chỉ ghi nhận lượt luyện, TUYỆT ĐỐI giữ nguyên trạng thái Đã thuộc & Cần ôn!
+      _localWordProgress[word.id] = _progressForWord(word.id).recordGameAttempt(
+        isCorrect: ok,
+        now: now,
+      );
+      widget.onRecordGameAttempt?.call(word, ok);
+    }
   }
 
   Future<void> _finishSession() async {
@@ -626,7 +653,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     } else {
       SoundFeedbackService.instance.playPop();
     }
-    _recordResult(card, ok, grade);
+    _recordResult(card, ok, manualGrade: grade);
 
     // Chưa nhớ → đẩy lại về cuối hàng đợi để ôn trong phiên (tối đa 1 lần lặp lại)
     if (grade == StudyReviewGrade.again &&
@@ -634,6 +661,23 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       _queue.add(card);
     }
 
+    if (_index + 1 >= _queue.length) {
+      _finishSession();
+    } else {
+      setState(() {
+        _index += 1;
+        _isFlipped = false;
+        _flipCtrl.value = 0;
+      });
+    }
+  }
+
+  /// Chuyển sang thẻ Flashcard tiếp theo nhưng GIỮ NGUYÊN trạng thái Đã thuộc / Cần ôn hiện có.
+  void _advanceFlashcardKeepStatus() {
+    if (_index >= _queue.length) return;
+    final card = _queue[_index];
+    SoundFeedbackService.instance.playTing();
+    _recordResult(card, true);
     if (_index + 1 >= _queue.length) {
       _finishSession();
     } else {
@@ -658,11 +702,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     } else {
       SoundFeedbackService.instance.playPop();
     }
-    _recordResult(
-      card,
-      ok,
-      ok ? StudyReviewGrade.good : StudyReviewGrade.again,
-    );
+    _recordResult(card, ok);
     _speakGerman(card.displayWordWithArticle);
 
     setState(() {
@@ -752,7 +792,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       if (lId == rId) {
         SoundFeedbackService.instance.playTing();
         final matchedWord = _matchLeft.firstWhere((w) => w.id == lId);
-        _recordResult(matchedWord, true, StudyReviewGrade.good);
+        _recordResult(matchedWord, true);
         setState(() {
           _matchedRoundIds.add(lId);
           _matchTotalPairsCleared += 1;
@@ -780,7 +820,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
       } else {
         SoundFeedbackService.instance.playPop();
         final missedWord = _matchLeft.firstWhere((w) => w.id == lId);
-        _recordResult(missedWord, false, StudyReviewGrade.again);
+        _recordResult(missedWord, false);
         setState(() {
           _wrongFlashLeftId = lId;
           _wrongFlashRightId = rId;
@@ -819,11 +859,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     } else {
       SoundFeedbackService.instance.playPop();
     }
-    _recordResult(
-      card,
-      ok,
-      ok ? StudyReviewGrade.good : StudyReviewGrade.again,
-    );
+    _recordResult(card, ok);
     _speakGerman(card.displayWordWithArticle);
 
     setState(() {
@@ -921,11 +957,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     } else {
       SoundFeedbackService.instance.playPop();
     }
-    _recordResult(
-      current,
-      ok,
-      ok ? StudyReviewGrade.good : StudyReviewGrade.again,
-    );
+    _recordResult(current, ok);
     _speakGerman(current.displayWordWithArticle);
 
     setState(() {
@@ -1086,11 +1118,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     } else {
       SoundFeedbackService.instance.playPop();
     }
-    _recordResult(
-      current,
-      ok,
-      ok ? StudyReviewGrade.good : StudyReviewGrade.again,
-    );
+    _recordResult(current, ok);
     _speakGerman(_fillBlankFullSentence);
     setState(() {
       _fillBlankSelectedIdx = optionIdx;
@@ -1116,15 +1144,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
     } else {
       SoundFeedbackService.instance.playPop();
     }
-    _recordResult(
-      current,
-      ok,
-      ok
-          ? (_fillBlankHintChars == 0
-              ? StudyReviewGrade.mastered
-              : StudyReviewGrade.good)
-          : StudyReviewGrade.again,
-    );
+    _recordResult(current, ok);
     _speakGerman(_fillBlankFullSentence);
     setState(() {
       _fillBlankAnswered = true;
@@ -1556,14 +1576,26 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
             ),
           )
         else ...[
-          Text(
-            'Mức độ nhớ của bạn (tự đặt lịch ôn SRS):',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-            ),
+          Builder(
+            builder: (_) {
+              final wp = _progressForWord(card.id);
+              final statusLabel = wp.isMastered
+                  ? 'Đang ở: Đã thuộc'
+                  : (wp.isDueForReview(DateTime.now())
+                      ? 'Đang ở: Cần ôn'
+                      : (wp.masteryLevel > 0
+                          ? 'Đang ở: Hơi nhớ'
+                          : 'Chưa phân loại'));
+              return Text(
+                '$statusLabel · Tự đổi trạng thái bên dưới hoặc bấm Tiếp theo:',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                ),
+              );
+            },
           ),
           const SizedBox(height: 10),
           Row(
@@ -1579,7 +1611,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                       onTap: () => _gradeFlashcard(grade),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          vertical: 12,
+                          vertical: 11,
                           horizontal: 6,
                         ),
                         decoration: BoxDecoration(
@@ -1591,8 +1623,8 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                         ),
                         child: Column(
                           children: [
-                            Icon(grade.icon, color: grade.color, size: 20),
-                            const SizedBox(height: 4),
+                            Icon(grade.icon, color: grade.color, size: 19),
+                            const SizedBox(height: 3),
                             Text(
                               grade.label,
                               textAlign: TextAlign.center,
@@ -1606,7 +1638,7 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                               grade.hint,
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 9.8,
                                 color: isDark
                                     ? Colors.grey.shade400
                                     : Colors.grey.shade700,
@@ -1620,6 +1652,21 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                 ),
               ],
             ],
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _advanceFlashcardKeepStatus,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+            label: const Text(
+              'Thẻ tiếp theo (Giữ nguyên trạng thái)',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
           ),
         ],
       ],
@@ -3360,10 +3407,8 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
               Expanded(
                 child: Text(
                   remainingUnseen > 0
-                      ? 'Vòng không lặp: còn $remainingUnseen từ mới trong phạm vi này (từ làm đúng không xuất hiện lại; từ sai vẫn hiện lại để ôn).'
-                      : (_cycleJustReset
-                          ? 'Tuyệt vời! Bạn đã đi trọn vòng mới — sẵn sàng cho lượt tiếp theo.'
-                          : 'Chúc mừng! Bạn đã làm đúng sạch 100% từ trong phạm vi này — bấm chơi tiếp để bắt đầu vòng ôn mới.'),
+                      ? 'Vòng không lặp (${_mode.shortLabel}): còn $remainingUnseen câu chưa vượt qua trong phạm vi này. Các chế độ khác vẫn giữ nguyên đủ phạm vi và từ Đã thuộc / Cần ôn không tự biến mất.'
+                      : 'Đã hoàn thành trọn vẹn phạm vi ở chế độ ${_mode.shortLabel}! Bấm chơi vòng mới để tiếp tục ôn đủ $nextBatchPreview câu hoặc chuyển sang chế độ khác.',
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -3412,8 +3457,8 @@ class _GermanPracticeSheetState extends State<GermanPracticeSheet>
                 icon: const Icon(Icons.shuffle_rounded, size: 18),
                 label: Text(
                   remainingUnseen > 0
-                      ? 'Lượt tiếp ($nextBatchPreview câu mới)'
-                      : 'Chơi vòng mới',
+                      ? 'Lượt tiếp ($nextBatchPreview câu)'
+                      : 'Chơi vòng mới ($nextBatchPreview câu)',
                 ),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 13),

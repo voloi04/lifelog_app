@@ -2936,6 +2936,24 @@ class LifeLogRepository {
     return next;
   }
 
+  /// Ghi nhận kết quả một câu trong trò chơi mà KHÔNG làm thay đổi trạng thái `Đã thuộc` / `Cần ôn`.
+  Future<GermanStudyProgress> recordGermanGameAttempt({
+    required GermanStudyProgress current,
+    required String wordId,
+    required bool isCorrect,
+  }) async {
+    final existing = current.progressFor(wordId);
+    final updatedWord = existing.recordGameAttempt(
+      isCorrect: isCorrect,
+      now: DateTime.now(),
+    );
+    final nextMap = Map<String, GermanWordProgress>.from(current.wordProgress)
+      ..[wordId] = updatedWord;
+    final next = current.copyWith(wordProgress: nextMap);
+    await saveGermanStudyProgress(next);
+    return next;
+  }
+
   Future<GermanStudyProgress> toggleGermanGrammarCompleted({
     required GermanStudyProgress current,
     required String lessonId,

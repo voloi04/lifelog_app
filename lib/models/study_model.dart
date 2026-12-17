@@ -525,9 +525,11 @@ class GermanWordProgress {
       nextReviewAt == null &&
       lastReviewedAt == null;
 
-  /// Từ cần ôn nếu đã từng chạm tới nhưng chưa thuộc hoặc đã đến hạn SRS.
+  /// Từ nằm trong danh sách **Cần ôn** khi người dùng chủ động đánh dấu `Chưa nhớ` / `Hơi nhớ`
+  /// đã đến hạn (và CHƯA được đánh dấu `Đã thuộc`). Các trò chơi luyện tập tuyệt đối không tự
+  /// thêm hay xóa từ khỏi `Cần ôn` hoặc `Đã thuộc`.
   bool isDueForReview(DateTime now) {
-    if (nextReviewAt == null) return reviewCount > 0 && masteryLevel < 3;
+    if (isMastered || nextReviewAt == null) return false;
     final today = DateTime(now.year, now.month, now.day);
     final dueDay = DateTime(
       nextReviewAt!.year,
@@ -535,6 +537,24 @@ class GermanWordProgress {
       nextReviewAt!.day,
     );
     return !dueDay.isAfter(today);
+  }
+
+  /// Ghi nhận 1 lượt trả lời trong các chế độ chơi (Điền từ, Săn mạo từ, Ghép cặp, Gõ chữ, Trắc nghiệm).
+  /// **TUYỆT ĐỐI giữ nguyên** `masteryLevel` (`Đã thuộc`) và `nextReviewAt` (`Cần ôn`)
+  /// để trạng thái chỉ thay đổi khi người dùng tự thao tác thủ công.
+  GermanWordProgress recordGameAttempt({
+    required bool isCorrect,
+    required DateTime now,
+  }) {
+    return GermanWordProgress(
+      wordId: wordId,
+      isStarred: isStarred,
+      masteryLevel: masteryLevel,
+      reviewCount: reviewCount + 1,
+      correctCount: isCorrect ? correctCount + 1 : correctCount,
+      nextReviewAt: nextReviewAt,
+      lastReviewedAt: now,
+    );
   }
 
   /// Áp dụng SRS chuẩn:
