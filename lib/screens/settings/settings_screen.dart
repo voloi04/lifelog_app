@@ -4352,7 +4352,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(height: 11),
                     Text(
-                      'LifeLog giúp bạn ghi lại hành trình sống & rèn kỷ luật mỗi ngày — từ việc cần làm lặp tự động, chuỗi thói quen (+1), Ma Trận ưu tiên, Nhật ký 10 cảm xúc & Trình soạn thảo kiểu Word 20+16M màu, Học Tiếng Đức chuyên nghiệp A1–C2, Lịch Âm–Dương, Khoảnh khắc ảnh/video HD, LifeLog Wrapped đến Thư gửi Tương lai và đồng hành cùng bạn bè.',
+                      'LifeLog giúp bạn ghi lại hành trình sống & rèn kỷ luật mỗi ngày — từ việc cần làm lặp tự động, chuỗi thói quen (+1), Ma Trận ưu tiên, Nhật ký 10 cảm xúc & Trình soạn thảo kiểu Word 20+16M màu, Kho Lưu Trữ Cá Nhân (Video, Ghi âm, Ảnh & Tệp gốc HD trên máy), Lịch Âm–Dương, Khoảnh khắc ảnh/video HD, LifeLog Wrapped đến Thư gửi Tương lai và đồng hành cùng bạn bè.',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.45,

@@ -1,8 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/constants/german_curriculum.dart';
-import '../core/constants/german_grammar_data.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
 import '../models/activity_model.dart';
@@ -16,7 +14,7 @@ import '../models/life_goal_model.dart';
 import '../models/metric_model.dart';
 import '../models/moment_model.dart';
 import '../models/permanent_note_model.dart';
-import '../models/study_model.dart';
+import '../models/vault_model.dart';
 import 'premium_ui.dart';
 import 'rich_text_editor.dart';
 
@@ -24,8 +22,8 @@ enum SearchResultCategory {
   all('Tất cả', Icons.search_rounded, AppTheme.aquaSplashDeep),
   journal('Nhật ký', Icons.menu_book_rounded, AppTheme.accentLavender),
   notes('Ghi chú', Icons.push_pin_rounded, AppTheme.accentAmber),
-  study('Tiếng Đức', Icons.school_rounded, Color(0xFFDC2626)),
   moments('Khoảnh khắc', Icons.photo_library_rounded, AppTheme.cutePinkDeep),
+  vault('Kho lưu trữ', Icons.folder_special_rounded, Color(0xFFD97706)),
   goals('Mục tiêu', Icons.flag_rounded, AppTheme.accentCoral),
   letters('Thư', Icons.mail_rounded, AppTheme.accentPink),
   tasksAndCalendar(
@@ -54,6 +52,7 @@ class GlobalSearchHit {
     required this.targetTabIndex,
     this.targetIsoDate,
     this.isFutureLetter = false,
+    this.targetVaultFolderId,
   });
 
   final String id;
@@ -67,6 +66,7 @@ class GlobalSearchHit {
   final int targetTabIndex;
   final String? targetIsoDate;
   final bool isFutureLetter;
+  final String? targetVaultFolderId;
 }
 
 /// Chuẩn hóa chuỗi tiếng Việt không dấu để tìm kiếm linh hoạt ("nhat ky" vẫn khớp "Nhật ký").
@@ -139,9 +139,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
   required List<DayCounterModel> counters,
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
-  List<GermanTopic> customGermanTopics = const <GermanTopic>[],
-  List<GermanVocabWord> customGermanWords = const <GermanVocabWord>[],
-  GermanStudyAdminConfig studyAdminConfig = GermanStudyAdminConfig.defaults,
+  VaultCatalogSnapshot vaultCatalog = VaultCatalogSnapshot.empty,
 }) {
   if (_normalizeSearchPhrase(query).isEmpty) return const <GlobalSearchHit>[];
 
@@ -226,7 +224,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: vnDate,
           icon: Icons.photo_library_rounded,
           accent: AppTheme.cutePinkDeep,
-          targetTabIndex: 5,
+          targetTabIndex: 4,
           targetIsoDate: m.momentDate,
         ),
       );
@@ -397,7 +395,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: 'Chỉ số',
           icon: Icons.monitor_weight_rounded,
           accent: AppTheme.accentEmerald,
-          targetTabIndex: 4,
+          targetTabIndex: 3,
         ),
       );
     }
@@ -424,69 +422,59 @@ List<GlobalSearchHit> runGlobalAppSearch({
     }
   }
 
-  // 10. Học Tiếng Đức — 1.020+ từ vựng CEFR A1–C2 (áp dụng CMS Admin) + Từ thủ công & Ngữ pháp (Tab 3)
-  final allStudyTopics =
-      studyAdminConfig.resolveTopics(GermanCurriculum.topics, customGermanTopics);
-  final topicTitleById = <String, String>{
-    for (final t in allStudyTopics) t.id: t.title,
-  };
-  for (final w
-      in studyAdminConfig.resolveWords(GermanCurriculum.words, customGermanWords)) {
-    final topicName = topicTitleById[w.topicId] ?? 'Tiếng Đức';
-    if (matchesPhrase([
-      w.word,
-      w.displayWordWithArticle,
-      w.cefrLevel.code,
-      w.cefrLevel.fullLabel,
-      w.grammarForm ?? '',
-      ...w.meanings,
-      w.explanation,
-      for (final ex in w.examples) ex.sentence,
-      for (final ex in w.examples) ex.translation,
-      topicName,
-    ])) {
+  // 10. Kho Lưu Trữ Cá Nhân — Phần / Mục nhỏ & Tệp đa định dạng lưu trên máy (Tab 5)
+  for (final vf in vaultCatalog.folders) {
+    final pathLabel = vaultCatalog.folderPathLabel(vf.id);
+    if (matchesPhrase([vf.name, vf.description ?? '', pathLabel])) {
+      final stats = vaultCatalog.statsForFolder(vf.id);
       hits.add(
         GlobalSearchHit(
-          id: 'german_vocab_${w.id}',
-          category: SearchResultCategory.study,
-          title: '${w.displayWordWithArticle} (${w.cefrLevel.code})',
-          subtitle: 'Tiếng Đức ${w.cefrLevel.code} · ${w.primaryMeaning} · $topicName',
-          fullText: [
-            'Trình độ: ${w.cefrLevel.goetheBadge} · ${w.wordType.label}',
-            'Nghĩa: ${w.meanings.join(' · ')}',
-            if (w.grammarForm != null && w.grammarForm!.isNotEmpty)
-              'Ngữ pháp: ${w.grammarForm}',
-            w.explanation,
-            for (final ex in w.examples) '• ${ex.sentence} — ${ex.translation}',
-          ].join('\n'),
-          dateLabel: '${w.cefrLevel.code} · $topicName',
-          icon: Icons.translate_rounded,
-          accent: w.accentColor,
-          targetTabIndex: 3,
+          id: 'vault_folder_${vf.id}',
+          category: SearchResultCategory.vault,
+          title: vf.name,
+          subtitle:
+              'Kho lưu trữ · $pathLabel · ${stats.totalItems} tệp (${stats.formattedSize})',
+          fullText: (vf.description ?? '').trim().isNotEmpty
+              ? '${vf.description!}\nĐường dẫn: $pathLabel'
+              : 'Thư mục Kho Lưu Trữ: $pathLabel (${stats.totalItems} tệp · ${stats.formattedSize})',
+          dateLabel: '${stats.totalItems} tệp',
+          icon: Icons.folder_special_rounded,
+          accent: const Color(0xFFD97706),
+          targetTabIndex: 5,
+          targetVaultFolderId: vf.id,
         ),
       );
     }
   }
-  for (final lesson
-      in studyAdminConfig.resolveGrammarLessons(GermanGrammarCatalog.lessons)) {
+  for (final vi in vaultCatalog.items) {
+    final pathLabel = vaultCatalog.folderPathLabel(vi.folderId);
+    final vnDate = AppDateUtils.formatVn(AppDateUtils.toIsoDate(vi.createdAt));
     if (matchesPhrase([
-      lesson.title,
-      lesson.germanTitle,
-      lesson.cefrLevel.code,
-      lesson.summary,
-      for (final sec in lesson.sections) '${sec.heading} ${sec.body}',
+      vi.title,
+      vi.note ?? '',
+      vi.originalFileName,
+      vi.extension,
+      vi.kind.label,
+      pathLabel,
+      vnDate,
     ])) {
       hits.add(
         GlobalSearchHit(
-          id: 'german_grammar_${lesson.id}',
-          category: SearchResultCategory.study,
-          title: '${lesson.title} (${lesson.cefrLevel.code})',
-          subtitle: 'Ngữ pháp Tiếng Đức · ${lesson.germanTitle}',
-          fullText: '${lesson.germanTitle}\n${lesson.summary}',
-          dateLabel: 'Ngữ pháp ${lesson.cefrLevel.code}',
-          icon: Icons.auto_stories_rounded,
-          accent: lesson.cefrLevel.color,
-          targetTabIndex: 3,
+          id: 'vault_item_${vi.id}',
+          category: SearchResultCategory.vault,
+          title: vi.title,
+          subtitle:
+              '${vi.kind.label} (${vi.upperExt} · ${vi.formattedSize}) · $pathLabel',
+          fullText: [
+            'Tệp gốc: ${vi.originalFileName} (${vi.formattedSize})',
+            'Vị trí: $pathLabel',
+            if (vi.note != null && vi.note!.trim().isNotEmpty) vi.note!,
+          ].join('\n'),
+          dateLabel: vnDate,
+          icon: vi.kind.icon,
+          accent: vi.kind.color,
+          targetTabIndex: 5,
+          targetVaultFolderId: vi.folderId,
         ),
       );
     }
@@ -510,11 +498,13 @@ Future<void> showGlobalSearchSheet({
   required List<DayCounterModel> counters,
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
-  List<GermanTopic> customGermanTopics = const <GermanTopic>[],
-  List<GermanVocabWord> customGermanWords = const <GermanVocabWord>[],
-  GermanStudyAdminConfig studyAdminConfig = GermanStudyAdminConfig.defaults,
-  required void Function(int tabIndex, {String? isoDate, bool openMailbox})
-      onNavigateToHit,
+  VaultCatalogSnapshot vaultCatalog = VaultCatalogSnapshot.empty,
+  required void Function(
+    int tabIndex, {
+    String? isoDate,
+    bool openMailbox,
+    String? vaultFolderId,
+  }) onNavigateToHit,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
   HapticFeedback.selectionClick();
@@ -536,9 +526,7 @@ Future<void> showGlobalSearchSheet({
       counters: counters,
       metrics: metrics,
       calendarEvents: calendarEvents,
-      customGermanTopics: customGermanTopics,
-      customGermanWords: customGermanWords,
-      studyAdminConfig: studyAdminConfig,
+      vaultCatalog: vaultCatalog,
       onNavigateToHit: onNavigateToHit,
     ),
   );
@@ -558,9 +546,7 @@ class _GlobalSearchSheet extends StatefulWidget {
     required this.counters,
     required this.metrics,
     required this.calendarEvents,
-    required this.customGermanTopics,
-    required this.customGermanWords,
-    required this.studyAdminConfig,
+    required this.vaultCatalog,
     required this.onNavigateToHit,
   });
 
@@ -576,11 +562,13 @@ class _GlobalSearchSheet extends StatefulWidget {
   final List<DayCounterModel> counters;
   final List<MetricModel> metrics;
   final List<CalendarEventModel> calendarEvents;
-  final List<GermanTopic> customGermanTopics;
-  final List<GermanVocabWord> customGermanWords;
-  final GermanStudyAdminConfig studyAdminConfig;
-  final void Function(int tabIndex, {String? isoDate, bool openMailbox})
-      onNavigateToHit;
+  final VaultCatalogSnapshot vaultCatalog;
+  final void Function(
+    int tabIndex, {
+    String? isoDate,
+    bool openMailbox,
+    String? vaultFolderId,
+  }) onNavigateToHit;
 
   @override
   State<_GlobalSearchSheet> createState() => _GlobalSearchSheetState();
@@ -619,6 +607,7 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
               hit.targetTabIndex,
               isoDate: hit.targetIsoDate,
               openMailbox: hit.isFutureLetter,
+              vaultFolderId: hit.targetVaultFolderId,
             );
           },
           style: FilledButton.styleFrom(
@@ -666,9 +655,7 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
       counters: widget.counters,
       metrics: widget.metrics,
       calendarEvents: widget.calendarEvents,
-      customGermanTopics: widget.customGermanTopics,
-      customGermanWords: widget.customGermanWords,
-      studyAdminConfig: widget.studyAdminConfig,
+      vaultCatalog: widget.vaultCatalog,
     );
 
     final filteredHits = _selectedCat == SearchResultCategory.all
@@ -725,7 +712,7 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
                       ),
                     ),
                     Text(
-                      'Tìm Nhật ký, Ghi chú, Khoảnh khắc, Mục tiêu, Việc & Lịch (hỗ trợ gõ không dấu)',
+                      'Tìm Nhật ký, Ghi chú, Khoảnh khắc, Kho lưu trữ, Mục tiêu, Việc & Lịch (gõ không dấu)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11.5, color: Colors.grey),

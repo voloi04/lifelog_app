@@ -8,3 +8,11 @@ Future<VideoPlayerController?> createNoteVideoControllerImpl({
   String? fileName,
 }) async =>
     null;
+
+Future<VideoPlayerController?> createDirectMediaControllerImpl({
+  String? filePath,
+  Uint8List? bytes,
+  required String fileName,
+  required String mimeType,
+}) async =>
+    null;

@@ -403,7 +403,7 @@ class RichTextFormatter {
       dark: Color(0xFFFB7185),
     ),
     (
-      name: 'Đỏ cờ Đức',
+      name: 'Đỏ rực rỡ',
       hex: '#DC2626',
       light: Color(0xFFDC2626),
       dark: Color(0xFFF87171),

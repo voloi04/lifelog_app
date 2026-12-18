@@ -151,7 +151,7 @@ service cloud.firestore {
       allow create, update, delete: if isAdminUser();
     }
 
-    // Cấu hình Trò chơi & Câu hỏi Học Tiếng Đức do Admin tùy chỉnh đồng bộ toàn hệ thống
+    // Cấu hình Quy tắc Hệ thống toàn app (XP 7 nguồn, Khiên băng, Nhắc sao lưu, Liên hệ Admin) do Admin tùy chỉnh
     match /study_system_config/{docId} {
       allow read: if isSignedIn();
       allow create, update, delete: if isAdminUser();

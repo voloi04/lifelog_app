@@ -20,7 +20,6 @@ import '../models/permanent_note_model.dart';
 import '../models/personal_bio_model.dart';
 import '../models/quote_model.dart';
 import '../models/social_model.dart';
-import '../models/study_model.dart';
 import 'auth_service.dart';
 import 'device_bridge_service.dart';
 import 'local_media_store.dart';
@@ -95,32 +94,13 @@ class LifeLogRepository {
   CollectionReference<Map<String, dynamic>> get _momentsCol =>
       _userDoc.collection('moments');
 
-  CollectionReference<Map<String, dynamic>> get _studyStateCol =>
-      _userDoc.collection('study_state');
-
-  DocumentReference<Map<String, dynamic>> get _germanProgressDoc =>
-      _studyStateCol.doc('german_progress');
-
-  DocumentReference<Map<String, dynamic>> get _userStudyAdminConfigDoc =>
-      _studyStateCol.doc('admin_config');
-
-  DocumentReference<Map<String, dynamic>> get _systemStudyAdminConfigDoc =>
-      _db.collection('study_system_config').doc('default');
-
+  // Lưu Quy tắc Hệ thống toàn app (XP, Khiên băng, Sao lưu, Liên hệ Admin) trên doc path sẵn có
+  // để tương thích 100% Firestore Rules đã triển khai (`study_system_config/app_rules`).
   DocumentReference<Map<String, dynamic>> get _userAppRulesDoc =>
-      _studyStateCol.doc('app_rules');
+      _userDoc.collection('study_state').doc('app_rules');
 
   DocumentReference<Map<String, dynamic>> get _systemAppRulesDoc =>
       _db.collection('study_system_config').doc('app_rules');
-
-  CollectionReference<Map<String, dynamic>> get _studyCustomTopicsCol =>
-      _userDoc.collection('study_custom_topics');
-
-  CollectionReference<Map<String, dynamic>> get _studyCustomWordsCol =>
-      _userDoc.collection('study_custom_words');
-
-  CollectionReference<Map<String, dynamic>> get _studySessionsCol =>
-      _userDoc.collection('study_sessions');
 
   CollectionReference<Map<String, dynamic>> get _momentPhotosCol =>
       _userDoc.collection('moment_photos');
@@ -2532,10 +2512,6 @@ class LifeLogRepository {
     'life_goal_sections',
     'life_goals',
     'moments',
-    'study_state',
-    'study_custom_topics',
-    'study_custom_words',
-    'study_sessions',
   ];
 
   /// Chuyển đổi Firestore value (`Timestamp`, `Map`, `List`) thành JSON an toàn.
@@ -2894,255 +2870,7 @@ class LifeLogRepository {
     );
   }
 
-  // ===========================================================================
-  // PHẦN 8C: TRANG HỌC TIẾNG ĐỨC (DEUTSCH STUDIO — TIẾN ĐỘ SRS, NGỮ PHÁP & GAME)
-  // ===========================================================================
-
-  /// Theo dõi toàn bộ tiến độ học Tiếng Đức trong 1 tài liệu duy nhất (`study_state/german_progress`),
-  /// giúp mở app cực nhanh (chỉ tốn 1 lượt đọc Firestore cho toàn bộ ~300 từ + 15 bài ngữ pháp).
-  Stream<GermanStudyProgress> watchGermanStudyProgress() {
-    return _germanProgressDoc.snapshots().map((snap) {
-      if (!snap.exists) return GermanStudyProgress.empty;
-      return GermanStudyProgress.fromMap(snap.data());
-    });
-  }
-
-  Future<void> saveGermanStudyProgress(GermanStudyProgress progress) async {
-    await _germanProgressDoc.set(progress.toMap());
-  }
-
-  Future<GermanStudyProgress> toggleGermanWordStar({
-    required GermanStudyProgress current,
-    required String wordId,
-  }) async {
-    final existing = current.progressFor(wordId);
-    final updatedWord = existing.copyWith(isStarred: !existing.isStarred);
-    final nextMap = Map<String, GermanWordProgress>.from(current.wordProgress);
-    if (updatedWord.isDefault) {
-      nextMap.remove(wordId);
-    } else {
-      nextMap[wordId] = updatedWord;
-    }
-    final next = current.copyWith(wordProgress: nextMap);
-    await saveGermanStudyProgress(next);
-    return next;
-  }
-
-  Future<GermanStudyProgress> recordGermanWordReview({
-    required GermanStudyProgress current,
-    required String wordId,
-    required StudyReviewGrade grade,
-  }) async {
-    final existing = current.progressFor(wordId);
-    final updatedWord = existing.applyGrade(grade, DateTime.now());
-    final nextMap = Map<String, GermanWordProgress>.from(current.wordProgress)
-      ..[wordId] = updatedWord;
-    final next = current.copyWith(wordProgress: nextMap);
-    await saveGermanStudyProgress(next);
-    return next;
-  }
-
-  /// Ghi nhận kết quả một câu trong trò chơi mà KHÔNG làm thay đổi trạng thái `Đã thuộc` / `Cần ôn`.
-  Future<GermanStudyProgress> recordGermanGameAttempt({
-    required GermanStudyProgress current,
-    required String wordId,
-    required bool isCorrect,
-  }) async {
-    final existing = current.progressFor(wordId);
-    final updatedWord = existing.recordGameAttempt(
-      isCorrect: isCorrect,
-      now: DateTime.now(),
-    );
-    final nextMap = Map<String, GermanWordProgress>.from(current.wordProgress)
-      ..[wordId] = updatedWord;
-    final next = current.copyWith(wordProgress: nextMap);
-    await saveGermanStudyProgress(next);
-    return next;
-  }
-
-  Future<GermanStudyProgress> toggleGermanGrammarCompleted({
-    required GermanStudyProgress current,
-    required String lessonId,
-  }) async {
-    final nextSet = Set<String>.from(current.completedGrammarIds);
-    if (nextSet.contains(lessonId)) {
-      nextSet.remove(lessonId);
-    } else {
-      nextSet.add(lessonId);
-    }
-    final next = current.copyWith(completedGrammarIds: nextSet);
-    await saveGermanStudyProgress(next);
-    return next;
-  }
-
-  Future<GermanStudyProgress> updateGermanCycleState({
-    required GermanStudyProgress current,
-    required String modeKey,
-    required Set<String> completedWordIds,
-  }) async {
-    final nextCycle = <String, Set<String>>{
-      for (final e in current.completedCycleByMode.entries)
-        e.key: Set<String>.from(e.value),
-    };
-    if (completedWordIds.isEmpty) {
-      nextCycle.remove(modeKey);
-    } else {
-      nextCycle[modeKey] = Set<String>.from(completedWordIds);
-    }
-    final next = current.copyWith(completedCycleByMode: nextCycle);
-    await saveGermanStudyProgress(next);
-    return next;
-  }
-
-  Future<GermanStudyProgress> recordGermanGameScore({
-    required GermanStudyProgress current,
-    required String modeKey,
-    required int score,
-  }) async {
-    final nextScores = Map<String, int>.from(current.gameHighScores);
-    final prevBest = nextScores[modeKey] ?? 0;
-    if (score > prevBest) {
-      nextScores[modeKey] = score;
-    }
-    final next = current.copyWith(
-      gameHighScores: nextScores,
-      totalGamesPlayed: current.totalGamesPlayed + 1,
-    );
-    await saveGermanStudyProgress(next);
-    return next;
-  }
-
-  Stream<List<StudyPracticeSessionModel>> watchAllStudySessions() {
-    return _studySessionsCol
-        .orderBy('completedAt', descending: true)
-        .snapshots()
-        .map(
-          (snap) => snap.docs.map(StudyPracticeSessionModel.fromDoc).toList(),
-        );
-  }
-
-  Future<void> logStudyPracticeSession({
-    required String mode,
-    required String dateKey,
-    required int cardsReviewed,
-    required int correctCount,
-    int score = 0,
-    String? topicId,
-  }) async {
-    if (cardsReviewed <= 0) return;
-    await _studySessionsCol.add({
-      'mode': mode,
-      'dateKey': dateKey,
-      'cardsReviewed': cardsReviewed,
-      'correctCount': correctCount,
-      'score': score,
-      'topicId': topicId,
-      'completedAt': FieldValue.serverTimestamp(),
-    });
-  }
-
-  /// Theo dõi danh sách Chủ đề tiếng Đức do người dùng thêm thủ công.
-  Stream<List<GermanTopic>> watchCustomGermanTopics() {
-    return _studyCustomTopicsCol
-        .orderBy('updatedAt', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map(GermanTopic.fromDoc).toList());
-  }
-
-  Future<String> createCustomGermanTopic(GermanTopic topic) async {
-    final doc = await _studyCustomTopicsCol.add({
-      ...topic.toMap(),
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-    return doc.id;
-  }
-
-  Future<void> updateCustomGermanTopic(GermanTopic topic) async {
-    await _studyCustomTopicsCol.doc(topic.id).set(
-          topic.toMap(),
-          SetOptions(merge: true),
-        );
-  }
-
-  Future<void> deleteCustomGermanTopic(String topicId) async {
-    // Xóa chủ đề thủ công và gỡ các từ thủ công nằm trong chủ đề đó để tránh mồ côi
-    final wordsSnap = await _studyCustomWordsCol
-        .where('topicId', isEqualTo: topicId)
-        .get();
-    final batch = _db.batch();
-    for (final wDoc in wordsSnap.docs) {
-      batch.delete(wDoc.reference);
-    }
-    batch.delete(_studyCustomTopicsCol.doc(topicId));
-    await batch.commit();
-  }
-
-  /// Theo dõi danh sách Từ vựng tiếng Đức do người dùng thêm thủ công (hỗ trợ nhiều câu ghép/ví dụ).
-  Stream<List<GermanVocabWord>> watchCustomGermanWords() {
-    return _studyCustomWordsCol
-        .orderBy('updatedAt', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map(GermanVocabWord.fromDoc).toList());
-  }
-
-  Future<String> createCustomGermanWord(GermanVocabWord word) async {
-    final doc = await _studyCustomWordsCol.add({
-      ...word.toMap(),
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-    return doc.id;
-  }
-
-  Future<void> updateCustomGermanWord(GermanVocabWord word) async {
-    await _studyCustomWordsCol.doc(word.id).set(
-          word.toMap(),
-          SetOptions(merge: true),
-        );
-  }
-
-  Future<void> deleteCustomGermanWord(String wordId) async {
-    await _studyCustomWordsCol.doc(wordId).delete();
-  }
-
-  /// Theo dõi cấu hình Quản trị Admin (Trò chơi, Câu hỏi Ngữ pháp & Câu hỏi Thử thách).
-  /// Ưu tiên bản hệ thống `study_system_config/default` nếu Firestore Rules đã bật,
-  /// đồng thời đọc mượt từ bản cá nhân `users/{uid}/study_state/admin_config` để chạy tức thì 0 lỗi quyền!
-  Stream<GermanStudyAdminConfig> watchGermanStudyAdminConfig() {
-    return _userStudyAdminConfigDoc.snapshots().asyncMap((userSnap) async {
-      try {
-        final sysSnap = await _systemStudyAdminConfigDoc.get();
-        if (sysSnap.exists && sysSnap.data() != null) {
-          return GermanStudyAdminConfig.fromMap(sysSnap.data());
-        }
-      } catch (_) {}
-      if (userSnap.exists && userSnap.data() != null) {
-        return GermanStudyAdminConfig.fromMap(userSnap.data());
-      }
-      return GermanStudyAdminConfig.defaults;
-    });
-  }
-
-  /// Theo dõi trực tiếp thay đổi hệ thống từ Admin khác (nếu Rules `study_system_config` đã deploy).
-  Stream<GermanStudyAdminConfig?> watchSystemGermanStudyAdminConfig() {
-    return _systemStudyAdminConfigDoc.snapshots().map((snap) {
-      if (!snap.exists || snap.data() == null) return null;
-      return GermanStudyAdminConfig.fromMap(snap.data());
-    });
-  }
-
-  Future<void> saveGermanStudyAdminConfig(
-    GermanStudyAdminConfig config,
-  ) async {
-    final payload = config.toMap();
-    // 1. Luôn lưu bản dự phòng tức thì dưới không gian Admin để có hiệu lực ngay lập tức
-    await _userStudyAdminConfigDoc.set(payload);
-    // 2. Đồng bộ lên cấu hình toàn hệ thống cho mọi người dùng (bỏ qua nếu Rules chưa deploy)
-    try {
-      await _systemStudyAdminConfigDoc.set(payload);
-    } catch (_) {}
-  }
-
-  /// Theo dõi Quy tắc Hệ thống toàn app (XP 8 nguồn, Khiên băng, Nhắc sao lưu, Liên hệ Admin).
+  /// Theo dõi Quy tắc Hệ thống toàn app (XP 7 nguồn, Khiên băng, Nhắc sao lưu, Liên hệ Admin).
   Stream<AppSystemRulesConfig> watchAppSystemRules() {
     return _userAppRulesDoc.snapshots().asyncMap((userSnap) async {
       try {
@@ -3173,8 +2901,8 @@ class LifeLogRepository {
     } catch (_) {}
   }
 
-  /// Theo dõi quỹ XP vĩnh viễn đã bảo lưu khi xóa dữ liệu cũ (`users/{uid}.bankedXp`),
-  /// bảo đảm xóa mục tiêu / nhật ký / việc làm cũ không bao giờ làm tụt XP hoặc rớt Cấp.
+  /// Theo dõi quỹ XP đã bảo lưu khi xóa các mục đã hoàn thành (`users/{uid}.bankedXp`),
+  /// bảo đảm xóa Việc cần làm / Mục tiêu đã đánh dấu hoàn thành không làm mất XP đã đạt.
   Stream<int> watchBankedXp() {
     return _userDoc.snapshots().map((snap) {
       final raw = (snap.data()?['bankedXp'] as num?)?.toInt() ?? 0;
@@ -3234,8 +2962,6 @@ class LifeLogRepository {
     List<JournalEntryModel> allJournalEntries = const <JournalEntryModel>[],
     List<MomentModel> allMoments = const <MomentModel>[],
     List<LifeGoalModel> allLifeGoals = const <LifeGoalModel>[],
-    List<StudyPracticeSessionModel> allStudySessions =
-        const <StudyPracticeSessionModel>[],
     int bankedXp = 0,
     AppSystemRulesConfig rules = AppSystemRulesConfig.defaults,
   }) {
@@ -3252,7 +2978,6 @@ class LifeLogRepository {
       journalEntriesCount: allJournalEntries.length,
       momentsCount: allMoments.length,
       completedLifeGoalsCount: completedLifeGoals.length,
-      allStudySessions: allStudySessions,
       rules: rules,
     );
     final int totalXp = liveXp + (bankedXp > 0 ? bankedXp : 0);
@@ -3291,11 +3016,6 @@ class LifeLogRepository {
     for (final lg in completedLifeGoals) {
       if (lg.completedAt != null) {
         activeDates.add(AppDateUtils.toIsoDate(lg.completedAt!));
-      }
-    }
-    for (final st in allStudySessions) {
-      if (st.isXpEligible && st.practicedDate.isNotEmpty) {
-        activeDates.add(st.practicedDate);
       }
     }
 

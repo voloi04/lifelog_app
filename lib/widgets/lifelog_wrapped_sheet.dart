@@ -17,7 +17,6 @@ import '../models/life_goal_model.dart';
 import '../models/metric_model.dart';
 import '../models/moment_model.dart';
 import '../models/social_model.dart';
-import '../models/study_model.dart';
 import '../services/device_bridge_service.dart';
 import '../services/sound_feedback_service.dart';
 import 'premium_ui.dart';
@@ -101,8 +100,6 @@ class LifeLogWrappedStats {
     List<MetricLogModel> allMetricLogs = const <MetricLogModel>[],
     List<DisciplineGroupModel> disciplineGroups =
         const <DisciplineGroupModel>[],
-    List<StudyPracticeSessionModel> allStudySessions =
-        const <StudyPracticeSessionModel>[],
     String? currentUid,
   }) {
     final prefix = month != null
@@ -216,14 +213,6 @@ class LifeLogWrappedStats {
       }
     }
 
-    final periodStudySessions = <StudyPracticeSessionModel>[];
-    for (final st in allStudySessions) {
-      if (st.isXpEligible && st.practicedDate.startsWith(prefix)) {
-        periodStudySessions.add(st);
-        activeDays.add(st.practicedDate);
-      }
-    }
-
     final estimatedXp = GamificationSummary.computeLiveXp(
       completedTodosCount: completedTodos,
       allActivityLogs: periodActivityLogs,
@@ -232,7 +221,6 @@ class LifeLogWrappedStats {
       journalEntriesCount: journalCount,
       momentsCount: momentsCount,
       completedLifeGoalsCount: completedLifeGoals,
-      allStudySessions: periodStudySessions,
     );
 
     return LifeLogWrappedStats(
@@ -271,8 +259,6 @@ Future<void> showLifeLogWrappedSheet(
   List<EisenhowerGoalModel> allGoals = const <EisenhowerGoalModel>[],
   List<MetricLogModel> allMetricLogs = const <MetricLogModel>[],
   List<DisciplineGroupModel> disciplineGroups = const <DisciplineGroupModel>[],
-  List<StudyPracticeSessionModel> allStudySessions =
-      const <StudyPracticeSessionModel>[],
   String? currentUid,
   int? initialYear,
   int? initialMonth,
@@ -293,7 +279,6 @@ Future<void> showLifeLogWrappedSheet(
       allGoals: allGoals,
       allMetricLogs: allMetricLogs,
       disciplineGroups: disciplineGroups,
-      allStudySessions: allStudySessions,
       currentUid: currentUid,
       initialYear: initialYear ?? DateTime.now().year,
       initialMonth: initialMonth ?? DateTime.now().month,
@@ -314,7 +299,6 @@ class _LifeLogWrappedSheetBody extends StatefulWidget {
     this.allGoals = const <EisenhowerGoalModel>[],
     this.allMetricLogs = const <MetricLogModel>[],
     this.disciplineGroups = const <DisciplineGroupModel>[],
-    this.allStudySessions = const <StudyPracticeSessionModel>[],
     this.currentUid,
     required this.initialYear,
     required this.initialMonth,
@@ -331,7 +315,6 @@ class _LifeLogWrappedSheetBody extends StatefulWidget {
   final List<EisenhowerGoalModel> allGoals;
   final List<MetricLogModel> allMetricLogs;
   final List<DisciplineGroupModel> disciplineGroups;
-  final List<StudyPracticeSessionModel> allStudySessions;
   final String? currentUid;
   final int initialYear;
   final int initialMonth;
@@ -504,7 +487,6 @@ class _LifeLogWrappedSheetBodyState extends State<_LifeLogWrappedSheetBody>
       allGoals: widget.allGoals,
       allMetricLogs: widget.allMetricLogs,
       disciplineGroups: widget.disciplineGroups,
-      allStudySessions: widget.allStudySessions,
       currentUid: widget.currentUid,
     );
     final level = widget.gamification?.level ?? 1;

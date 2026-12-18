@@ -5,11 +5,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/gamification_model.dart';
 import '../../models/social_model.dart';
-import '../../models/study_model.dart';
 import '../../widgets/global_search_sheet.dart' show matchesExactSearchPhrase;
 import '../../widgets/media_attachment_widgets.dart';
 import '../../widgets/premium_ui.dart';
-import '../study/study_admin_config_sheet.dart';
 import 'app_cms_studio_sheet.dart';
 
 const Color kAdminRed = Color(0xFFDC2626);
@@ -39,9 +37,6 @@ class AdminTab extends StatefulWidget {
     this.onToggleSupportMessageDone,
     this.onDeleteSupportMessage,
     this.loadSharedMediaBytes,
-    this.studyAdminConfig = GermanStudyAdminConfig.defaults,
-    this.onSaveStudyAdminConfig,
-    this.onImportCustomWord,
     this.appSystemRules = AppSystemRulesConfig.defaults,
     this.onSaveAppSystemRules,
   });
@@ -67,10 +62,6 @@ class AdminTab extends StatefulWidget {
       onToggleSupportMessageDone;
   final Future<void> Function(String messageId)? onDeleteSupportMessage;
   final Future<Uint8List?> Function(String mediaId)? loadSharedMediaBytes;
-  final GermanStudyAdminConfig studyAdminConfig;
-  final Future<void> Function(GermanStudyAdminConfig next)?
-      onSaveStudyAdminConfig;
-  final Future<void> Function(GermanVocabWord word)? onImportCustomWord;
   final AppSystemRulesConfig appSystemRules;
   final Future<void> Function(AppSystemRulesConfig next)? onSaveAppSystemRules;
 
@@ -498,166 +489,7 @@ class _AdminTabState extends State<AdminTab> {
         const SizedBox(height: 14),
 
         // =====================================================================
-        // 1B. QUẢN TRỊ HỌC TIẾNG ĐỨC (CHỈNH LUẬT TRÒ CHƠI & CÂU HỎI A1–C2)
-        // =====================================================================
-        if (widget.onSaveStudyAdminConfig != null) ...[
-          StaggeredFadeSlide(
-            index: 1,
-            child: DepthCard(
-              accentGlow: kAdminRed,
-              borderColor: const Color(0xFFCA8A04)
-                  .withValues(alpha: isDark ? 0.45 : 0.35),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const CircleAvatar(
-                        radius: 18,
-                        backgroundColor: Color(0xFF14161A),
-                        child: Icon(
-                          Icons.school_rounded,
-                          color: Color(0xFFFACC15),
-                          size: 19,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Studio CMS Học Tiếng Đức (Tự chủ 100%)',
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            Text(
-                              '${widget.studyAdminConfig.wordOverrides.length} từ đã sửa · ${widget.studyAdminConfig.topicOverrides.length} chủ đề đã sửa · ${widget.studyAdminConfig.customGrammarLessons.length} bài NP mới · ${widget.studyAdminConfig.customQuizQuestions.length} câu thử thách',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: isDark
-                                    ? Colors.grey.shade400
-                                    : Colors.grey.shade600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => showStudyAdminConfigSheet(
-                          context: context,
-                          initialConfig: widget.studyAdminConfig,
-                          onSaveConfig: widget.onSaveStudyAdminConfig!,
-                          onImportCustomWord: widget.onImportCustomWord,
-                          initialTab: 0,
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF14161A),
-                          foregroundColor: const Color(0xFFFACC15),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 9,
-                          ),
-                        ),
-                        icon: const Icon(Icons.sports_esports_rounded, size: 16),
-                        label: const Text(
-                          'Luật Game',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => showStudyAdminConfigSheet(
-                          context: context,
-                          initialConfig: widget.studyAdminConfig,
-                          onSaveConfig: widget.onSaveStudyAdminConfig!,
-                          onImportCustomWord: widget.onImportCustomWord,
-                          initialTab: 1,
-                        ),
-                        icon: const Icon(Icons.menu_book_rounded, size: 16),
-                        label: Text(
-                          'Sửa Từ vựng (${widget.studyAdminConfig.wordOverrides.length})',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => showStudyAdminConfigSheet(
-                          context: context,
-                          initialConfig: widget.studyAdminConfig,
-                          onSaveConfig: widget.onSaveStudyAdminConfig!,
-                          onImportCustomWord: widget.onImportCustomWord,
-                          initialTab: 2,
-                        ),
-                        icon: const Icon(Icons.topic_rounded, size: 16),
-                        label: const Text(
-                          'Chủ đề',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => showStudyAdminConfigSheet(
-                          context: context,
-                          initialConfig: widget.studyAdminConfig,
-                          onSaveConfig: widget.onSaveStudyAdminConfig!,
-                          onImportCustomWord: widget.onImportCustomWord,
-                          initialTab: 3,
-                        ),
-                        icon: const Icon(Icons.auto_stories_rounded, size: 16),
-                        label: const Text(
-                          'Ngữ pháp',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => showStudyAdminConfigSheet(
-                          context: context,
-                          initialConfig: widget.studyAdminConfig,
-                          onSaveConfig: widget.onSaveStudyAdminConfig!,
-                          onImportCustomWord: widget.onImportCustomWord,
-                          initialTab: 4,
-                        ),
-                        icon: const Icon(Icons.data_object_rounded, size: 16),
-                        label: const Text(
-                          'Thử thách & JSON',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-
-        // =====================================================================
-        // 1C. QUẢN TRỊ QUY TẮC TOÀN APP (XP 8 NGUỒN · KHIÊN BĂNG · SAO LƯU)
+        // 1B. QUẢN TRỊ QUY TẮC TOÀN APP (XP 7 NGUỒN · KHIÊN BĂNG · SAO LƯU)
         // =====================================================================
         if (widget.onSaveAppSystemRules != null) ...[
           StaggeredFadeSlide(
@@ -694,7 +526,7 @@ class _AdminTabState extends State<AdminTab> {
                               ),
                             ),
                             Text(
-                              'Việc +${widget.appSystemRules.xpPerTodo} · Hoạt động +${widget.appSystemRules.xpPerActivity} · Học tập +${widget.appSystemRules.xpPerStudySession} XP · ${widget.appSystemRules.streakDaysPerFreeze} ngày/Khiên (tối đa ${widget.appSystemRules.maxStreakFreezes}) · Nhắc sao lưu ${widget.appSystemRules.backupReminderDays} ngày',
+                              'Việc +${widget.appSystemRules.xpPerTodo} · Hoạt động +${widget.appSystemRules.xpPerActivity} · Nhật ký +${widget.appSystemRules.xpPerJournal} XP · ${widget.appSystemRules.streakDaysPerFreeze} ngày/Khiên (tối đa ${widget.appSystemRules.maxStreakFreezes}) · Nhắc sao lưu ${widget.appSystemRules.backupReminderDays} ngày',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

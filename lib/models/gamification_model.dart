@@ -4,10 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/utils/date_utils.dart';
 import 'activity_model.dart';
-import 'study_model.dart';
 
 /// Quy tắc Hệ thống toàn ứng dụng do Admin tự chủ chỉnh sửa (không cần lập trình lại):
-/// điểm XP của cả 8 nguồn kỷ luật, nhịp tặng Khiên băng, nhắc sao lưu JSON & thông tin liên hệ Admin.
+/// điểm XP của cả 7 nguồn kỷ luật, nhịp tặng Khiên băng, nhắc sao lưu JSON & thông tin liên hệ Admin.
 class AppSystemRulesConfig {
   const AppSystemRulesConfig({
     this.xpPerTodo = 10,
@@ -17,7 +16,6 @@ class AppSystemRulesConfig {
     this.xpPerJournal = 12,
     this.xpPerMoment = 20,
     this.xpPerLifeGoal = 50,
-    this.xpPerStudySession = 10,
     this.streakDaysPerFreeze = 7,
     this.maxStreakFreezes = 2,
     this.backupReminderDays = 30,
@@ -34,7 +32,6 @@ class AppSystemRulesConfig {
   final int xpPerJournal;
   final int xpPerMoment;
   final int xpPerLifeGoal;
-  final int xpPerStudySession;
   final int streakDaysPerFreeze;
   final int maxStreakFreezes;
   final int backupReminderDays;
@@ -49,7 +46,6 @@ class AppSystemRulesConfig {
     int? xpPerJournal,
     int? xpPerMoment,
     int? xpPerLifeGoal,
-    int? xpPerStudySession,
     int? streakDaysPerFreeze,
     int? maxStreakFreezes,
     int? backupReminderDays,
@@ -64,8 +60,6 @@ class AppSystemRulesConfig {
       xpPerJournal: (xpPerJournal ?? this.xpPerJournal).clamp(1, 200),
       xpPerMoment: (xpPerMoment ?? this.xpPerMoment).clamp(1, 300),
       xpPerLifeGoal: (xpPerLifeGoal ?? this.xpPerLifeGoal).clamp(5, 500),
-      xpPerStudySession:
-          (xpPerStudySession ?? this.xpPerStudySession).clamp(1, 200),
       streakDaysPerFreeze:
           (streakDaysPerFreeze ?? this.streakDaysPerFreeze).clamp(3, 30),
       maxStreakFreezes: (maxStreakFreezes ?? this.maxStreakFreezes).clamp(1, 5),
@@ -84,7 +78,6 @@ class AppSystemRulesConfig {
         'xpPerJournal': xpPerJournal,
         'xpPerMoment': xpPerMoment,
         'xpPerLifeGoal': xpPerLifeGoal,
-        'xpPerStudySession': xpPerStudySession,
         'streakDaysPerFreeze': streakDaysPerFreeze,
         'maxStreakFreezes': maxStreakFreezes,
         'backupReminderDays': backupReminderDays,
@@ -111,8 +104,6 @@ class AppSystemRulesConfig {
       xpPerMoment: ((data['xpPerMoment'] as num?)?.toInt() ?? 20).clamp(1, 300),
       xpPerLifeGoal:
           ((data['xpPerLifeGoal'] as num?)?.toInt() ?? 50).clamp(5, 500),
-      xpPerStudySession:
-          ((data['xpPerStudySession'] as num?)?.toInt() ?? 10).clamp(1, 200),
       streakDaysPerFreeze:
           ((data['streakDaysPerFreeze'] as num?)?.toInt() ?? 7).clamp(3, 30),
       maxStreakFreezes:
@@ -196,7 +187,6 @@ class GamificationSummary {
   static const int kXpPerJournal = 12;
   static const int kXpPerMoment = 20;
   static const int kXpPerLifeGoal = 50;
-  static const int kXpPerStudySession = 10;
 
   final int level;
   final int maxLevel;
@@ -426,26 +416,23 @@ class GamificationSummary {
     required int journalEntriesCount,
     required int momentsCount,
     required int completedLifeGoalsCount,
-    List<StudyPracticeSessionModel> allStudySessions =
-        const <StudyPracticeSessionModel>[],
     AppSystemRulesConfig rules = AppSystemRulesConfig.defaults,
   }) {
     final cappedActivityUnits =
         ActivityAntiSpamGuard.computeCappedActivityXpUnits(allActivityLogs);
-    final cappedStudySessions =
-        StudyPracticeSessionModel.computeCappedXpSessions(allStudySessions);
     return completedTodosCount * rules.xpPerTodo +
         cappedActivityUnits * rules.xpPerActivity +
         completedGoalsCount * rules.xpPerGoal +
         metricLogsCount * rules.xpPerMetricLog +
         journalEntriesCount * rules.xpPerJournal +
         momentsCount * rules.xpPerMoment +
-        completedLifeGoalsCount * rules.xpPerLifeGoal +
-        cappedStudySessions * rules.xpPerStudySession;
+        completedLifeGoalsCount * rules.xpPerLifeGoal;
   }
 
-  /// Phần XP cần bảo lưu vào `bankedXp` trước khi xóa dữ liệu,
-  /// bảo đảm XP và Cấp độ chỉ tăng chứ không bao giờ tụt khi người dùng dọn mục cũ.
+  /// Phần XP cần bảo lưu vào `bankedXp` trước khi xóa các mục đã hoàn thành
+  /// (Việc cần làm hằng ngày, Mục tiêu Ma trận, Mục tiêu Cuộc đời) để không mất XP đã đạt.
+  /// Ngược lại, nếu người dùng hủy/bỏ tick hoàn thành hoặc xóa Nhật ký / Hoạt động / Chỉ số / Khoảnh khắc
+  /// thì không gọi bảo lưu và XP sẽ tự động trừ lại tương ứng.
   static int computeDeletedXpDelta({
     required int liveXpBefore,
     required int liveXpAfter,

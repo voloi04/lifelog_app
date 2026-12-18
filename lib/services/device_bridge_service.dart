@@ -247,4 +247,177 @@ class DeviceBridgeService {
       } catch (_) {}
     }
   }
+
+  /// Xuất ảnh/video trực tiếp từ đường dẫn tệp cục bộ sang Thư viện máy (streaming 0 tràn RAM, 100% gốc HD).
+  Future<String?> saveMediaFromPathToDevice({
+    required String sourcePath,
+    required String fileName,
+    required String mimeType,
+    required bool isVideo,
+  }) async {
+    if (sourcePath.trim().isEmpty) return null;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final saved = await _channel.invokeMethod<String>(
+          'saveMediaToGalleryFromPath',
+          {
+            'sourcePath': sourcePath,
+            'fileName': fileName,
+            'mimeType': mimeType,
+            'isVideo': isVideo,
+          },
+        );
+        if (saved != null && saved.isNotEmpty) return saved;
+      } catch (_) {}
+    }
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(sourcePath, mimeType: mimeType, name: fileName)],
+          fileNameOverrides: [fileName],
+          subject: fileName,
+          downloadFallbackEnabled: true,
+        ),
+      );
+      return fileName;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Xuất bất kỳ định dạng tệp nào (PDF, ghi âm, ZIP, video...) từ đường dẫn cục bộ vào `Downloads/LifeLog` (streaming 0 nén).
+  Future<String?> saveFileFromPathToDownloads({
+    required String sourcePath,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    if (sourcePath.trim().isEmpty) return null;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final saved = await _channel.invokeMethod<String>(
+          'saveFileToDownloadsFromPath',
+          {
+            'sourcePath': sourcePath,
+            'fileName': fileName,
+            'mimeType': mimeType,
+          },
+        );
+        if (saved != null && saved.isNotEmpty) return saved;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Chia sẻ hoặc mở tệp cục bộ bằng ứng dụng khác (giữ nguyên tên & định dạng gốc, không tải toàn bộ file lớn lên RAM).
+  Future<bool> shareOrOpenLocalFile({
+    String? filePath,
+    Uint8List? bytes,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    try {
+      XFile? xfile;
+      if (!kIsWeb && filePath != null && filePath.trim().isNotEmpty) {
+        xfile = XFile(filePath, mimeType: mimeType, name: fileName);
+      } else if (bytes != null && bytes.isNotEmpty) {
+        if (!kIsWeb) {
+          final tempPath =
+              await LocalMediaStore.instance.writeTempFile(fileName, bytes);
+          xfile = tempPath != null
+              ? XFile(tempPath, mimeType: mimeType, name: fileName)
+              : XFile.fromData(bytes, mimeType: mimeType, name: fileName);
+        } else {
+          xfile = XFile.fromData(bytes, mimeType: mimeType, name: fileName);
+        }
+      }
+      if (xfile == null) return false;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [xfile],
+          fileNameOverrides: [fileName],
+          subject: fileName,
+          downloadFallbackEnabled: true,
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Trích xuất 1 khung hình xem trước nhỏ cho video (chỉ để hiện bìa, KHÔNG đụng vào tệp video gốc HD).
+  Future<Uint8List?> extractVideoThumbnail(
+    String filePath, {
+    int maxWidth = 420,
+  }) async {
+    if (filePath.trim().isEmpty) return null;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final res = await _channel.invokeMethod<Uint8List>(
+        'getVideoThumbnail',
+        {
+          'filePath': filePath,
+          'maxWidth': maxWidth,
+        },
+      );
+      return (res != null && res.isNotEmpty) ? res : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Bắt đầu ghi âm chất lượng cao (AAC 192kbps `.m4a`) lưu thẳng vào `outputPath` trên bộ nhớ máy (Android).
+  Future<({bool started, String? error})> startAudioRecording(
+    String outputPath,
+  ) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return (
+        started: false,
+        error: 'Ghi âm trực tiếp hỗ trợ trên điện thoại Android. Bạn vẫn có thể tải lên tệp ghi âm có sẵn.',
+      );
+    }
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'startAudioRecording',
+        {'outputPath': outputPath},
+      );
+      return (started: ok ?? false, error: null);
+    } on PlatformException catch (e) {
+      return (
+        started: false,
+        error: e.message ?? 'Không thể bắt đầu ghi âm (kiểm tra quyền Micro).',
+      );
+    } catch (_) {
+      return (started: false, error: 'Không thể bắt đầu ghi âm trên máy này.');
+    }
+  }
+
+  /// Dừng ghi âm và trả về đường dẫn, thời lượng & kích thước tệp `.m4a` đã lưu.
+  Future<({String? path, int durationMs, int sizeBytes})>
+      stopAudioRecording() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return (path: null, durationMs: 0, sizeBytes: 0);
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'stopAudioRecording',
+      );
+      if (raw == null) return (path: null, durationMs: 0, sizeBytes: 0);
+      return (
+        path: raw['path']?.toString(),
+        durationMs: (raw['durationMs'] as num?)?.toInt() ?? 0,
+        sizeBytes: (raw['sizeBytes'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return (path: null, durationMs: 0, sizeBytes: 0);
+    }
+  }
+
+  /// Hủy phiên ghi âm hiện tại và dọn sạch tệp dở dang.
+  Future<void> cancelAudioRecording() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _channel.invokeMethod<bool>('cancelAudioRecording');
+    } catch (_) {}
+  }
 }

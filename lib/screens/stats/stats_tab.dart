@@ -3,8 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/constants/german_curriculum.dart';
-import '../../core/constants/german_grammar_data.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../models/activity_model.dart';
@@ -20,11 +18,9 @@ import '../../models/metric_model.dart';
 import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/social_model.dart';
-import '../../models/study_model.dart';
 import '../../widgets/color_picker_row.dart';
 import '../../widgets/lifelog_wrapped_sheet.dart';
 import '../../widgets/premium_ui.dart';
-import '../study/study_practice_sheet.dart';
 
 /// Kết quả tổng hợp cảm xúc chủ đạo trong 1 ngày cho Lịch nhiệt Cảm xúc.
 class DayDominantMoodResult {
@@ -109,11 +105,6 @@ class StatsTab extends StatefulWidget {
     this.friendships = const <FriendshipModel>[],
     this.friendMessages = const <FriendMessageModel>[],
     this.disciplineGroups = const <DisciplineGroupModel>[],
-    this.allStudySessions = const <StudyPracticeSessionModel>[],
-    this.germanProgress = GermanStudyProgress.empty,
-    this.customGermanTopics = const <GermanTopic>[],
-    this.customGermanWords = const <GermanVocabWord>[],
-    this.studyAdminConfig = GermanStudyAdminConfig.defaults,
     this.currentUid,
     this.displayName,
   });
@@ -137,11 +128,6 @@ class StatsTab extends StatefulWidget {
   final List<FriendshipModel> friendships;
   final List<FriendMessageModel> friendMessages;
   final List<DisciplineGroupModel> disciplineGroups;
-  final List<StudyPracticeSessionModel> allStudySessions;
-  final GermanStudyProgress germanProgress;
-  final List<GermanTopic> customGermanTopics;
-  final List<GermanVocabWord> customGermanWords;
-  final GermanStudyAdminConfig studyAdminConfig;
   final String? currentUid;
   final String? displayName;
 
@@ -152,7 +138,7 @@ class StatsTab extends StatefulWidget {
 class _StatsTabState extends State<StatsTab> {
   int _selectedYear = DateTime.now().year;
   int? _focusedMonth; // 1..12 khi người dùng chạm vào 1 cột
-  bool _frequencyAllSources = false; // false: Hoạt động (+1) | true: Toàn app (8 nguồn)
+  bool _frequencyAllSources = false; // false: Hoạt động (+1) | true: Toàn app (7 nguồn)
 
   /// Popup nhỏ gọn hiển thị đầy đủ 100% tiêu đề, giá trị & chi tiết khi bấm vào các ô thống kê nhỏ.
   void _showStatInfoPopup({
@@ -310,7 +296,6 @@ class _StatsTabState extends State<StatsTab> {
 
     final monthlyTotals = List<int>.filled(12, 0);
     final monthlyTodoTotals = List<int>.filled(12, 0);
-    final monthlyStudyTotals = List<int>.filled(12, 0);
     final monthlyJournalTotals = List<int>.filled(12, 0);
     final monthlyMomentTotals = List<int>.filled(12, 0);
     final monthlyOtherTotals = List<int>.filled(12, 0);
@@ -449,90 +434,18 @@ class _StatsTabState extends State<StatsTab> {
         if (b > myGroupBestStreak) myGroupBestStreak = b;
       }
     }
-    int studySessionsInYear = 0;
-    int studyCardsTotal = 0;
-    int studyCorrectTotal = 0;
-    final studySessionsByMode = <String, int>{};
-    for (final st in widget.allStudySessions) {
-      studyCardsTotal += st.cardsReviewed;
-      studyCorrectTotal += st.correctCount;
-      studySessionsByMode[st.mode] =
-          (studySessionsByMode[st.mode] ?? 0) + 1;
-      if (st.practicedDate.startsWith(yearPrefix)) {
-        studySessionsInYear += 1;
-        recordYearEvent(
-          st.practicedDate,
-          weight: 1,
-          bucket: monthlyStudyTotals,
-          markActiveDay: st.isXpEligible,
-        );
-      }
-    }
-
-    // Tổng hợp tần suất 12 tháng toàn app (8 nguồn kỷ luật)
+    // Tổng hợp tần suất 12 tháng toàn app (7 nguồn kỷ luật)
     final monthlyAllSources = List<int>.generate(
       12,
       (i) =>
           monthlyTotals[i] +
           monthlyTodoTotals[i] +
-          monthlyStudyTotals[i] +
           monthlyJournalTotals[i] +
           monthlyMomentTotals[i] +
           monthlyOtherTotals[i],
     );
     final totalAllSourcesInYear =
         monthlyAllSources.fold<int>(0, (sum, v) => sum + v);
-
-    // Thống kê chi tiết Học Tiếng Đức (A1 → C2)
-    final resolvedStudyWords = widget.studyAdminConfig
-        .resolveWords(GermanCurriculum.words, widget.customGermanWords);
-    final resolvedGrammarLessons = widget.studyAdminConfig
-        .resolveGrammarLessons(GermanGrammarCatalog.lessons);
-    final nowStudy = DateTime.now();
-    int studyMasteredCount = 0;
-    int studyLv3Count = 0;
-    int studyLv4Count = 0;
-    int studyLv5Count = 0;
-    int studyLearningCount = 0;
-    int studyDueCount = 0;
-    int studyStarredCount = 0;
-    final cefrTotalMap = <GermanCefrLevel, int>{
-      for (final l in GermanCefrLevel.values) l: 0,
-    };
-    final cefrMasteredMap = <GermanCefrLevel, int>{
-      for (final l in GermanCefrLevel.values) l: 0,
-    };
-    for (final w in resolvedStudyWords) {
-      cefrTotalMap[w.cefrLevel] = (cefrTotalMap[w.cefrLevel] ?? 0) + 1;
-      final wp = widget.germanProgress.progressFor(w.id);
-      if (wp.isStarred) studyStarredCount += 1;
-      if (wp.isMastered) {
-        studyMasteredCount += 1;
-        cefrMasteredMap[w.cefrLevel] = (cefrMasteredMap[w.cefrLevel] ?? 0) + 1;
-        if (wp.masteryLevel >= 5) {
-          studyLv5Count += 1;
-        } else if (wp.masteryLevel == 4) {
-          studyLv4Count += 1;
-        } else {
-          studyLv3Count += 1;
-        }
-      } else if (wp.isDueForReview(nowStudy)) {
-        studyDueCount += 1;
-      } else if (wp.masteryLevel > 0) {
-        studyLearningCount += 1;
-      }
-    }
-    final studyUnlearnedCount = (resolvedStudyWords.length -
-            studyMasteredCount -
-            studyDueCount -
-            studyLearningCount)
-        .clamp(0, resolvedStudyWords.length);
-    final studyGrammarDoneCount = resolvedGrammarLessons
-        .where((l) => widget.germanProgress.isGrammarCompleted(l.id))
-        .length;
-    final studyAccuracyPct = studyCardsTotal > 0
-        ? ((studyCorrectTotal / studyCardsTotal) * 100).round().clamp(0, 100)
-        : 0;
 
     // Thư tương lai, Ghi chú Vĩnh viễn, Đếm ngày, Lịch, Bạn bè
     final deliveredLettersCount =
@@ -826,7 +739,6 @@ class _StatsTabState extends State<StatsTab> {
                 allGoals: widget.allGoals,
                 allMetricLogs: widget.allMetricLogs,
                 disciplineGroups: widget.disciplineGroups,
-                allStudySessions: widget.allStudySessions,
                 currentUid: widget.currentUid,
                 initialYear: _selectedYear,
                 initialMonth: _focusedMonth ?? DateTime.now().month,
@@ -1021,7 +933,7 @@ class _StatsTabState extends State<StatsTab> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                // Nút chuyển chế độ Hoạt động (+1) vs Toàn app (8 nguồn)
+                // Nút chuyển chế độ Hoạt động (+1) vs Toàn app (7 nguồn)
                 Row(
                   children: [
                     Expanded(
@@ -1082,7 +994,7 @@ class _StatsTabState extends State<StatsTab> {
                                     : const Color(0xFFF1F5F9)),
                           ),
                           child: Text(
-                            'Toàn app 8 nguồn ($totalAllSourcesInYear)',
+                            'Toàn app 7 nguồn ($totalAllSourcesInYear)',
                             textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1276,11 +1188,6 @@ class _StatsTabState extends State<StatsTab> {
                                   isDark: isDark,
                                 ),
                                 _MiniDetailChip(
-                                  label: 'Học Đức: ${monthlyStudyTotals[mIdx]} phiên',
-                                  color: const Color(0xFFDC2626),
-                                  isDark: isDark,
-                                ),
-                                _MiniDetailChip(
                                   label: 'Nhật ký: ${monthlyJournalTotals[mIdx]}',
                                   color: AppTheme.accentLavender,
                                   isDark: isDark,
@@ -1303,260 +1210,6 @@ class _StatsTabState extends State<StatsTab> {
                     },
                   ),
                 ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // =====================================================================
-        // THỐNG KÊ HỌC TIẾNG ĐỨC (DEUTSCH STUDIO · A1 → C2)
-        // =====================================================================
-        StaggeredFadeSlide(
-          index: 2,
-          child: DepthCard(
-            accentGlow: const Color(0xFFDC2626),
-            borderColor: const Color(0xFFCA8A04)
-                .withValues(alpha: isDark ? 0.36 : 0.28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const CircleAvatar(
-                      radius: 18,
-                      backgroundColor: Color(0xFF14161A),
-                      child: Icon(
-                        Icons.school_rounded,
-                        size: 19,
-                        color: Color(0xFFFACC15),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Thống kê Học Tiếng Đức (A1 → C2)',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          Text(
-                            '${resolvedStudyWords.length} từ giáo trình · ${resolvedGrammarLessons.length} bài ngữ pháp · ${widget.allStudySessions.length} phiên luyện',
-                            style: TextStyle(
-                              fontSize: 11.2,
-                              color: Colors.grey.shade500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // 4 KPI học tập (2 hàng × 2 cột)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StudyStatMiniTile(
-                        title: 'Từ đã thuộc',
-                        value:
-                            '$studyMasteredCount/${resolvedStudyWords.length}',
-                        subtitle:
-                            '${resolvedStudyWords.isEmpty ? 0 : ((studyMasteredCount / resolvedStudyWords.length) * 100).round()}% · Cấp 5: $studyLv5Count',
-                        color: AppTheme.accentEmerald,
-                        isDark: isDark,
-                        onTap: () => _showStatInfoPopup(
-                          icon: Icons.verified_rounded,
-                          color: AppTheme.accentEmerald,
-                          title: 'Phân bổ cấp độ ghi nhớ Tiếng Đức',
-                          value:
-                              '$studyMasteredCount / ${resolvedStudyWords.length} từ đã thuộc',
-                          details: [
-                            'Cấp 5/5 (Thành thạo tối đa): $studyLv5Count từ',
-                            'Cấp 4/5 (Nhớ vững): $studyLv4Count từ',
-                            'Cấp 3/5 (Mới thuộc): $studyLv3Count từ',
-                            'Hơi nhớ (Cấp 1–2): $studyLearningCount từ',
-                            'Cần ôn (Cấp 0): $studyDueCount từ · Chưa học: $studyUnlearnedCount từ',
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _StudyStatMiniTile(
-                        title: 'Cần ôn & Đánh sao',
-                        value: '$studyDueCount cần ôn',
-                        subtitle: '$studyStarredCount đánh sao · $studyLearningCount hơi nhớ',
-                        color: const Color(0xFFCA8A04),
-                        isDark: isDark,
-                        onTap: () => _showStatInfoPopup(
-                          icon: Icons.star_rounded,
-                          color: const Color(0xFFCA8A04),
-                          title: 'Kho ôn tập & Đánh dấu sao',
-                          value: '$studyDueCount cần ôn · $studyStarredCount sao',
-                          details: [
-                            'Từ đang chờ ôn (SRS): $studyDueCount từ',
-                            'Từ Hơi nhớ (Cấp 1–2): $studyLearningCount từ',
-                            'Từ chưa học: $studyUnlearnedCount từ',
-                            'Từ tự tạo cá nhân: ${widget.customGermanWords.length} từ · Chủ đề tự tạo: ${widget.customGermanTopics.length}',
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StudyStatMiniTile(
-                        title: 'Ngữ pháp A1–C2',
-                        value:
-                            '$studyGrammarDoneCount/${resolvedGrammarLessons.length} bài',
-                        subtitle:
-                            '${resolvedGrammarLessons.isEmpty ? 0 : ((studyGrammarDoneCount / resolvedGrammarLessons.length) * 100).round()}% hoàn thành',
-                        color: const Color(0xFFDC2626),
-                        isDark: isDark,
-                        onTap: () => _showStatInfoPopup(
-                          icon: Icons.auto_stories_rounded,
-                          color: const Color(0xFFDC2626),
-                          title: 'Tiến độ Ngữ pháp Tiếng Đức',
-                          value:
-                              '$studyGrammarDoneCount / ${resolvedGrammarLessons.length} bài đã xong',
-                          details: [
-                            'Còn lại: ${(resolvedGrammarLessons.length - studyGrammarDoneCount).clamp(0, resolvedGrammarLessons.length)} bài chưa đánh dấu xong',
-                            'Bài ngữ pháp Admin tạo thêm: ${widget.studyAdminConfig.customGrammarLessons.length} bài',
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _StudyStatMiniTile(
-                        title: 'Luyện tập & Chính xác',
-                        value: '$studySessionsInYear phiên ($_selectedYear)',
-                        subtitle:
-                            'Độ chính xác $studyAccuracyPct% · $studyCardsTotal câu',
-                        color: AppTheme.primaryDeep,
-                        isDark: isDark,
-                        onTap: () => _showStatInfoPopup(
-                          icon: Icons.sports_esports_rounded,
-                          color: AppTheme.primaryDeep,
-                          title: 'Hiệu suất Luyện Game Tiếng Đức',
-                          value: '$studyAccuracyPct% chính xác',
-                          details: [
-                            'Số phiên năm $_selectedYear: $studySessionsInYear phiên',
-                            'Tổng mọi thời điểm: ${widget.allStudySessions.length} phiên · $studyCardsTotal lượt câu/thẻ',
-                            'Số lượt trả lời đúng: $studyCorrectTotal / $studyCardsTotal',
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Tiến độ thuộc từ theo 6 trình độ Goethe CEFR',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 7),
-                for (final lvl in GermanCefrLevel.values) ...[
-                  Builder(
-                    builder: (_) {
-                      final totalL = cefrTotalMap[lvl] ?? 0;
-                      final doneL = cefrMasteredMap[lvl] ?? 0;
-                      final ratioL =
-                          totalL > 0 ? (doneL / totalL).clamp(0.0, 1.0) : 0.0;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 30,
-                              child: Text(
-                                lvl.code,
-                                style: AppTheme.monoStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: lvl.color,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(99),
-                                child: LinearProgressIndicator(
-                                  value: ratioL,
-                                  minHeight: 7,
-                                  backgroundColor: isDark
-                                      ? Colors.white.withValues(alpha: 0.08)
-                                      : Colors.grey.shade200,
-                                  valueColor:
-                                      AlwaysStoppedAnimation<Color>(lvl.color),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              width: 58,
-                              child: Text(
-                                '$doneL/$totalL',
-                                textAlign: TextAlign.right,
-                                style: AppTheme.monoStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: isDark
-                                      ? Colors.grey.shade300
-                                      : Colors.grey.shade700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ],
-                const SizedBox(height: 6),
-                const Text(
-                  'Kỷ lục & Số ván theo 6 chế độ chơi',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 7),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final mode in GermanPracticeMode.values)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(11),
-                          color: mode.color.withValues(
-                            alpha: isDark ? 0.16 : 0.10,
-                          ),
-                          border: Border.all(
-                            color: mode.color.withValues(alpha: 0.30),
-                          ),
-                        ),
-                        child: Text(
-                          '${mode.shortLabel}: ${studySessionsByMode[mode.key] ?? 0} ván · Best ${widget.germanProgress.highScoreFor(mode.key)}đ',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: isDark ? Colors.white : mode.color,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -2759,77 +2412,6 @@ class _MiniDetailChip extends StatelessWidget {
           fontSize: 10.8,
           fontWeight: FontWeight.w800,
           color: isDark ? Colors.white : color,
-        ),
-      ),
-    );
-  }
-}
-
-class _StudyStatMiniTile extends StatelessWidget {
-  const _StudyStatMiniTile({
-    required this.title,
-    required this.value,
-    required this.subtitle,
-    required this.color,
-    required this.isDark,
-    this.onTap,
-  });
-
-  final String title;
-  final String value;
-  final String subtitle;
-  final Color color;
-  final bool isDark;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(15),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(15),
-          color: color.withValues(alpha: isDark ? 0.14 : 0.08),
-          border: Border.all(color: color.withValues(alpha: 0.30)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTheme.monoStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10.3,
-                fontWeight: FontWeight.w700,
-                color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-              ),
-            ),
-          ],
         ),
       ),
     );

@@ -17,3 +17,14 @@ Future<VideoPlayerController?> createNoteVideoControllerImpl({
   final uri = Uri.dataFromBytes(bytes, mimeType: _resolveMime(fileName));
   return VideoPlayerController.networkUrl(uri);
 }
+
+Future<VideoPlayerController?> createDirectMediaControllerImpl({
+  String? filePath,
+  Uint8List? bytes,
+  required String fileName,
+  required String mimeType,
+}) async {
+  if (bytes == null || bytes.isEmpty) return null;
+  final uri = Uri.dataFromBytes(bytes, mimeType: mimeType);
+  return VideoPlayerController.networkUrl(uri);
+}

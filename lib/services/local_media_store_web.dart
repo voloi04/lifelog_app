@@ -125,3 +125,83 @@ Future<List<LocalMediaFileInfo>> listFilesImpl(String namespace) async {
 
 Future<String> getRootStorageLocationImpl() async =>
     'Bộ nhớ cục bộ trình duyệt (Web LocalStorage & RAM)';
+
+Future<({String? path, int sizeBytes})> copyRawFileFromPathImpl(
+  String namespace,
+  String fileName,
+  String sourcePath,
+) async =>
+    (path: null, sizeBytes: 0);
+
+Future<({String? path, int sizeBytes})> writeRawFileImpl(
+  String namespace,
+  String fileName,
+  Uint8List bytes,
+) async {
+  await writeBytesImpl(namespace, fileName, bytes);
+  return (path: null, sizeBytes: bytes.length);
+}
+
+Future<({String? path, int sizeBytes})> writeRawFileFromStreamImpl(
+  String namespace,
+  String fileName,
+  Stream<Uint8List> byteStream,
+) async {
+  final builder = BytesBuilder(copy: false);
+  await for (final chunk in byteStream) {
+    if (chunk.isNotEmpty) builder.add(chunk);
+  }
+  final all = builder.takeBytes();
+  if (all.isEmpty) return (path: null, sizeBytes: 0);
+  await writeBytesImpl(namespace, fileName, all);
+  return (path: null, sizeBytes: all.length);
+}
+
+Future<Uint8List?> readRawFileBytesImpl(
+  String namespace,
+  String fileName,
+) =>
+    readBytesImpl(namespace, fileName);
+
+Future<Uint8List?> readRawFileHeadImpl(
+  String namespace,
+  String fileName,
+  int maxBytes,
+) async {
+  final bytes = await readBytesImpl(namespace, fileName);
+  if (bytes == null || bytes.isEmpty) return null;
+  if (bytes.length <= maxBytes) return bytes;
+  return Uint8List.sublistView(bytes, 0, maxBytes);
+}
+
+Future<void> deleteRawFileImpl(String namespace, String fileName) =>
+    deleteBytesImpl(namespace, fileName);
+
+Future<String?> getRawFilePathImpl(String namespace, String fileName) async =>
+    null;
+
+Future<String?> prepareRawFilePathImpl(
+  String namespace,
+  String fileName,
+) async =>
+    null;
+
+Future<void> writeTextDocumentImpl(
+  String namespace,
+  String fileName,
+  String content,
+) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('${_webPrefPrefix}txt_$namespace/$fileName', content);
+  } catch (_) {}
+}
+
+Future<String?> readTextDocumentImpl(String namespace, String fileName) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('${_webPrefPrefix}txt_$namespace/$fileName');
+  } catch (_) {
+    return null;
+  }
+}

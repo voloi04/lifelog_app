@@ -41,7 +41,10 @@ String formatMediaByteSize(int bytes) {
   if (bytes < 1024 * 1024) {
     return '${(bytes / 1024).toStringAsFixed(1)} KB';
   }
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
 /// Nhận diện nhanh dữ liệu byte là Video hay Ảnh (dựa theo magic header chuẩn).
@@ -143,4 +146,59 @@ class LocalMediaStore {
 
   Future<String?> getFilePath(String namespace, String key) =>
       impl.getFilePathImpl(namespace, key);
+
+  /// Sao chép trực tiếp tệp gốc từ đường dẫn nguồn sang bộ nhớ cục bộ LifeLog (streaming 0 nén, 0 tràn RAM).
+  Future<({String? path, int sizeBytes})> copyRawFileFromPath(
+    String namespace,
+    String fileName,
+    String sourcePath,
+  ) =>
+      impl.copyRawFileFromPathImpl(namespace, fileName, sourcePath);
+
+  /// Ghi tệp gốc giữ nguyên phần mở rộng (`fileName`, VD: `item_123.mp4`) không nén.
+  Future<({String? path, int sizeBytes})> writeRawFile(
+    String namespace,
+    String fileName,
+    Uint8List bytes,
+  ) =>
+      impl.writeRawFileImpl(namespace, fileName, bytes);
+
+  /// Ghi tệp gốc theo luồng byte (`Stream<Uint8List>`) trực tiếp xuống bộ nhớ máy — 0 nén, 0 tràn RAM cho video lớn từ `content://`.
+  Future<({String? path, int sizeBytes})> writeRawFileFromStream(
+    String namespace,
+    String fileName,
+    Stream<Uint8List> byteStream,
+  ) =>
+      impl.writeRawFileFromStreamImpl(namespace, fileName, byteStream);
+
+  Future<Uint8List?> readRawFileBytes(String namespace, String fileName) =>
+      impl.readRawFileBytesImpl(namespace, fileName);
+
+  /// Đọc tối đa `maxBytes` byte đầu của tệp cục bộ (phục vụ xem nhanh tệp văn bản / JSON).
+  Future<Uint8List?> readRawFileHead(
+    String namespace,
+    String fileName,
+    int maxBytes,
+  ) =>
+      impl.readRawFileHeadImpl(namespace, fileName, maxBytes);
+
+  Future<void> deleteRawFile(String namespace, String fileName) =>
+      impl.deleteRawFileImpl(namespace, fileName);
+
+  Future<String?> getRawFilePath(String namespace, String fileName) =>
+      impl.getRawFilePathImpl(namespace, fileName);
+
+  /// Tạo trước đường dẫn tệp đích trên máy (dùng khi ghi âm trực tiếp lưu thẳng vào Kho).
+  Future<String?> prepareRawFilePath(String namespace, String fileName) =>
+      impl.prepareRawFilePathImpl(namespace, fileName);
+
+  Future<void> writeTextDocument(
+    String namespace,
+    String fileName,
+    String content,
+  ) =>
+      impl.writeTextDocumentImpl(namespace, fileName, content);
+
+  Future<String?> readTextDocument(String namespace, String fileName) =>
+      impl.readTextDocumentImpl(namespace, fileName);
 }

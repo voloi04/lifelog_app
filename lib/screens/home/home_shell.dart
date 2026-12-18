@@ -23,12 +23,13 @@ import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/quote_model.dart';
 import '../../models/social_model.dart';
-import '../../models/study_model.dart';
+import '../../models/vault_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/backup_service.dart';
 import '../../services/lifelog_repository.dart';
 import '../../services/notification_service.dart';
 import '../../services/sound_feedback_service.dart';
+import '../../services/vault_local_service.dart';
 import '../../widgets/celebration_modal.dart';
 import '../../widgets/cute_date_time_picker.dart';
 import '../../widgets/global_search_sheet.dart';
@@ -44,7 +45,7 @@ import '../metrics/metrics_tab.dart';
 import '../moments/moments_tab.dart';
 import '../settings/settings_screen.dart';
 import '../stats/stats_tab.dart';
-import '../study/study_tab.dart';
+import '../vault/vault_tab.dart';
 
 /// Khung chính của ứng dụng LifeLog Mobile (Baby Blue đa sắc):
 /// Thứ tự Taskbar: Tổng quan → Ma trận → Nhật ký → Chỉ số → Khoảnh khắc → Lịch → Thống kê (cuối cùng),
@@ -68,6 +69,10 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final LifeLogRepository _repo;
+  late final VaultLocalService _vaultService;
+  VaultCatalogSnapshot _vaultCatalog = VaultCatalogSnapshot.empty;
+  String? _vaultFocusFolderId;
+  int _vaultFocusVersion = 0;
   final List<StreamSubscription<dynamic>> _subs = [];
   StreamSubscription<List<ManagedAccountModel>>? _accountsSub;
   StreamSubscription<List<AdminSupportMessageModel>>? _adminSupportSub;
@@ -115,14 +120,7 @@ class _HomeShellState extends State<HomeShell>
   List<LifeGoalSectionModel> _lifeGoalSections = const [];
   List<String> _lifeGoalTabOrder = const [];
   List<LifeGoalModel> _lifeGoals = const [];
-  GermanStudyProgress _germanProgress = GermanStudyProgress.empty;
-  Future<void> _germanProgressSaveChain = Future<void>.value();
-  int _germanProgressPendingWrites = 0;
-  List<GermanTopic> _customGermanTopics = const [];
-  List<GermanVocabWord> _customGermanWords = const [];
-  GermanStudyAdminConfig _studyAdminConfig = GermanStudyAdminConfig.defaults;
   AppSystemRulesConfig _appSystemRules = AppSystemRulesConfig.defaults;
-  List<StudyPracticeSessionModel> _studySessions = const [];
   List<MomentModel> _moments = const [];
   List<FriendshipModel> _friendships = const [];
   List<PublicProfileModel> _publicProfiles = const [];
@@ -174,6 +172,9 @@ class _HomeShellState extends State<HomeShell>
     );
 
     _repo = LifeLogRepository(uid: widget.user.uid);
+    _vaultService = VaultLocalService(uid: widget.user.uid);
+    _vaultService.catalogNotifier.addListener(_onVaultCatalogChanged);
+    _vaultService.load();
     _quotesBroadcast = _repo.watchAllQuotes().asBroadcastStream();
     _activitiesBroadcast = _repo.watchAllActivities().asBroadcastStream();
     _activityLogsBroadcast = _repo.watchAllActivityLogs().asBroadcastStream();
@@ -320,34 +321,6 @@ class _HomeShellState extends State<HomeShell>
       }, onError: (_) {}),
     );
     _subs.add(
-      _repo.watchGermanStudyProgress().listen((progress) {
-        if (!mounted || _germanProgressPendingWrites > 0) return;
-        setState(() => _germanProgress = progress);
-      }, onError: (_) {}),
-    );
-    _subs.add(
-      _repo.watchCustomGermanTopics().listen((items) {
-        if (mounted) setState(() => _customGermanTopics = items);
-      }, onError: (_) {}),
-    );
-    _subs.add(
-      _repo.watchCustomGermanWords().listen((items) {
-        if (mounted) setState(() => _customGermanWords = items);
-      }, onError: (_) {}),
-    );
-    _subs.add(
-      _repo.watchGermanStudyAdminConfig().listen((cfg) {
-        if (mounted) setState(() => _studyAdminConfig = cfg);
-      }, onError: (_) {}),
-    );
-    _subs.add(
-      _repo.watchSystemGermanStudyAdminConfig().listen((cfg) {
-        if (mounted && cfg != null) {
-          setState(() => _studyAdminConfig = cfg);
-        }
-      }, onError: (_) {}),
-    );
-    _subs.add(
       _repo.watchAppSystemRules().listen((rules) {
         if (mounted) {
           final daysChanged =
@@ -365,11 +338,6 @@ class _HomeShellState extends State<HomeShell>
           setState(() => _appSystemRules = rules);
           if (daysChanged) _loadBackupReminder();
         }
-      }, onError: (_) {}),
-    );
-    _subs.add(
-      _repo.watchAllStudySessions().listen((items) {
-        if (mounted) setState(() => _studySessions = items);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -514,9 +482,16 @@ class _HomeShellState extends State<HomeShell>
     );
   }
 
+  void _onVaultCatalogChanged() {
+    if (!mounted) return;
+    setState(() => _vaultCatalog = _vaultService.snapshot);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _vaultService.catalogNotifier.removeListener(_onVaultCatalogChanged);
+    _vaultService.dispose();
     _celebrationSettleTimer?.cancel();
     _tabAnimCtrl.dispose();
     _notifTapSub?.cancel();
@@ -678,12 +653,21 @@ class _HomeShellState extends State<HomeShell>
       counters: _counters,
       metrics: _metrics,
       calendarEvents: _calendarEvents,
-      customGermanTopics: _customGermanTopics,
-      customGermanWords: _customGermanWords,
-      studyAdminConfig: _studyAdminConfig,
-      onNavigateToHit: (tabIndex, {isoDate, openMailbox = false}) {
+      vaultCatalog: _vaultCatalog,
+      onNavigateToHit: (
+        tabIndex, {
+        isoDate,
+        openMailbox = false,
+        vaultFolderId,
+      }) {
         if (isoDate != null && isoDate.isNotEmpty) {
           setState(() => _selectedDate = isoDate);
+        }
+        if (tabIndex == 5) {
+          setState(() {
+            _vaultFocusFolderId = vaultFolderId;
+            _vaultFocusVersion += 1;
+          });
         }
         if (openMailbox) {
           _openMailboxSheet(initialChannel: 0);
@@ -776,17 +760,13 @@ class _HomeShellState extends State<HomeShell>
         : -DateTime.now().millisecondsSinceEpoch;
   }
 
-  /// Tính phần XP mất đi nếu xóa 1 tập bản ghi và bảo lưu vĩnh viễn vào `bankedXp`
-  /// trước khi xóa để Level & tổng XP không bao giờ bị tụt.
+  /// Tính phần XP cần bảo lưu vào `bankedXp` trước khi xóa các mục đã hoàn thành
+  /// (Nhiệm vụ hằng ngày, Mục tiêu Ma trận, Mục tiêu Cuộc đời) để xóa mục đã xong
+  /// vẫn giữ nguyên XP đã đạt. Ngược lại, hủy/bỏ tick hoàn thành hoặc xóa Nhật ký,
+  /// Hoạt động, Chỉ số, Khoảnh khắc sẽ KHÔNG bảo lưu và tự trừ lại XP tương ứng.
   Future<void> _bankXpBeforeDelete({
     Set<String> removeTodoIds = const <String>{},
-    Set<String> removeActivityIds = const <String>{},
-    Set<String> removeActivityLogIds = const <String>{},
     Set<String> removeGoalIds = const <String>{},
-    Set<String> removeMetricIds = const <String>{},
-    Set<String> removeMetricLogIds = const <String>{},
-    Set<String> removeJournalIds = const <String>{},
-    Set<String> removeMomentIds = const <String>{},
     Set<String> removeLifeGoalIds = const <String>{},
     String? removeLifeGoalSectionId,
   }) async {
@@ -798,42 +778,15 @@ class _HomeShellState extends State<HomeShell>
       journalEntriesCount: _journalEntries.length,
       momentsCount: _moments.length,
       completedLifeGoalsCount: _lifeGoals.where((g) => g.isCompleted).length,
+      rules: _appSystemRules,
     );
 
     final nextTodos = removeTodoIds.isEmpty
         ? _todos
         : _todos.where((t) => !removeTodoIds.contains(t.id)).toList();
-    final nextActivityLogs =
-        (removeActivityIds.isEmpty && removeActivityLogIds.isEmpty)
-            ? _activityLogs
-            : _activityLogs
-                .where(
-                  (l) =>
-                      !removeActivityIds.contains(l.activityId) &&
-                      !removeActivityLogIds.contains(l.id),
-                )
-                .toList();
     final nextGoals = removeGoalIds.isEmpty
         ? _goals
         : _goals.where((g) => !removeGoalIds.contains(g.id)).toList();
-    final nextMetricLogs =
-        (removeMetricIds.isEmpty && removeMetricLogIds.isEmpty)
-            ? _metricLogs
-            : _metricLogs
-                .where(
-                  (l) =>
-                      !removeMetricIds.contains(l.metricId) &&
-                      !removeMetricLogIds.contains(l.id),
-                )
-                .toList();
-    final nextJournals = removeJournalIds.isEmpty
-        ? _journalEntries
-        : _journalEntries
-            .where((j) => !removeJournalIds.contains(j.id))
-            .toList();
-    final nextMoments = removeMomentIds.isEmpty
-        ? _moments
-        : _moments.where((m) => !removeMomentIds.contains(m.id)).toList();
     final nextLifeGoals =
         (removeLifeGoalIds.isEmpty && removeLifeGoalSectionId == null)
             ? _lifeGoals
@@ -848,13 +801,14 @@ class _HomeShellState extends State<HomeShell>
 
     final liveAfter = GamificationSummary.computeLiveXp(
       completedTodosCount: nextTodos.where((t) => t.isCompleted).length,
-      allActivityLogs: nextActivityLogs,
+      allActivityLogs: _activityLogs,
       completedGoalsCount: nextGoals.where((g) => g.isCompleted).length,
-      metricLogsCount: nextMetricLogs.length,
-      journalEntriesCount: nextJournals.length,
-      momentsCount: nextMoments.length,
+      metricLogsCount: _metricLogs.length,
+      journalEntriesCount: _journalEntries.length,
+      momentsCount: _moments.length,
       completedLifeGoalsCount:
           nextLifeGoals.where((g) => g.isCompleted).length,
+      rules: _appSystemRules,
     );
 
     final delta = GamificationSummary.computeDeletedXpDelta(
@@ -1125,12 +1079,12 @@ class _HomeShellState extends State<HomeShell>
           return '$pendingGoals mục tiêu';
         case 'Nhật ký':
           return '$todayJournalCount dòng nay';
-        case 'Học tập':
-          return '${_germanProgress.masteredCount} từ thuộc';
         case 'Chỉ số':
           return '$activeMetricCount chỉ số';
         case 'Khoảnh khắc':
           return '${_moments.length} kỷ niệm';
+        case 'Kho':
+          return '${_vaultCatalog.items.length} tệp';
         case 'Lịch':
           return '${_starredDays.length} ngày sao';
         case 'Bạn bè':
@@ -1373,32 +1327,6 @@ class _HomeShellState extends State<HomeShell>
         .then((_) => _loadBackupReminder());
   }
 
-  /// Cập nhật đồng bộ `_germanProgress` ngay lập tức và xếp hàng lưu Firestore tuần tự
-  /// để các thao tác liên tiếp (ghi kết quả game + cập nhật vòng không lặp + lưu điểm cao)
-  /// KHÔNG BAO GIỜ ghi đè mất dữ liệu của nhau.
-  Future<void> _mutateGermanProgress(
-    GermanStudyProgress Function(GermanStudyProgress current) transform,
-  ) {
-    final next = transform(_germanProgress);
-    if (mounted) {
-      setState(() => _germanProgress = next);
-    } else {
-      _germanProgress = next;
-    }
-    _germanProgressPendingWrites += 1;
-    _germanProgressSaveChain = _germanProgressSaveChain
-        .catchError((_) {})
-        .then((_) async {
-          try {
-            await _repo.saveGermanStudyProgress(_germanProgress);
-          } finally {
-            _germanProgressPendingWrites =
-                (_germanProgressPendingWrites - 1).clamp(0, 999);
-          }
-        });
-    return _germanProgressSaveChain;
-  }
-
   @override
   Widget build(BuildContext context) {
     final todosForSelectedDay =
@@ -1434,7 +1362,6 @@ class _HomeShellState extends State<HomeShell>
       allJournalEntries: _journalEntries,
       allMoments: _moments,
       allLifeGoals: _lifeGoals,
-      allStudySessions: _studySessions,
       bankedXp: _bankedXp,
       rules: _appSystemRules,
     );
@@ -1771,8 +1698,13 @@ class _HomeShellState extends State<HomeShell>
           if (becomingDone) {
             SoundFeedbackService.instance.playTing();
             _showNotice(
-              'Đã hoàn thành việc hôm nay!',
+              'Đã hoàn thành việc hôm nay (+${_appSystemRules.xpPerTodo} XP)!',
               color: AppTheme.accentEmerald,
+            );
+          } else {
+            _showNotice(
+              'Đã hủy hoàn thành việc (-${_appSystemRules.xpPerTodo} XP)',
+              color: AppTheme.accentWarm,
             );
           }
         },
@@ -1901,7 +1833,6 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteActivity: (activityId) async {
-          await _bankXpBeforeDelete(removeActivityIds: {activityId});
           await _repo.deleteActivityPermanent(activityId);
         },
         onLogActivity: ({
@@ -1952,7 +1883,7 @@ class _HomeShellState extends State<HomeShell>
           SoundFeedbackService.instance.playPop();
           _showNotice(
             check.willGrantXp
-                ? 'Đã ghi nhận $activityName (+1 · +${GamificationSummary.kXpPerActivity} XP)'
+                ? 'Đã ghi nhận $activityName (+1 · +${_appSystemRules.xpPerActivity} XP)'
                 : 'Đã ghi nhận $activityName (+1 · Đạt trần XP hoạt động trong ngày)',
             color: check.willGrantXp
                 ? AppTheme.accentEmerald
@@ -1960,8 +1891,19 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteActivityLog: (logId) async {
-          await _bankXpBeforeDelete(removeActivityLogIds: {logId});
+          final unitsBefore =
+              ActivityAntiSpamGuard.computeCappedActivityXpUnits(_activityLogs);
+          final unitsAfter = ActivityAntiSpamGuard.computeCappedActivityXpUnits(
+            _activityLogs.where((l) => l.id != logId).toList(),
+          );
+          final xpLost = (unitsBefore - unitsAfter) * _appSystemRules.xpPerActivity;
           await _repo.deleteActivityLog(logId);
+          _showNotice(
+            xpLost > 0
+                ? 'Đã hủy lượt ghi nhận hoạt động (-$xpLost XP)'
+                : 'Đã hủy lượt ghi nhận hoạt động',
+            color: AppTheme.accentWarm,
+          );
         },
         onCreateCounter: ({
           required title,
@@ -2032,8 +1974,13 @@ class _HomeShellState extends State<HomeShell>
           if (becomingDone) {
             SoundFeedbackService.instance.playTing();
             _showNotice(
-              'Đã hoàn thành mục tiêu Ma Trận!',
+              'Đã hoàn thành mục tiêu Ma Trận (+${_appSystemRules.xpPerGoal} XP)!',
               color: AppTheme.primaryDeep,
+            );
+          } else {
+            _showNotice(
+              'Đã hủy hoàn thành mục tiêu Ma Trận (-${_appSystemRules.xpPerGoal} XP)',
+              color: AppTheme.accentWarm,
             );
           }
         },
@@ -2100,8 +2047,11 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteJournalEntry: (entryId) async {
-          await _bankXpBeforeDelete(removeJournalIds: {entryId});
           await _repo.deleteJournalEntry(entryId);
+          _showNotice(
+            'Đã xóa dòng nhật ký (-${_appSystemRules.xpPerJournal} XP)',
+            color: AppTheme.accentWarm,
+          );
         },
         onCreatePermanentNoteSection: ({
           required title,
@@ -2466,8 +2416,13 @@ class _HomeShellState extends State<HomeShell>
           if (becomingDone) {
             SoundFeedbackService.instance.playTing();
             _showNotice(
-              'Chúc mừng chinh phục Mục tiêu!',
+              'Chúc mừng chinh phục Mục tiêu (+${_appSystemRules.xpPerLifeGoal} XP)!',
               color: AppTheme.accentEmerald,
+            );
+          } else {
+            _showNotice(
+              'Đã hủy hoàn thành Mục tiêu (-${_appSystemRules.xpPerLifeGoal} XP)',
+              color: AppTheme.accentWarm,
             );
           }
         },
@@ -2482,142 +2437,6 @@ class _HomeShellState extends State<HomeShell>
         onDeleteLifeGoal: (goalId) async {
           await _bankXpBeforeDelete(removeLifeGoalIds: {goalId});
           await _repo.deleteLifeGoal(goalId);
-        },
-      ),
-      StudyTab(
-        progress: _germanProgress,
-        sessions: _studySessions,
-        customTopics: _customGermanTopics,
-        customWords: _customGermanWords,
-        adminConfig: _studyAdminConfig,
-        isAdmin: _isAdmin,
-        onToggleWordStar: (wordId) async {
-          await _mutateGermanProgress((cur) {
-            final existing = cur.progressFor(wordId);
-            final nextMap = Map<String, GermanWordProgress>.from(
-              cur.wordProgress,
-            )..[wordId] = existing.copyWith(isStarred: !existing.isStarred);
-            return cur.copyWith(wordProgress: nextMap);
-          });
-        },
-        onReviewWord: (word, grade) async {
-          await _mutateGermanProgress((cur) {
-            final existing = cur.progressFor(word.id);
-            final updatedWord = existing.applyGrade(grade, DateTime.now());
-            final nextMap = Map<String, GermanWordProgress>.from(
-              cur.wordProgress,
-            )..[word.id] = updatedWord;
-            return cur.copyWith(wordProgress: nextMap);
-          });
-        },
-        onRecordGameAttempt: (word, isCorrect) async {
-          await _mutateGermanProgress((cur) {
-            final existing = cur.progressFor(word.id);
-            final updatedWord = existing.recordGameAttempt(
-              isCorrect: isCorrect,
-              now: DateTime.now(),
-            );
-            final nextMap = Map<String, GermanWordProgress>.from(
-              cur.wordProgress,
-            )..[word.id] = updatedWord;
-            return cur.copyWith(wordProgress: nextMap);
-          });
-        },
-        onUpdateCycleState: (modeKey, completedWordIds) async {
-          await _mutateGermanProgress((cur) {
-            final nextCycle = <String, Set<String>>{
-              for (final e in cur.completedCycleByMode.entries)
-                e.key: Set<String>.from(e.value),
-            };
-            if (completedWordIds.isEmpty) {
-              nextCycle.remove(modeKey);
-            } else {
-              nextCycle[modeKey] = Set<String>.from(completedWordIds);
-            }
-            return cur.copyWith(completedCycleByMode: nextCycle);
-          });
-        },
-        onToggleGrammarCompleted: (lessonId) async {
-          await _mutateGermanProgress((cur) {
-            final nextSet = Set<String>.from(cur.completedGrammarIds);
-            if (nextSet.contains(lessonId)) {
-              nextSet.remove(lessonId);
-            } else {
-              nextSet.add(lessonId);
-            }
-            return cur.copyWith(completedGrammarIds: nextSet);
-          });
-        },
-        onCreateCustomTopic: (topic) async {
-          await _repo.createCustomGermanTopic(topic);
-          _showNotice(
-            'Đã tạo chủ đề "${topic.title}"!',
-            color: const Color(0xFFDC2626),
-          );
-        },
-        onUpdateCustomTopic: (topic) async {
-          await _repo.updateCustomGermanTopic(topic);
-          _showNotice(
-            'Đã cập nhật chủ đề "${topic.title}"!',
-            color: const Color(0xFFDC2626),
-          );
-        },
-        onDeleteCustomTopic: (topicId) async {
-          await _repo.deleteCustomGermanTopic(topicId);
-          _showNotice('Đã xóa chủ đề thủ công', color: const Color(0xFFDC2626));
-        },
-        onCreateCustomWord: (word) async {
-          await _repo.createCustomGermanWord(word);
-          _showNotice(
-            'Đã thêm từ "${word.displayWordWithArticle}"!',
-            color: const Color(0xFFDC2626),
-          );
-        },
-        onUpdateCustomWord: (word) async {
-          await _repo.updateCustomGermanWord(word);
-          _showNotice(
-            'Đã cập nhật từ "${word.displayWordWithArticle}"!',
-            color: const Color(0xFFDC2626),
-          );
-        },
-        onDeleteCustomWord: (wordId) async {
-          await _repo.deleteCustomGermanWord(wordId);
-          _showNotice('Đã xóa từ vựng thủ công', color: const Color(0xFFDC2626));
-        },
-        onSaveAdminConfig: _isAdmin
-            ? (cfg) async {
-                await _repo.saveGermanStudyAdminConfig(cfg);
-                if (mounted) setState(() => _studyAdminConfig = cfg);
-              }
-            : null,
-        onCompletePracticeSession: ({
-          required mode,
-          required totalItems,
-          required correctCount,
-          required score,
-          topicId,
-        }) async {
-          if (score > 0) {
-            await _mutateGermanProgress((cur) {
-              final nextScores = Map<String, int>.from(cur.gameHighScores);
-              final prevBest = nextScores[mode.key] ?? 0;
-              if (score > prevBest) {
-                nextScores[mode.key] = score;
-              }
-              return cur.copyWith(
-                gameHighScores: nextScores,
-                totalGamesPlayed: cur.totalGamesPlayed + 1,
-              );
-            });
-          }
-          await _repo.logStudyPracticeSession(
-            mode: mode.key,
-            dateKey: AppDateUtils.todayIso(),
-            cardsReviewed: totalItems,
-            correctCount: correctCount,
-            score: score,
-            topicId: topicId,
-          );
         },
       ),
       MetricsTab(
@@ -2661,8 +2480,11 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteMetricLog: (logId) async {
-          await _bankXpBeforeDelete(removeMetricLogIds: {logId});
           await _repo.deleteMetricLog(logId);
+          _showNotice(
+            'Đã xóa mốc chỉ số (-${_appSystemRules.xpPerMetricLog} XP)',
+            color: AppTheme.accentWarm,
+          );
         },
         onArchiveMetric: (metricId, archived) async {
           await _repo.setMetricArchived(metricId, archived);
@@ -2672,7 +2494,6 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteMetric: (metricId) async {
-          await _bankXpBeforeDelete(removeMetricIds: {metricId});
           await _repo.deleteMetricPermanent(metricId);
         },
       ),
@@ -2723,10 +2544,18 @@ class _HomeShellState extends State<HomeShell>
           );
         },
         onDeleteMoment: (moment) async {
-          await _bankXpBeforeDelete(removeMomentIds: {moment.id});
           await _repo.deleteMoment(moment);
-          _showNotice('Đã xóa khoảnh khắc (giữ nguyên XP đã đạt)', color: AppTheme.accentWarm);
+          _showNotice(
+            'Đã xóa khoảnh khắc (-${_appSystemRules.xpPerMoment} XP)',
+            color: AppTheme.accentWarm,
+          );
         },
+      ),
+      VaultTab(
+        service: _vaultService,
+        onNotify: (msg, {color = kVaultGold}) => _showNotice(msg, color: color),
+        focusFolderId: _vaultFocusFolderId,
+        focusRequestVersion: _vaultFocusVersion,
       ),
       CalendarTab(
         initialDate: _selectedDate,
@@ -2812,8 +2641,13 @@ class _HomeShellState extends State<HomeShell>
           if (becomingDone) {
             SoundFeedbackService.instance.playTing();
             _showNotice(
-              'Đã hoàn thành việc trong Lịch!',
+              'Đã hoàn thành việc trong Lịch (+${_appSystemRules.xpPerTodo} XP)!',
               color: AppTheme.accentEmerald,
+            );
+          } else {
+            _showNotice(
+              'Đã hủy hoàn thành việc (-${_appSystemRules.xpPerTodo} XP)',
+              color: AppTheme.accentWarm,
             );
           }
         },
@@ -2824,8 +2658,13 @@ class _HomeShellState extends State<HomeShell>
           if (becomingDone) {
             SoundFeedbackService.instance.playTing();
             _showNotice(
-              'Đã hoàn thành mục tiêu Ma Trận!',
+              'Đã hoàn thành mục tiêu Ma Trận (+${_appSystemRules.xpPerGoal} XP)!',
               color: AppTheme.primaryDeep,
+            );
+          } else {
+            _showNotice(
+              'Đã hủy hoàn thành mục tiêu Ma Trận (-${_appSystemRules.xpPerGoal} XP)',
+              color: AppTheme.accentWarm,
             );
           }
         },
@@ -3041,14 +2880,6 @@ class _HomeShellState extends State<HomeShell>
           systemAnnouncements: _systemAnnouncements,
           userSupportMessages: _adminSupportMessages,
           loadSharedMediaBytes: _repo.loadSharedMediaBytes,
-          studyAdminConfig: _studyAdminConfig,
-          onSaveStudyAdminConfig: (cfg) async {
-            await _repo.saveGermanStudyAdminConfig(cfg);
-            if (mounted) setState(() => _studyAdminConfig = cfg);
-          },
-          onImportCustomWord: (word) async {
-            await _repo.createCustomGermanWord(word);
-          },
           appSystemRules: _appSystemRules,
           onSaveAppSystemRules: (rules) async {
             await _repo.saveAppSystemRules(rules);
@@ -3136,11 +2967,6 @@ class _HomeShellState extends State<HomeShell>
         friendships: _friendships,
         friendMessages: _friendMessages,
         disciplineGroups: _disciplineGroups,
-        allStudySessions: _studySessions,
-        germanProgress: _germanProgress,
-        customGermanTopics: _customGermanTopics,
-        customGermanWords: _customGermanWords,
-        studyAdminConfig: _studyAdminConfig,
         currentUid: widget.user.uid,
         displayName: currentDisplayName,
       ),
@@ -3439,14 +3265,6 @@ const List<_LifeLogModuleSpec> _kLifeLogModules = [
     accent: AppTheme.accentLavender,
   ),
   _LifeLogModuleSpec(
-    icon: Icons.school_outlined,
-    activeIcon: Icons.school_rounded,
-    shortLabel: 'Học tập',
-    fullTitle: 'Học Tiếng Đức (A1–C2)',
-    subtitle: '1.020+ từ A1–C2, 6 Game & 27 Ngữ pháp',
-    accent: Color(0xFFDC2626),
-  ),
-  _LifeLogModuleSpec(
     icon: Icons.monitor_weight_outlined,
     activeIcon: Icons.monitor_weight_rounded,
     shortLabel: 'Chỉ số',
@@ -3461,6 +3279,14 @@ const List<_LifeLogModuleSpec> _kLifeLogModules = [
     fullTitle: 'Khoảnh khắc',
     subtitle: 'Nhật ký ảnh đa tấm & Kỷ niệm',
     accent: AppTheme.accentPink,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.folder_special_outlined,
+    activeIcon: Icons.folder_special_rounded,
+    shortLabel: 'Kho',
+    fullTitle: 'Kho Lưu Trữ Cá Nhân',
+    subtitle: 'Video, Ghi âm, Ảnh & Tệp HD máy',
+    accent: kVaultGold,
   ),
   _LifeLogModuleSpec(
     icon: Icons.calendar_month_outlined,

@@ -6,7 +6,7 @@ import '../../services/sound_feedback_service.dart';
 import '../../widgets/premium_ui.dart';
 
 /// Bảng **Quản trị Quy tắc Hệ thống LifeLog (Admin CMS toàn app)**:
-/// Cho phép Admin tự điều chỉnh XP cho cả 8 nguồn kỷ luật, nhịp tặng Khiên băng,
+/// Cho phép Admin tự điều chỉnh XP cho cả 7 nguồn kỷ luật, nhịp tặng Khiên băng,
 /// chu kỳ nhắc sao lưu JSON, email liên hệ Admin & khẩu hiệu app — không cần sửa mã nguồn.
 Future<void> showAppSystemRulesCmsSheet({
   required BuildContext context,
@@ -133,7 +133,7 @@ class _AppSystemRulesCmsSheetState extends State<_AppSystemRulesCmsSheet> {
                             ),
                           ),
                           Text(
-                            'Admin tự chủ chỉnh XP 8 nguồn, Khiên băng, Sao lưu & Thông tin app',
+                            'Admin tự chủ chỉnh XP 7 nguồn, Khiên băng, Sao lưu & Thông tin app',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -161,7 +161,7 @@ class _AppSystemRulesCmsSheetState extends State<_AppSystemRulesCmsSheet> {
                       padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                       sliver: SliverList.list(
                         children: [
-                          _sectionHeading('1. Điểm Kinh nghiệm XP (8 nguồn kỷ luật)'),
+                          _sectionHeading('1. Điểm Kinh nghiệm XP (7 nguồn kỷ luật)'),
                           _stepperRow(
                             label: 'Hoàn thành 1 Việc cần làm',
                             valueText: '+${_draft.xpPerTodo} XP',
@@ -263,23 +263,6 @@ class _AppSystemRulesCmsSheetState extends State<_AppSystemRulesCmsSheet> {
                             onInc: () => setState(
                               () => _draft = _draft.copyWith(
                                 xpPerLifeGoal: _draft.xpPerLifeGoal + 5,
-                              ),
-                            ),
-                            isDark: isDark,
-                          ),
-                          _stepperRow(
-                            label: 'Hoàn thành 1 phiên Học Tiếng Đức',
-                            valueText: '+${_draft.xpPerStudySession} XP',
-                            onDec: () => setState(
-                              () => _draft = _draft.copyWith(
-                                xpPerStudySession:
-                                    _draft.xpPerStudySession - 1,
-                              ),
-                            ),
-                            onInc: () => setState(
-                              () => _draft = _draft.copyWith(
-                                xpPerStudySession:
-                                    _draft.xpPerStudySession + 1,
                               ),
                             ),
                             isDark: isDark,

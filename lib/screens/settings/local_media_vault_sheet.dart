@@ -129,7 +129,7 @@ class CloudStorageUsageBar extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            'Chỉ tính ảnh/video Cloud (Khoảnh khắc & Ghi chú lưu trên máy, không tính vào đây).',
+            'Chỉ tính ảnh/video Cloud (Khoảnh khắc, Ghi chú & Kho Lưu Trữ lưu trên máy, không tính vào đây).',
             style: TextStyle(
               fontSize: 10,
               color: Colors.grey.shade500,

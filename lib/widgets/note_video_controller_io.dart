@@ -27,3 +27,27 @@ Future<VideoPlayerController?> createNoteVideoControllerImpl({
   if (path == null || path.isEmpty) return null;
   return VideoPlayerController.file(File(path));
 }
+
+Future<VideoPlayerController?> createDirectMediaControllerImpl({
+  String? filePath,
+  Uint8List? bytes,
+  required String fileName,
+  required String mimeType,
+}) async {
+  if (filePath != null && filePath.trim().isNotEmpty) {
+    final f = File(filePath);
+    if (await f.exists()) {
+      return VideoPlayerController.file(f);
+    }
+  }
+  if (bytes != null && bytes.isNotEmpty) {
+    final path = await LocalMediaStore.instance.writeTempFile(
+      'vault_play_$fileName',
+      bytes,
+    );
+    if (path != null && path.isNotEmpty) {
+      return VideoPlayerController.file(File(path));
+    }
+  }
+  return null;
+}
