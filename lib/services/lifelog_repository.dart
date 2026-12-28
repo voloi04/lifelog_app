@@ -2531,7 +2531,7 @@ class LifeLogRepository {
     String? description,
     StudyDeckType deckType = StudyDeckType.german,
     String? groupName,
-    String colorHex = '#475569',
+    String colorHex = '#18181B',
     String? iconKey,
     String? ttsLanguageTag,
     int? sortOrder,

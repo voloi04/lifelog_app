@@ -7587,6 +7587,16 @@ void main() {
           article: 'das',
           partOfSpeech: 'Danh từ',
         ),
+        for (int i = 8; i <= 18; i++)
+          StudyCardModel(
+            id: 'c$i',
+            deckId: 'd_de',
+            front: 'Wort$i',
+            meaningVi: 'Nghĩa số $i',
+            meaningEn: 'Word $i',
+            article: 'der',
+            partOfSpeech: 'Số từ',
+          ),
       ];
 
       StudyReviewRating? recordedRating;
@@ -7666,35 +7676,49 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Hiện tiêu đề Học tập & Từ vựng, các phạm vi Đã thuộc / Hơi quên / Chưa nhớ & nút thu gọn Album dài (>6 thẻ)
+      // 1. Hiện tiêu đề gọn "Danh sách", phạm vi Đã thuộc / Hơi quên / Chưa nhớ & nút "Xem thêm" tăng dần từng đợt (6 -> 16 -> 18), không có nút Thu gọn
       expect(find.text('Học tập & Từ vựng'), findsOneWidget);
+      expect(find.text('Danh sách'), findsOneWidget);
+      expect(find.textContaining('Danh sách thẻ'), findsNothing);
       expect(find.text('Tiếng Đức A1'), findsWidgets);
       expect(find.text('Đã thuộc (1)'), findsOneWidget);
       expect(find.text('Hơi quên (1)'), findsOneWidget);
       expect(find.text('Chưa nhớ (1)'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Xem thêm 1 thẻ (6/7)'),
+        find.text('Xem thêm 10 thẻ (6/18)'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Xem thêm 1 thẻ (6/7)'), findsOneWidget);
-      await tester.tap(find.text('Xem thêm 1 thẻ (6/7)'));
+      expect(find.text('Xem thêm 10 thẻ (6/18)'), findsOneWidget);
+      await tester.tap(find.text('Xem thêm 10 thẻ (6/18)'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Thu gọn bớt'), findsOneWidget);
-
-      // 2. Cuộn lên bấm Flashcard -> hiện nút gọn "Lật thẻ" -> bấm "Đã thuộc"
       await tester.scrollUntilVisible(
-        find.text('Flashcard'),
-        -300,
+        find.text('Xem thêm 2 thẻ (16/18)'),
+        300,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      expect(find.text('Xem thêm 2 thẻ (16/18)'), findsOneWidget);
+      await tester.tap(find.text('Xem thêm 2 thẻ (16/18)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Thu gọn'), findsNothing);
+
+      // 2. Cuộn lên bấm Flashcard -> nút "Lật thẻ" -> mặt sau hiện đầy đủ từ loại ("Danh từ" / "Số từ") không bị cắt & bấm "Đã thuộc"
+      await tester.scrollUntilVisible(
+        find.text('Học tập & Từ vựng'),
+        -500,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Flashcard'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Flashcard'));
       await tester.pumpAndSettle();
       expect(find.text('Lật thẻ'), findsOneWidget);
       await tester.tap(find.text('Lật thẻ'));
       await tester.pumpAndSettle();
+      expect(find.text('MẶT SAU'), findsOneWidget);
       expect(find.text('Đã thuộc'), findsWidgets);
       await tester.tap(find.text('Đã thuộc').last);
       await tester.pumpAndSettle();
@@ -7709,10 +7733,10 @@ void main() {
       expect(find.text('D'), findsOneWidget);
       expect(find.text('Mạo từ der / die / das'), findsOneWidget);
 
-      // 4. Chuyển sang Nối từ -> hiện bảng ghép cặp Vòng 1/2 (7 thẻ -> chia đều 4 + 3)
+      // 4. Chuyển sang Nối từ -> hiện bảng ghép cặp Vòng 1/4 (18 thẻ -> 4 vòng)
       await tester.tap(find.text('Nối từ').last);
       await tester.pumpAndSettle();
-      expect(find.text('Vòng 1/2'), findsOneWidget);
+      expect(find.text('Vòng 1/4'), findsOneWidget);
       await tester.tap(find.byTooltip('Đóng phiên ôn tập'));
       await tester.pumpAndSettle();
 

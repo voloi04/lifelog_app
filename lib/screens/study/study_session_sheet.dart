@@ -10,25 +10,25 @@ import '../../services/device_bridge_service.dart';
 import '../../services/sound_feedback_service.dart';
 import '../../widgets/premium_ui.dart';
 
-/// 3 chế độ ôn tập cốt lõi của trang Học tập (bảng màu nghệ thuật trầm ấm nổi bật trên nền Xám).
+/// 3 chế độ ôn tập cốt lõi mang 3 sắc cờ nước Đức: Đen (Flashcard) · Đỏ (Trắc nghiệm) · Vàng kim (Nối từ).
 enum StudySessionMode {
   flashcard(
     'Flashcard',
     'Lật thẻ ghi nhớ',
     Icons.style_rounded,
-    Color(0xFFC85A32),
+    Color(0xFF18181B),
   ),
   quiz(
     'Trắc nghiệm',
     '4 đáp án thông minh',
     Icons.quiz_rounded,
-    Color(0xFF7E4B8B),
+    Color(0xFFDC2626),
   ),
   matching(
     'Nối từ',
     'Ghép cặp phản xạ nhanh',
     Icons.extension_rounded,
-    Color(0xFF3B7A57),
+    Color(0xFFCA8A04),
   );
 
   const StudySessionMode(this.label, this.subtitle, this.icon, this.color);
@@ -673,7 +673,9 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
     final card = _liveCard(_flashQueue[_flashIndex]);
     final progress = (_flashIndex + 1) / _flashQueue.length;
     final art = card.germanArticle;
-    final flashColor = StudySessionMode.flashcard.color;
+    final flashColor = isDark
+        ? const Color(0xFFFACC15)
+        : StudySessionMode.flashcard.color;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
@@ -698,8 +700,9 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                   child: LinearProgressIndicator(
                     value: progress,
                     minHeight: 6,
-                    backgroundColor: flashColor.withValues(alpha: 0.14),
-                    valueColor: AlwaysStoppedAnimation(flashColor),
+                    backgroundColor: const Color(0xFFDC2626)
+                        .withValues(alpha: isDark ? 0.22 : 0.14),
+                    valueColor: const AlwaysStoppedAnimation(Color(0xFFDC2626)),
                   ),
                 ),
               ),
@@ -822,14 +825,17 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                 height: 52,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFB84D28), Color(0xFFD96B43)],
+                    colors: [Color(0xFF18181B), Color(0xFF27272A)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFEAB308).withValues(alpha: 0.55),
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFC85A32).withValues(alpha: 0.30),
+                      color: Colors.black.withValues(alpha: 0.28),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     ),
@@ -839,7 +845,11 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.flip_rounded, color: Colors.white, size: 19),
+                    Icon(
+                      Icons.flip_rounded,
+                      color: Color(0xFFFACC15),
+                      size: 19,
+                    ),
                     SizedBox(width: 8),
                     Text(
                       'Lật thẻ',
@@ -901,11 +911,12 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
     required bool showAnswerSide,
     required bool isDark,
   }) {
-    final borderAccent = art?.color ?? const Color(0xFF475569);
+    final borderAccent = art?.color ??
+        (isDark ? const Color(0xFFEAB308) : const Color(0xFF18181B));
     final statusBadge = card.statusBadge;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
         gradient: LinearGradient(
@@ -913,19 +924,19 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
           end: Alignment.bottomRight,
           colors: showAnswerSide
               ? (isDark
-                  ? const [Color(0xFF1F242D), Color(0xFF161A21)]
-                  : const [Color(0xFFF8FAFC), Color(0xFFF1F5F9)])
+                  ? const [Color(0xFF1D1D22), Color(0xFF141418)]
+                  : const [Color(0xFFFFFDF7), Color(0xFFF4F4F5)])
               : (isDark
-                  ? const [Color(0xFF1A1F28), Color(0xFF13171E)]
-                  : const [Color(0xFFFFFFFF), Color(0xFFF8FAFC)]),
+                  ? const [Color(0xFF1A1A1F), Color(0xFF121216)]
+                  : const [Color(0xFFFFFFFF), Color(0xFFFAFAFA)]),
         ),
         border: Border.all(
-          color: borderAccent.withValues(alpha: isDark ? 0.45 : 0.34),
+          color: borderAccent.withValues(alpha: isDark ? 0.50 : 0.32),
           width: 1.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.08),
+            color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.09),
             blurRadius: 18,
             offset: const Offset(0, 7),
           ),
@@ -934,109 +945,141 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Hàng trên thẻ: nhãn mặt + từ loại + mức nhớ + sao
-          Row(
+          // Dải 3 màu lá cờ Đức thanh mảnh trên đỉnh thẻ Flashcard
+          const Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: borderAccent.withValues(alpha: isDark ? 0.24 : 0.12),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Text(
-                  showAnswerSide ? 'MẶT SAU · ĐÁP ÁN' : 'MẶT TRƯỚC',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.4,
-                    color: borderAccent,
-                  ),
-                ),
-              ),
-              if (card.trimmedPartOfSpeech.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppTheme.darkSubtleSurface
-                          : AppTheme.lightSubtleSurface,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(
-                        color:
-                            isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
-                      ),
-                    ),
-                    child: Text(
-                      card.trimmedPartOfSpeech,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: statusBadge.color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  statusBadge.label,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: statusBadge.color,
-                  ),
-                ),
-              ),
-              if (widget.onToggleStarred != null)
-                IconButton(
-                  tooltip: card.isStarred ? 'Bỏ đánh sao' : 'Đánh dấu sao',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _toggleStar(card),
-                  icon: Icon(
-                    card.isStarred
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    size: 20,
-                    color: card.isStarred
-                        ? AppTheme.accentWarm
-                        : Colors.grey.shade400,
-                  ),
-                ),
+              Expanded(child: SizedBox(height: 3.5, child: ColoredBox(color: Color(0xFF18181B)))),
+              Expanded(child: SizedBox(height: 3.5, child: ColoredBox(color: Color(0xFFDC2626)))),
+              Expanded(child: SizedBox(height: 3.5, child: ColoredBox(color: Color(0xFFEAB308)))),
             ],
           ),
           Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                child: showAnswerSide
-                    ? _buildFlashAnswerContent(card, isDark)
-                    : _buildFlashFrontContent(card, art, isDark),
-              ),
-            ),
-          ),
-          Center(
-            child: Text(
-              showAnswerSide
-                  ? 'Chọn mức độ ghi nhớ bên dưới · Chạm thẻ để lật lại'
-                  : 'Chạm vào thẻ để lật xem nghĩa & chi tiết',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey.shade500,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Hàng 1: Nhãn mặt gọn + Trạng thái + Ngôi sao (KHÔNG chèn Từ loại chung hàng để tránh bị cắt "Dan..." / "S...")
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF27272A)
+                              : const Color(0xFF18181B),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          showAnswerSide ? 'MẶT SAU' : 'MẶT TRƯỚC',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: Color(0xFFFACC15),
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusBadge.color.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          statusBadge.label,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: statusBadge.color,
+                          ),
+                        ),
+                      ),
+                      if (widget.onToggleStarred != null)
+                        IconButton(
+                          tooltip:
+                              card.isStarred ? 'Bỏ đánh sao' : 'Đánh dấu sao',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _toggleStar(card),
+                          icon: Icon(
+                            card.isStarred
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            size: 20,
+                            color: card.isStarred
+                                ? const Color(0xFFCA8A04)
+                                : Colors.grey.shade400,
+                          ),
+                        ),
+                    ],
+                  ),
+                  // Hàng 2 (nếu có Từ loại): Hiển thị trọn vẹn 100% không bao giờ cắt chữ "Danh từ" / "Số từ"
+                  if (card.trimmedPartOfSpeech.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF27272A)
+                                : const Color(0xFFF4F4F5),
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: isDark
+                                  ? const Color(0xFF3F3F46)
+                                  : const Color(0xFFD4D4D8),
+                            ),
+                          ),
+                          child: Text(
+                            card.trimmedPartOfSpeech,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: isDark
+                                  ? Colors.grey.shade200
+                                  : const Color(0xFF27272A),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        child: showAnswerSide
+                            ? _buildFlashAnswerContent(card, isDark)
+                            : _buildFlashFrontContent(card, art, isDark),
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: Text(
+                      showAnswerSide
+                          ? 'Chọn mức độ ghi nhớ bên dưới · Chạm thẻ để lật lại'
+                          : 'Chạm vào thẻ để lật xem nghĩa & chi tiết',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1104,9 +1147,9 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
         OutlinedButton.icon(
           onPressed: () => _speak(card.spokenFront),
           style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFC85A32),
+            foregroundColor: const Color(0xFFDC2626),
             side: BorderSide(
-              color: const Color(0xFFC85A32).withValues(alpha: 0.48),
+              color: const Color(0xFFDC2626).withValues(alpha: 0.48),
             ),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -1154,11 +1197,11 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
-                color: const Color(0xFF7E4B8B)
-                    .withValues(alpha: isDark ? 0.24 : 0.11),
+                color: const Color(0xFFCA8A04)
+                    .withValues(alpha: isDark ? 0.24 : 0.12),
                 borderRadius: BorderRadius.circular(13),
                 border: Border.all(
-                  color: const Color(0xFF7E4B8B).withValues(alpha: 0.42),
+                  color: const Color(0xFFCA8A04).withValues(alpha: 0.48),
                 ),
               ),
               child: Row(
@@ -1169,7 +1212,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w900,
-                      color: Color(0xFF7E4B8B),
+                      color: Color(0xFFCA8A04),
                     ),
                   ),
                   const SizedBox(width: 7),
@@ -1186,7 +1229,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                   const Icon(
                     Icons.volume_up_rounded,
                     size: 15,
-                    color: Color(0xFF7E4B8B),
+                    color: Color(0xFFCA8A04),
                   ),
                 ],
               ),
@@ -1240,7 +1283,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                     const Icon(
                       Icons.format_quote_rounded,
                       size: 16,
-                      color: Color(0xFFC85A32),
+                      color: Color(0xFFDC2626),
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -1263,7 +1306,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                       icon: const Icon(
                         Icons.volume_up_rounded,
                         size: 16,
-                        color: Color(0xFFC85A32),
+                        color: Color(0xFFDC2626),
                       ),
                     ),
                   ],
@@ -1726,7 +1769,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                 height: 50,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF6D3E7A), Color(0xFF915AA0)],
+                    colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -2091,7 +2134,9 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                               matched: _matchedIdsInRound.contains(tile.cardId),
                               selected: _selectedLeftId == tile.cardId,
                               wrong: _wrongLeftId == tile.cardId,
-                              accent: const Color(0xFFC85A32),
+                              accent: isDark
+                                  ? const Color(0xFFFACC15)
+                                  : const Color(0xFF18181B),
                               isDark: isDark,
                               onTap: () => _tapLeftTile(tile.cardId),
                             ),
@@ -2111,7 +2156,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                               matched: _matchedIdsInRound.contains(tile.cardId),
                               selected: _selectedRightId == tile.cardId,
                               wrong: _wrongRightId == tile.cardId,
-                              accent: const Color(0xFF3B7A57),
+                              accent: const Color(0xFFDC2626),
                               isDark: isDark,
                               onTap: () => _tapRightTile(tile.cardId),
                             ),
@@ -2380,6 +2425,9 @@ class _ModeSwitchPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isBlackMode = mode.color.computeLuminance() < 0.08;
+    final effectiveAccent =
+        (isDark && isBlackMode) ? const Color(0xFFFACC15) : mode.color;
     return InkWell(
       borderRadius: BorderRadius.circular(13),
       onTap: onTap,
@@ -2388,15 +2436,17 @@ class _ModeSwitchPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
           color: active
-              ? mode.color.withValues(alpha: isDark ? 0.28 : 0.14)
+              ? effectiveAccent.withValues(alpha: isDark ? 0.22 : 0.12)
               : (isDark
-                  ? AppTheme.darkSubtleSurface
-                  : AppTheme.lightSubtleSurface),
+                  ? const Color(0xFF1F2026)
+                  : const Color(0xFFF4F4F5)),
           borderRadius: BorderRadius.circular(13),
           border: Border.all(
             color: active
-                ? mode.color
-                : (isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+                ? effectiveAccent
+                : (isDark
+                    ? const Color(0xFF3F3F46)
+                    : const Color(0xFFD4D4D8)),
             width: active ? 1.5 : 1,
           ),
         ),
@@ -2406,7 +2456,7 @@ class _ModeSwitchPill extends StatelessWidget {
             Icon(
               mode.icon,
               size: 15,
-              color: active ? mode.color : Colors.grey.shade500,
+              color: active ? effectiveAccent : Colors.grey.shade500,
             ),
             const SizedBox(width: 5),
             Flexible(
@@ -2418,7 +2468,7 @@ class _ModeSwitchPill extends StatelessWidget {
                   fontSize: 11.5,
                   fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                   color: active
-                      ? (isDark ? Colors.white : mode.color)
+                      ? (isDark ? Colors.white : effectiveAccent)
                       : Colors.grey.shade600,
                 ),
               ),

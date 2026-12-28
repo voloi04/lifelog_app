@@ -11,7 +11,7 @@ enum StudyDeckType {
     'Tiếng Đức',
     'Tiếng Đức',
     Icons.translate_rounded,
-    Color(0xFF475569),
+    Color(0xFF18181B),
     'de-DE',
   ),
   language(
@@ -19,7 +19,7 @@ enum StudyDeckType {
     'Ngoại ngữ khác',
     'Ngoại ngữ',
     Icons.language_rounded,
-    Color(0xFF4D7C5D),
+    Color(0xFFDC2626),
     'en-US',
   ),
   general(
@@ -27,7 +27,7 @@ enum StudyDeckType {
     'Học tập đa chủ đề',
     'Đa chủ đề',
     Icons.lightbulb_rounded,
-    Color(0xFF7E4B8B),
+    Color(0xFFCA8A04),
     'vi-VN',
   );
 
@@ -143,10 +143,10 @@ const List<StudyTtsLanguageOption> kStudyTtsLanguageOptions =
 /// - `das` (giống trung): Xanh ngọc lục bảo
 /// - `die (Pl.)` (số nhiều): Hổ phách
 enum GermanArticle {
-  der('der', 'der', 'Giống đực', Color(0xFF4F5D95)),
-  die('die', 'die', 'Giống cái', Color(0xFFC2415E)),
-  das('das', 'das', 'Giống trung', Color(0xFF3B7A57)),
-  plural('die (Pl.)', 'die (Pl.)', 'Số nhiều', Color(0xFFB97A1A));
+  der('der', 'der', 'Giống đực', Color(0xFF334155)),
+  die('die', 'die', 'Giống cái', Color(0xFFDC2626)),
+  das('das', 'das', 'Giống trung', Color(0xFF15803D)),
+  plural('die (Pl.)', 'die (Pl.)', 'Số nhiều', Color(0xFFCA8A04));
 
   const GermanArticle(
     this.value,
@@ -198,10 +198,10 @@ enum GermanArticle {
 
 /// Mức độ thành thạo của 1 thẻ kiến thức / từ vựng (Spaced Repetition nhẹ).
 enum StudyMasteryLevel {
-  fresh(0, 'Mới', Icons.fiber_new_rounded, Color(0xFF64748B)),
-  learning(1, 'Đang học', Icons.bolt_rounded, Color(0xFFB97A1A)),
-  familiar(2, 'Quen thuộc', Icons.thumb_up_alt_rounded, Color(0xFF7E4B8B)),
-  mastered(3, 'Thành thạo', Icons.verified_rounded, Color(0xFF3B7A57));
+  fresh(0, 'Mới', Icons.fiber_new_rounded, Color(0xFF52525B)),
+  learning(1, 'Đang học', Icons.bolt_rounded, Color(0xFFCA8A04)),
+  familiar(2, 'Quen thuộc', Icons.thumb_up_alt_rounded, Color(0xFF18181B)),
+  mastered(3, 'Thành thạo', Icons.verified_rounded, Color(0xFF15803D));
 
   const StudyMasteryLevel(this.level, this.label, this.icon, this.color);
 
@@ -221,9 +221,9 @@ enum StudyMasteryLevel {
 
 /// Đánh giá kết quả ôn tập 1 thẻ trong phiên Flashcard / Quiz / Nối từ (hoặc gán tay trong chi tiết thẻ).
 enum StudyReviewRating {
-  forgot('FORGOT', 'Chưa nhớ', Icons.replay_rounded, Color(0xFFBE3B4F)),
-  hard('HARD', 'Hơi quên', Icons.schedule_rounded, Color(0xFFB97A1A)),
-  good('GOOD', 'Đã thuộc', Icons.check_circle_rounded, Color(0xFF3B7A57));
+  forgot('FORGOT', 'Chưa nhớ', Icons.replay_rounded, Color(0xFFDC2626)),
+  hard('HARD', 'Hơi quên', Icons.schedule_rounded, Color(0xFFCA8A04)),
+  good('GOOD', 'Đã thuộc', Icons.check_circle_rounded, Color(0xFF15803D));
 
   const StudyReviewRating(
     this.firestoreValue,
@@ -254,7 +254,7 @@ class StudyDeckModel {
     this.description,
     this.deckType = StudyDeckType.german,
     this.groupName,
-    this.colorHex = '#475569',
+    this.colorHex = '#18181B',
     this.iconKey = 'study',
     this.ttsLanguageTag,
     this.sortOrder,
@@ -343,7 +343,7 @@ class StudyDeckModel {
       description: rawDesc.isEmpty ? null : rawDesc,
       deckType: StudyDeckType.fromFirestore(data['deckType'] as String?),
       groupName: rawGroup.isEmpty ? null : rawGroup,
-      colorHex: (data['color'] as String? ?? '#475569').trim(),
+      colorHex: (data['color'] as String? ?? '#18181B').trim(),
       iconKey: (data['icon'] as String?)?.trim(),
       ttsLanguageTag: rawTts.isEmpty ? null : rawTts,
       sortOrder: (data['sortOrder'] as num?)?.toInt(),

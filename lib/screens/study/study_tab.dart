@@ -14,14 +14,14 @@ import '../../widgets/global_search_sheet.dart'
 import '../../widgets/premium_ui.dart';
 import 'study_session_sheet.dart';
 
-/// Màu chủ đạo Xám Graphite / Slate cho trang Học tập, kết hợp bảng màu nút bấm nghệ thuật (tránh xanh dương đại trà).
-const Color kStudyAccent = Color(0xFF475569);
-const Color _kStudySlateDeep = Color(0xFF334155);
-const Color _kStudyTerracotta = Color(0xFFC85A32);
-const Color _kStudyPlum = Color(0xFF7E4B8B);
-const Color _kStudySage = Color(0xFF3B7A57);
-const Color _kStudyOchre = Color(0xFFB97A1A);
-const Color _kStudyCrimson = Color(0xFFBE3B4F);
+/// Bảng màu chủ đề lá cờ nước Đức (Schwarz Đen · Rot Đỏ · Gold Vàng kim) cho trang Học tập.
+/// Màu chính trên thanh điều hướng phía dưới là Đen (`#18181B`).
+const Color kStudyAccent = Color(0xFF18181B);
+const Color _kGermanBlack = Color(0xFF18181B);
+const Color _kGermanRed = Color(0xFFDC2626);
+const Color _kGermanGold = Color(0xFFCA8A04);
+const Color _kGermanGoldBright = Color(0xFFFACC15);
+const Color _kGermanGreen = Color(0xFF15803D);
 
 enum _StudyCardFilter {
   all,
@@ -150,7 +150,8 @@ class StudyTab extends StatefulWidget {
 }
 
 class _StudyTabState extends State<StudyTab> {
-  static const int _kCollapsedCardLimit = 6;
+  static const int _kInitialCardLimit = 6;
+  static const int _kCardPageStep = 10;
 
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -163,7 +164,7 @@ class _StudyTabState extends State<StudyTab> {
   _StudyCardFilter _cardFilter = _StudyCardFilter.all;
   _StudyCardSort _cardSort = _StudyCardSort.random;
   int _randomSeed = DateTime.now().millisecondsSinceEpoch;
-  bool _cardsExpanded = false;
+  int _visibleCardLimit = _kInitialCardLimit;
 
   final Map<String, bool> _localStarOverrides = <String, bool>{};
 
@@ -323,8 +324,8 @@ class _StudyTabState extends State<StudyTab> {
     StudyDeckType deckType = existing?.deckType ?? initialType;
     String colorHex = existing?.colorHex ??
         (deckType == StudyDeckType.german
-            ? '#475569'
-            : (deckType == StudyDeckType.language ? '#3B7A57' : '#7E4B8B'));
+            ? '#18181B'
+            : (deckType == StudyDeckType.language ? '#DC2626' : '#CA8A04'));
     String iconKey = existing?.iconKey ??
         (deckType == StudyDeckType.german
             ? 'study'
@@ -1837,7 +1838,7 @@ class _StudyTabState extends State<StudyTab> {
                   children: [
                     const Icon(
                       Icons.layers_rounded,
-                      color: _kStudyPlum,
+                      color: _kGermanGold,
                     ),
                     const SizedBox(width: 8),
                     const Expanded(
@@ -1924,7 +1925,7 @@ class _StudyTabState extends State<StudyTab> {
                     Navigator.pop(ctx);
                   },
                   style: FilledButton.styleFrom(
-                    backgroundColor: _kStudyPlum,
+                    backgroundColor: _kGermanRed,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -1956,7 +1957,7 @@ class _StudyTabState extends State<StudyTab> {
     FocusManager.instance.primaryFocus?.unfocus();
     final deck = _findDeckById(card.deckId);
     final accent =
-        card.germanArticle?.color ?? colorFromHex(deck?.colorHex ?? '#475569');
+        card.germanArticle?.color ?? colorFromHex(deck?.colorHex ?? '#18181B');
     final nextReviewLabel = card.nextReviewAt != null
         ? AppDateUtils.formatVn(AppDateUtils.toIsoDate(card.nextReviewAt!))
         : 'Sẵn sàng ôn ngay';
@@ -2018,8 +2019,8 @@ class _StudyTabState extends State<StudyTab> {
         OutlinedButton.icon(
           onPressed: () => _speakCard(card),
           style: OutlinedButton.styleFrom(
-            foregroundColor: _kStudyTerracotta,
-            side: BorderSide(color: _kStudyTerracotta.withValues(alpha: 0.45)),
+            foregroundColor: _kGermanRed,
+            side: BorderSide(color: _kGermanRed.withValues(alpha: 0.45)),
           ),
           icon: const Icon(Icons.volume_up_rounded, size: 17),
           label: const Text(
@@ -2031,8 +2032,8 @@ class _StudyTabState extends State<StudyTab> {
           OutlinedButton.icon(
             onPressed: () => _speakCard(card, overrideLocale: 'en-US'),
             style: OutlinedButton.styleFrom(
-              foregroundColor: _kStudyPlum,
-              side: BorderSide(color: _kStudyPlum.withValues(alpha: 0.45)),
+              foregroundColor: _kGermanGold,
+              side: BorderSide(color: _kGermanGold.withValues(alpha: 0.5)),
             ),
             icon: const Icon(Icons.volume_up_rounded, size: 17),
             label: const Text(
@@ -2045,8 +2046,12 @@ class _StudyTabState extends State<StudyTab> {
             Navigator.pop(detailCtx);
             _openCardEditorSheet(existing: card);
           },
-          style: FilledButton.styleFrom(backgroundColor: _kStudyTerracotta),
-          icon: const Icon(Icons.edit_rounded, size: 16, color: Colors.white),
+          style: FilledButton.styleFrom(backgroundColor: _kGermanBlack),
+          icon: const Icon(
+            Icons.edit_rounded,
+            size: 16,
+            color: _kGermanGoldBright,
+          ),
           label: const Text(
             'Chỉnh sửa',
             style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
@@ -2058,8 +2063,8 @@ class _StudyTabState extends State<StudyTab> {
             await widget.onDeleteCard(card);
           },
           style: OutlinedButton.styleFrom(
-            foregroundColor: _kStudyCrimson,
-            side: const BorderSide(color: _kStudyCrimson),
+            foregroundColor: _kGermanRed,
+            side: const BorderSide(color: _kGermanRed),
           ),
           icon: const Icon(Icons.delete_outline_rounded, size: 17),
           label: const Text(
@@ -2242,41 +2247,70 @@ class _StudyTabState extends State<StudyTab> {
         break;
     }
 
-    // Thu gọn tự động nếu danh sách thẻ trong Album dài (> 6 thẻ và không đang gõ tìm kiếm)
-    final canCollapseCards =
-        rawQuery.isEmpty && visibleCards.length > _kCollapsedCardLimit;
-    final displayedCards = (canCollapseCards && !_cardsExpanded)
-        ? visibleCards.take(_kCollapsedCardLimit).toList()
+    // Hiển thị từ từ theo từng đợt (6 thẻ đầu, mỗi lần bấm "Xem thêm" hiện thêm 10 thẻ; không có nút Thu gọn)
+    final hasPagination =
+        rawQuery.isEmpty && visibleCards.length > _visibleCardLimit;
+    final displayedCards = hasPagination
+        ? visibleCards.take(_visibleCardLimit).toList()
         : visibleCards;
     final hiddenCardCount = visibleCards.length - displayedCards.length;
+    final nextRevealCount = math.min(_kCardPageStep, hiddenCardCount);
 
-    // Chủ đạo Xám thanh lịch cho bề mặt thẻ Học tập
-    final grayCardGradient = LinearGradient(
+    // Chủ đề Lá cờ nước Đức (Schwarz Đen · Rot Đỏ · Gold Vàng kim) trên bề mặt trung tính sắc nét
+    final primaryInk = isDark ? _kGermanGoldBright : _kGermanBlack;
+    final germanCardGradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: isDark
-          ? const [Color(0xFF1C212A), Color(0xFF141820)]
-          : const [Color(0xFFFAFAFC), Color(0xFFF1F5F9)],
+          ? const [Color(0xFF1A1A1F), Color(0xFF121216)]
+          : const [Color(0xFFFFFFFF), Color(0xFFFAFAFA)],
     );
-    final grayCardBorder = isDark
-        ? const Color(0xFF334155)
-        : const Color(0xFFCBD5E1);
+    final germanCardBorder = isDark
+        ? const Color(0xFF3F3F46)
+        : const Color(0xFFD4D4D8);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
       children: [
         // =====================================================================
-        // KHỐI 1: TIÊU ĐỀ HỌC TẬP (XÁM CHỦ ĐẠO) + BỘ LỌC CHỦ ĐỀ + THANH ALBUM
+        // KHỐI 1: TIÊU ĐỀ HỌC TẬP (CHỦ ĐỀ LÁ CỜ ĐỨC: ĐEN · ĐỎ · VÀNG KIM)
         // =====================================================================
         StaggeredFadeSlide(
           index: 0,
           child: DepthCard(
-            accentGlow: kStudyAccent,
-            borderColor: grayCardBorder,
-            gradient: grayCardGradient,
+            accentGlow: _kGermanGold,
+            borderColor: germanCardBorder,
+            gradient: germanCardGradient,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Dải màu lá cờ nước Đức tinh tế (Đen · Đỏ · Vàng kim)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: const Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 4,
+                          child: ColoredBox(color: _kGermanBlack),
+                        ),
+                      ),
+                      Expanded(
+                        child: SizedBox(
+                          height: 4,
+                          child: ColoredBox(color: _kGermanRed),
+                        ),
+                      ),
+                      Expanded(
+                        child: SizedBox(
+                          height: 4,
+                          child: ColoredBox(color: _kGermanGoldBright),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 11),
                 Row(
                   children: [
                     Container(
@@ -2285,21 +2319,24 @@ class _StudyTabState extends State<StudyTab> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(15),
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF334155), Color(0xFF526071)],
+                          colors: [Color(0xFF18181B), Color(0xFF27272A)],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
+                        border: Border.all(
+                          color: _kGermanGoldBright.withValues(alpha: 0.65),
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: _kStudySlateDeep.withValues(alpha: 0.28),
-                            blurRadius: 12,
+                            color: Colors.black.withValues(alpha: 0.25),
+                            blurRadius: 10,
                             offset: const Offset(0, 4),
                           ),
                         ],
                       ),
                       child: const Icon(
                         Icons.school_rounded,
-                        color: Colors.white,
+                        color: _kGermanGoldBright,
                         size: 22,
                       ),
                     ),
@@ -2341,13 +2378,13 @@ class _StudyTabState extends State<StudyTab> {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(13),
                           gradient: const LinearGradient(
-                            colors: [Color(0xFFB84D28), Color(0xFFD96B43)],
+                            colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: _kStudyTerracotta.withValues(alpha: 0.28),
+                              color: _kGermanRed.withValues(alpha: 0.28),
                               blurRadius: 10,
                               offset: const Offset(0, 3),
                             ),
@@ -2378,14 +2415,14 @@ class _StudyTabState extends State<StudyTab> {
                 ),
                 const SizedBox(height: 12),
 
-                // 3 ô tổng quan gọn gàng
+                // 3 ô tổng quan mang sắc Đen · Đỏ · Vàng kim cờ Đức
                 Row(
                   children: [
                     Expanded(
                       child: _StudyStatTile(
                         label: 'Tổng thẻ',
                         value: '${widget.cards.length}',
-                        color: kStudyAccent,
+                        color: primaryInk,
                         isDark: isDark,
                       ),
                     ),
@@ -2394,7 +2431,7 @@ class _StudyTabState extends State<StudyTab> {
                       child: _StudyStatTile(
                         label: 'Cần ôn tập',
                         value: '$totalDueAll',
-                        color: _kStudyOchre,
+                        color: _kGermanRed,
                         isDark: isDark,
                       ),
                     ),
@@ -2403,7 +2440,7 @@ class _StudyTabState extends State<StudyTab> {
                       child: _StudyStatTile(
                         label: 'Đã thuộc',
                         value: '$totalKnownAll',
-                        color: _kStudySage,
+                        color: _kGermanGold,
                         isDark: isDark,
                       ),
                     ),
@@ -2419,14 +2456,14 @@ class _StudyTabState extends State<StudyTab> {
                       _StudyMiniPill(
                         label: 'Tất cả (${sortedDecks.length})',
                         active: _typeFilter == null && _groupFilter == null,
-                        color: _kStudySlateDeep,
+                        color: primaryInk,
                         isDark: isDark,
                         onTap: () {
                           HapticFeedback.selectionClick();
                           setState(() {
                             _typeFilter = null;
                             _groupFilter = null;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           });
                         },
                       ),
@@ -2437,7 +2474,9 @@ class _StudyTabState extends State<StudyTab> {
                               '${t.shortLabel} (${sortedDecks.where((d) => d.deckType == t).length})',
                           icon: t.colorIcon,
                           active: _typeFilter == t,
-                          color: t.color,
+                          color: (isDark && t == StudyDeckType.german)
+                              ? _kGermanGoldBright
+                              : t.color,
                           isDark: isDark,
                           onTap: () {
                             HapticFeedback.selectionClick();
@@ -2445,7 +2484,7 @@ class _StudyTabState extends State<StudyTab> {
                               _typeFilter = _typeFilter == t ? null : t;
                               _selectedDeckId = null;
                               _mergedDeckIds.clear();
-                              _cardsExpanded = false;
+                              _visibleCardLimit = _kInitialCardLimit;
                             });
                           },
                         ),
@@ -2455,7 +2494,7 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: '#$grp',
                           active: _groupFilter == grp,
-                          color: _kStudyTerracotta,
+                          color: _kGermanGold,
                           isDark: isDark,
                           onTap: () {
                             HapticFeedback.selectionClick();
@@ -2463,7 +2502,7 @@ class _StudyTabState extends State<StudyTab> {
                               _groupFilter = _groupFilter == grp ? null : grp;
                               _selectedDeckId = null;
                               _mergedDeckIds.clear();
-                              _cardsExpanded = false;
+                              _visibleCardLimit = _kInitialCardLimit;
                             });
                           },
                         ),
@@ -2501,14 +2540,14 @@ class _StudyTabState extends State<StudyTab> {
                             icon: _mergedDeckIds.isNotEmpty
                                 ? Icons.layers_rounded
                                 : Icons.collections_bookmark_rounded,
-                            color: _kStudySlateDeep,
+                            color: _kGermanBlack,
                             active: activeDeck == null,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               setState(() {
                                 _selectedDeckId = null;
                                 _mergedDeckIds.clear();
-                                _cardsExpanded = false;
+                                _visibleCardLimit = _kInitialCardLimit;
                               });
                             },
                           ),
@@ -2527,12 +2566,11 @@ class _StudyTabState extends State<StudyTab> {
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(12),
-                              color: _kStudyTerracotta.withValues(
-                                alpha: isDark ? 0.20 : 0.10,
+                              color: _kGermanGold.withValues(
+                                alpha: isDark ? 0.22 : 0.12,
                               ),
                               border: Border.all(
-                                color:
-                                    _kStudyTerracotta.withValues(alpha: 0.48),
+                                color: _kGermanGold.withValues(alpha: 0.55),
                               ),
                             ),
                             child: const Row(
@@ -2541,7 +2579,7 @@ class _StudyTabState extends State<StudyTab> {
                                 Icon(
                                   Icons.add_circle_outline_rounded,
                                   size: 14,
-                                  color: _kStudyTerracotta,
+                                  color: _kGermanGold,
                                 ),
                                 SizedBox(width: 4),
                                 Text(
@@ -2549,7 +2587,7 @@ class _StudyTabState extends State<StudyTab> {
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
-                                    color: _kStudyTerracotta,
+                                    color: _kGermanGold,
                                   ),
                                 ),
                               ],
@@ -2610,7 +2648,7 @@ class _StudyTabState extends State<StudyTab> {
                                   setState(() {
                                     _selectedDeckId = deck.id;
                                     _mergedDeckIds.clear();
-                                    _cardsExpanded = false;
+                                    _visibleCardLimit = _kInitialCardLimit;
                                   });
                                 },
                                 onManageTap: isActive
@@ -2636,9 +2674,9 @@ class _StudyTabState extends State<StudyTab> {
           StaggeredFadeSlide(
             index: 1,
             child: DepthCard(
-              accentGlow: kStudyAccent,
-              borderColor: grayCardBorder,
-              gradient: grayCardGradient,
+              accentGlow: _kGermanGold,
+              borderColor: germanCardBorder,
+              gradient: germanCardGradient,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
                 child: Column(
@@ -2648,13 +2686,16 @@ class _StudyTabState extends State<StudyTab> {
                       height: 62,
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF334155), Color(0xFF526071)],
+                          colors: [Color(0xFF18181B), Color(0xFF27272A)],
                         ),
                         borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _kGermanGoldBright.withValues(alpha: 0.7),
+                        ),
                       ),
                       child: const Icon(
                         Icons.auto_stories_rounded,
-                        color: Colors.white,
+                        color: _kGermanGoldBright,
                         size: 32,
                       ),
                     ),
@@ -2686,7 +2727,7 @@ class _StudyTabState extends State<StudyTab> {
                               initialType: StudyDeckType.german,
                             ),
                             style: FilledButton.styleFrom(
-                              backgroundColor: _kStudyTerracotta,
+                              backgroundColor: _kGermanRed,
                               padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
@@ -2714,8 +2755,8 @@ class _StudyTabState extends State<StudyTab> {
                               initialType: StudyDeckType.general,
                             ),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: _kStudyPlum,
-                              side: const BorderSide(color: _kStudyPlum),
+                              foregroundColor: _kGermanGold,
+                              side: const BorderSide(color: _kGermanGold),
                               padding: const EdgeInsets.symmetric(vertical: 13),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
@@ -2740,14 +2781,14 @@ class _StudyTabState extends State<StudyTab> {
           )
         else ...[
           // ===================================================================
-          // KHỐI 2: PHÒNG ÔN TẬP — FLASHCARD / TRẮC NGHIỆM 4 ĐÁP ÁN / NỐI TỪ
+          // KHỐI 2: PHÒNG ÔN TẬP — FLASHCARD (ĐEN) / TRẮC NGHIỆM (ĐỎ) / NỐI TỪ (VÀNG)
           // ===================================================================
           StaggeredFadeSlide(
             index: 1,
             child: DepthCard(
-              accentGlow: kStudyAccent,
-              borderColor: grayCardBorder,
-              gradient: grayCardGradient,
+              accentGlow: _kGermanRed,
+              borderColor: germanCardBorder,
+              gradient: germanCardGradient,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2782,19 +2823,19 @@ class _StudyTabState extends State<StudyTab> {
                                       vertical: 2.5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: kStudyAccent.withValues(
-                                        alpha: isDark ? 0.28 : 0.12,
-                                      ),
+                                      color: _kGermanBlack,
                                       borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: _kGermanGoldBright
+                                            .withValues(alpha: 0.55),
+                                      ),
                                     ),
                                     child: Text(
                                       '${activeDeck.deckType.shortLabel} · ${activeDeck.effectiveTtsLocale.split('-').first.toUpperCase()}',
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w800,
-                                        color: isDark
-                                            ? Colors.grey.shade200
-                                            : _kStudySlateDeep,
+                                        color: _kGermanGoldBright,
                                       ),
                                     ),
                                   ),
@@ -2831,7 +2872,7 @@ class _StudyTabState extends State<StudyTab> {
                         OutlinedButton.icon(
                           onPressed: _openMultiDeckPickerSheet,
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: _kStudyPlum,
+                            foregroundColor: _kGermanGold,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 9,
                               vertical: 6,
@@ -2839,8 +2880,8 @@ class _StudyTabState extends State<StudyTab> {
                             visualDensity: VisualDensity.compact,
                             side: BorderSide(
                               color: _mergedDeckIds.isNotEmpty
-                                  ? _kStudyPlum
-                                  : _kStudyPlum.withValues(alpha: 0.45),
+                                  ? _kGermanGold
+                                  : _kGermanGold.withValues(alpha: 0.50),
                             ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(11),
@@ -2869,7 +2910,7 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: 'Tất cả (${scopedAllCards.length})',
                           active: _sessionScope == _StudySessionScope.all,
-                          color: _kStudySlateDeep,
+                          color: primaryInk,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.all,
@@ -2880,7 +2921,7 @@ class _StudyTabState extends State<StudyTab> {
                           label: 'Cần ôn (${dueOrWeakInScope.length})',
                           active:
                               _sessionScope == _StudySessionScope.needReview,
-                          color: _kStudyOchre,
+                          color: _kGermanRed,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.needReview,
@@ -2890,7 +2931,7 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: 'Đã thuộc (${knownInScope.length})',
                           active: _sessionScope == _StudySessionScope.known,
-                          color: _kStudySage,
+                          color: _kGermanGreen,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.known,
@@ -2900,7 +2941,7 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: 'Hơi quên (${hardInScope.length})',
                           active: _sessionScope == _StudySessionScope.hard,
-                          color: _kStudyOchre,
+                          color: _kGermanGold,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.hard,
@@ -2910,7 +2951,7 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: 'Chưa nhớ (${forgotInScope.length})',
                           active: _sessionScope == _StudySessionScope.forgot,
-                          color: _kStudyCrimson,
+                          color: _kGermanRed,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.forgot,
@@ -2920,7 +2961,7 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: 'Đánh sao (${starredInScope.length})',
                           active: _sessionScope == _StudySessionScope.starred,
-                          color: const Color(0xFFB78328),
+                          color: _kGermanGold,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.starred,
@@ -2931,7 +2972,7 @@ class _StudyTabState extends State<StudyTab> {
                   ),
                   const SizedBox(height: 11),
 
-                  // 3 nút khởi chạy chế độ ôn tập chính (Terracotta / Plum / Sage)
+                  // 3 nút khởi chạy chế độ ôn tập chính (Đen · Đỏ · Vàng kim cờ Đức)
                   Row(
                     children: [
                       for (int i = 0; i < StudySessionMode.values.length; i++) ...[
@@ -2959,80 +3000,42 @@ class _StudyTabState extends State<StudyTab> {
           const SizedBox(height: 14),
 
           // ===================================================================
-          // KHỐI 3: KHO THẺ TỪ VỰNG + THU GỌN ALBUM DÀI + TÌM KIẾM & LỌC
+          // KHỐI 3: DANH SÁCH THẺ + XEM THÊM TỪ TỪ (KHÔNG THU GỌN)
           // ===================================================================
           StaggeredFadeSlide(
             index: 2,
             child: DepthCard(
-              accentGlow: kStudyAccent,
-              borderColor: grayCardBorder,
-              gradient: grayCardGradient,
+              accentGlow: _kGermanBlack,
+              borderColor: germanCardBorder,
+              gradient: germanCardGradient,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                'Danh sách thẻ (${visibleCards.length})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            if (canCollapseCards && _cardsExpanded) ...[
-                              const SizedBox(width: 6),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  setState(() => _cardsExpanded = false);
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: kStudyAccent.withValues(
-                                      alpha: isDark ? 0.25 : 0.12,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    'Thu gọn',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: isDark
-                                          ? Colors.grey.shade200
-                                          : _kStudySlateDeep,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
+                      const Expanded(
+                        child: Text(
+                          'Danh sách',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                       OutlinedButton.icon(
                         onPressed: () =>
                             _openBulkImportSheet(defaultDeck: activeDeck),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: _kStudyPlum,
+                          foregroundColor: _kGermanGold,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 7,
                           ),
                           visualDensity: VisualDensity.compact,
                           side: BorderSide(
-                            color: _kStudyPlum.withValues(alpha: 0.5),
+                            color: _kGermanGold.withValues(alpha: 0.55),
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(11),
@@ -3041,14 +3044,14 @@ class _StudyTabState extends State<StudyTab> {
                         icon: const Icon(
                           Icons.playlist_add_rounded,
                           size: 16,
-                          color: _kStudyPlum,
+                          color: _kGermanGold,
                         ),
                         label: const Text(
                           'Dán loạt',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
-                            color: _kStudyPlum,
+                            color: _kGermanGold,
                           ),
                         ),
                       ),
@@ -3063,7 +3066,7 @@ class _StudyTabState extends State<StudyTab> {
                           ),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFFB84D28), Color(0xFFD96B43)],
+                              colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
                             ),
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -3145,7 +3148,7 @@ class _StudyTabState extends State<StudyTab> {
                         icon: const Icon(
                           Icons.shuffle_rounded,
                           size: 19,
-                          color: _kStudyTerracotta,
+                          color: _kGermanRed,
                         ),
                       ),
                       PopupMenuButton<_StudyCardSort>(
@@ -3173,7 +3176,7 @@ class _StudyTabState extends State<StudyTab> {
                                         : Icons.sort_rounded,
                                     size: 16,
                                     color: s == _cardSort
-                                        ? _kStudyTerracotta
+                                        ? _kGermanRed
                                         : Colors.grey.shade500,
                                   ),
                                   const SizedBox(width: 8),
@@ -3197,10 +3200,10 @@ class _StudyTabState extends State<StudyTab> {
                           ),
                           decoration: BoxDecoration(
                             color: isDark
-                                ? const Color(0xFF1F2630)
-                                : const Color(0xFFF1F5F9),
+                                ? const Color(0xFF1F2026)
+                                : const Color(0xFFF4F4F5),
                             borderRadius: BorderRadius.circular(13),
-                            border: Border.all(color: grayCardBorder),
+                            border: Border.all(color: germanCardBorder),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -3208,7 +3211,7 @@ class _StudyTabState extends State<StudyTab> {
                               const Icon(
                                 Icons.swap_vert_rounded,
                                 size: 15,
-                                color: _kStudyTerracotta,
+                                color: _kGermanRed,
                               ),
                               const SizedBox(width: 4),
                               Text(
@@ -3234,77 +3237,77 @@ class _StudyTabState extends State<StudyTab> {
                         _StudyMiniPill(
                           label: 'Tất cả',
                           active: _cardFilter == _StudyCardFilter.all,
-                          color: _kStudySlateDeep,
+                          color: primaryInk,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.all;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Cần ôn',
                           active: _cardFilter == _StudyCardFilter.dueOrWeak,
-                          color: _kStudyOchre,
+                          color: _kGermanRed,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.dueOrWeak;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Đã thuộc',
                           active: _cardFilter == _StudyCardFilter.known,
-                          color: _kStudySage,
+                          color: _kGermanGreen,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.known;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Hơi quên',
                           active: _cardFilter == _StudyCardFilter.hard,
-                          color: _kStudyOchre,
+                          color: _kGermanGold,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.hard;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Chưa nhớ',
                           active: _cardFilter == _StudyCardFilter.forgot,
-                          color: _kStudyCrimson,
+                          color: _kGermanRed,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.forgot;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Đánh sao',
                           active: _cardFilter == _StudyCardFilter.starred,
-                          color: const Color(0xFFB78328),
+                          color: _kGermanGold,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.starred;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Có Tiếng Anh',
                           active: _cardFilter == _StudyCardFilter.hasEnglish,
-                          color: _kStudyPlum,
+                          color: primaryInk,
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.hasEnglish;
-                            _cardsExpanded = false;
+                            _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
                         if (isGermanContext) ...[
@@ -3316,7 +3319,7 @@ class _StudyTabState extends State<StudyTab> {
                             isDark: isDark,
                             onTap: () => setState(() {
                               _cardFilter = _StudyCardFilter.der;
-                              _cardsExpanded = false;
+                              _visibleCardLimit = _kInitialCardLimit;
                             }),
                           ),
                           const SizedBox(width: 6),
@@ -3327,7 +3330,7 @@ class _StudyTabState extends State<StudyTab> {
                             isDark: isDark,
                             onTap: () => setState(() {
                               _cardFilter = _StudyCardFilter.die;
-                              _cardsExpanded = false;
+                              _visibleCardLimit = _kInitialCardLimit;
                             }),
                           ),
                           const SizedBox(width: 6),
@@ -3338,7 +3341,7 @@ class _StudyTabState extends State<StudyTab> {
                             isDark: isDark,
                             onTap: () => setState(() {
                               _cardFilter = _StudyCardFilter.das;
-                              _cardsExpanded = false;
+                              _visibleCardLimit = _kInitialCardLimit;
                             }),
                           ),
                         ],
@@ -3356,9 +3359,9 @@ class _StudyTabState extends State<StudyTab> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(18),
                         color: isDark
-                            ? const Color(0xFF1F2630)
-                            : const Color(0xFFF1F5F9),
-                        border: Border.all(color: grayCardBorder),
+                            ? const Color(0xFF1F2026)
+                            : const Color(0xFFF4F4F5),
+                        border: Border.all(color: germanCardBorder),
                       ),
                       child: Column(
                         children: [
@@ -3382,7 +3385,7 @@ class _StudyTabState extends State<StudyTab> {
                                 _searchCtrl.clear();
                                 setState(() {
                                   _cardFilter = _StudyCardFilter.all;
-                                  _cardsExpanded = false;
+                                  _visibleCardLimit = _kInitialCardLimit;
                                 });
                               },
                               child: const Text(
@@ -3404,7 +3407,7 @@ class _StudyTabState extends State<StudyTab> {
                         final card = displayedCards[idx];
                         final cardDeck = deckById[card.deckId];
                         final art = card.germanArticle;
-                        final cardAccent = art?.color ?? kStudyAccent;
+                        final cardAccent = art?.color ?? primaryInk;
                         final badge = card.statusBadge;
                         final starred = _isCardStarred(card);
 
@@ -3416,12 +3419,12 @@ class _StudyTabState extends State<StudyTab> {
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(16),
                               color: isDark
-                                  ? const Color(0xFF1F252F)
+                                  ? const Color(0xFF1D1E24)
                                   : Colors.white,
                               border: Border.all(
                                 color: isDark
-                                    ? const Color(0xFF334155)
-                                    : const Color(0xFFE2E8F0),
+                                    ? const Color(0xFF3F3F46)
+                                    : const Color(0xFFE4E4E7),
                               ),
                             ),
                             child: Row(
@@ -3491,7 +3494,7 @@ class _StudyTabState extends State<StudyTab> {
                                           fontWeight: FontWeight.w700,
                                           color: isDark
                                               ? Colors.grey.shade200
-                                              : const Color(0xFF1E293B),
+                                              : const Color(0xFF18181B),
                                         ),
                                       ),
                                       const SizedBox(height: 6),
@@ -3503,18 +3506,18 @@ class _StudyTabState extends State<StudyTab> {
                                             _CardMetaChip(
                                               label:
                                                   'EN: ${card.trimmedMeaningEn}',
-                                              color: _kStudyPlum,
+                                              color: _kGermanGold,
                                             ),
                                           if (card
                                               .trimmedPartOfSpeech.isNotEmpty)
                                             _CardMetaChip(
                                               label: card.trimmedPartOfSpeech,
-                                              color: kStudyAccent,
+                                              color: primaryInk,
                                             ),
                                           if (card.trimmedExtraForms.isNotEmpty)
                                             _CardMetaChip(
                                               label: card.trimmedExtraForms,
-                                              color: _kStudyOchre,
+                                              color: _kGermanRed,
                                             ),
                                           _CardMetaChip(
                                             label: badge.label,
@@ -3566,7 +3569,7 @@ class _StudyTabState extends State<StudyTab> {
                                             : Icons.star_outline_rounded,
                                         size: 18,
                                         color: starred
-                                            ? const Color(0xFFB78328)
+                                            ? _kGermanGold
                                             : Colors.grey.shade400,
                                       ),
                                     ),
@@ -3578,13 +3581,13 @@ class _StudyTabState extends State<StudyTab> {
                         );
                       },
                     ),
-                    if (canCollapseCards) ...[
+                    if (hiddenCardCount > 0) ...[
                       const SizedBox(height: 10),
                       InkWell(
                         borderRadius: BorderRadius.circular(13),
                         onTap: () {
                           HapticFeedback.selectionClick();
-                          setState(() => _cardsExpanded = !_cardsExpanded);
+                          setState(() => _visibleCardLimit += _kCardPageStep);
                         },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -3592,36 +3595,30 @@ class _StudyTabState extends State<StudyTab> {
                             horizontal: 14,
                           ),
                           decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF232A35)
-                                : const Color(0xFFE2E8F0).withValues(
-                                    alpha: 0.65,
-                                  ),
+                            color: _kGermanBlack,
                             borderRadius: BorderRadius.circular(13),
-                            border: Border.all(color: grayCardBorder),
+                            border: Border.all(
+                              color: _kGermanGoldBright.withValues(alpha: 0.55),
+                            ),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(
-                                _cardsExpanded
-                                    ? Icons.keyboard_arrow_up_rounded
-                                    : Icons.keyboard_arrow_down_rounded,
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
                                 size: 18,
-                                color: _kStudyTerracotta,
+                                color: _kGermanGoldBright,
                               ),
                               const SizedBox(width: 5),
                               Flexible(
                                 child: Text(
-                                  _cardsExpanded
-                                      ? 'Thu gọn bớt'
-                                      : 'Xem thêm $hiddenCardCount thẻ (${displayedCards.length}/${visibleCards.length})',
+                                  'Xem thêm $nextRevealCount thẻ (${displayedCards.length}/${visibleCards.length})',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
-                                    color: _kStudyTerracotta,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
@@ -3779,6 +3776,8 @@ class _DeckTabChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isBlack = color.computeLuminance() < 0.08;
+    final inactiveAccent = (isDark && isBlack) ? _kGermanGoldBright : color;
     return InkWell(
       borderRadius: BorderRadius.circular(13),
       onTap: onTap,
@@ -3789,21 +3788,29 @@ class _DeckTabChip extends StatelessWidget {
           color: active
               ? color
               : (isDark
-                  ? const Color(0xFF1F2630)
-                  : const Color(0xFFF1F5F9)),
+                  ? const Color(0xFF1F2026)
+                  : const Color(0xFFF4F4F5)),
           borderRadius: BorderRadius.circular(13),
           border: Border.all(
             color: active
-                ? color
+                ? (isBlack
+                    ? _kGermanGoldBright.withValues(alpha: 0.70)
+                    : color)
                 : (isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFCBD5E1)),
+                    ? const Color(0xFF3F3F46)
+                    : const Color(0xFFD4D4D8)),
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: active ? Colors.white : color),
+            Icon(
+              icon,
+              size: 14,
+              color: active
+                  ? (isBlack ? _kGermanGoldBright : Colors.white)
+                  : inactiveAccent,
+            ),
             const SizedBox(width: 5),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 130),
@@ -3823,8 +3830,8 @@ class _DeckTabChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
               decoration: BoxDecoration(
                 color: active
-                    ? Colors.white.withValues(alpha: 0.24)
-                    : color.withValues(alpha: 0.14),
+                    ? Colors.white.withValues(alpha: 0.22)
+                    : inactiveAccent.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(99),
               ),
               child: Text(
@@ -3832,7 +3839,7 @@ class _DeckTabChip extends StatelessWidget {
                 style: AppTheme.monoStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
-                  color: active ? Colors.white : color,
+                  color: active ? Colors.white : inactiveAccent,
                 ),
               ),
             ),
@@ -3872,6 +3879,9 @@ class _StudyModeLaunchCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isBlackMode = mode.color.computeLuminance() < 0.08;
+    final effectiveAccent =
+        (isDark && isBlackMode) ? _kGermanGoldBright : mode.color;
     return Opacity(
       opacity: enabled ? 1.0 : 0.45,
       child: BouncyTap(
@@ -3884,12 +3894,12 @@ class _StudyModeLaunchCard extends StatelessWidget {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                mode.color.withValues(alpha: isDark ? 0.28 : 0.14),
-                mode.color.withValues(alpha: isDark ? 0.14 : 0.06),
+                effectiveAccent.withValues(alpha: isDark ? 0.22 : 0.11),
+                effectiveAccent.withValues(alpha: isDark ? 0.10 : 0.04),
               ],
             ),
             border: Border.all(
-              color: mode.color.withValues(alpha: isDark ? 0.50 : 0.36),
+              color: effectiveAccent.withValues(alpha: isDark ? 0.55 : 0.34),
             ),
           ),
           child: Column(
@@ -3900,8 +3910,17 @@ class _StudyModeLaunchCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: mode.color,
                   borderRadius: BorderRadius.circular(11),
+                  border: isBlackMode
+                      ? Border.all(
+                          color: _kGermanGoldBright.withValues(alpha: 0.65),
+                        )
+                      : null,
                 ),
-                child: Icon(mode.icon, color: Colors.white, size: 18),
+                child: Icon(
+                  mode.icon,
+                  color: isBlackMode ? _kGermanGoldBright : Colors.white,
+                  size: 18,
+                ),
               ),
               const SizedBox(height: 6),
               Text(

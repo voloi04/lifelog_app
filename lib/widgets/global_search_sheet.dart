@@ -23,7 +23,7 @@ enum SearchResultCategory {
   all('Tất cả', Icons.search_rounded, AppTheme.aquaSplashDeep),
   journal('Nhật ký', Icons.menu_book_rounded, AppTheme.accentLavender),
   notes('Ghi chú', Icons.push_pin_rounded, AppTheme.accentAmber),
-  study('Học tập', Icons.school_rounded, Color(0xFF475569)),
+  study('Học tập', Icons.school_rounded, Color(0xFF18181B)),
   moments('Khoảnh khắc', Icons.photo_library_rounded, AppTheme.cutePinkDeep),
   vault('Kho lưu trữ', Icons.folder_special_rounded, Color(0xFFD97706)),
   goals('Mục tiêu', Icons.flag_rounded, AppTheme.accentCoral),

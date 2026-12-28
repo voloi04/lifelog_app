@@ -3666,9 +3666,12 @@ class _ExpandableFloatingDock extends StatelessWidget {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(22),
                                 color: active
-                                    ? mod.accent.withValues(
-                                        alpha: isDark ? 0.24 : 0.14,
-                                      )
+                                    ? (isDark &&
+                                            mod.accent.computeLuminance() < 0.08
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : mod.accent.withValues(
+                                            alpha: isDark ? 0.24 : 0.14,
+                                          ))
                                     : Colors.transparent,
                               ),
                               child: Row(
@@ -3679,11 +3682,14 @@ class _ExpandableFloatingDock extends StatelessWidget {
                                     size: 20,
                                     color: active
                                         ? (isDark
-                                            ? Color.lerp(
-                                                mod.accent,
-                                                Colors.white,
-                                                0.28,
-                                              )
+                                            ? (mod.accent.computeLuminance() <
+                                                    0.08
+                                                ? const Color(0xFFFACC15)
+                                                : Color.lerp(
+                                                    mod.accent,
+                                                    Colors.white,
+                                                    0.28,
+                                                  ))
                                             : mod.accent)
                                         : (isDark
                                             ? const Color(0xFF7B93A8)
@@ -3709,11 +3715,15 @@ class _ExpandableFloatingDock extends StatelessWidget {
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.w800,
                                                   color: isDark
-                                                      ? Color.lerp(
-                                                          mod.accent,
-                                                          Colors.white,
-                                                          0.28,
-                                                        )
+                                                      ? (mod.accent
+                                                                  .computeLuminance() <
+                                                              0.08
+                                                          ? Colors.white
+                                                          : Color.lerp(
+                                                              mod.accent,
+                                                              Colors.white,
+                                                              0.28,
+                                                            ))
                                                       : mod.accent,
                                                 ),
                                               ),
