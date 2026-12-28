@@ -23,6 +23,7 @@ import '../../models/moment_model.dart';
 import '../../models/permanent_note_model.dart';
 import '../../models/quote_model.dart';
 import '../../models/social_model.dart';
+import '../../models/study_model.dart';
 import '../../models/vault_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/backup_service.dart';
@@ -45,6 +46,7 @@ import '../metrics/metrics_tab.dart';
 import '../moments/moments_tab.dart';
 import '../settings/settings_screen.dart';
 import '../stats/stats_tab.dart';
+import '../study/study_tab.dart';
 import '../vault/vault_tab.dart';
 
 /// Khung chính của ứng dụng LifeLog Mobile (Baby Blue đa sắc):
@@ -73,6 +75,10 @@ class _HomeShellState extends State<HomeShell>
   VaultCatalogSnapshot _vaultCatalog = VaultCatalogSnapshot.empty;
   String? _vaultFocusFolderId;
   int _vaultFocusVersion = 0;
+  List<StudyDeckModel> _studyDecks = const [];
+  List<StudyCardModel> _studyCards = const [];
+  String? _studyFocusDeckId;
+  int _studyFocusVersion = 0;
   final List<StreamSubscription<dynamic>> _subs = [];
   StreamSubscription<List<ManagedAccountModel>>? _accountsSub;
   StreamSubscription<List<AdminSupportMessageModel>>? _adminSupportSub;
@@ -117,11 +123,9 @@ class _HomeShellState extends State<HomeShell>
   List<PermanentNoteSectionModel> _permanentNoteSections = const [];
   List<String> _permanentNoteTabOrder = const [];
   Set<String> _hiddenPermanentNoteSectionIds = const {};
-  PermanentNoteStyle _generalNoteDefaultStyle = PermanentNoteStyle.normal;
   List<PermanentNoteModel> _permanentNotes = const [];
   List<LifeGoalSectionModel> _lifeGoalSections = const [];
   List<String> _lifeGoalTabOrder = const [];
-  Set<String> _hiddenLifeGoalSectionIds = const {};
   List<LifeGoalModel> _lifeGoals = const [];
   AppSystemRulesConfig _appSystemRules = AppSystemRulesConfig.defaults;
   List<MomentModel> _moments = const [];
@@ -329,13 +333,13 @@ class _HomeShellState extends State<HomeShell>
       }, onError: (_) {}),
     );
     _subs.add(
-      _repo.watchHiddenLifeGoalSectionIds().listen((ids) {
-        if (mounted) setState(() => _hiddenLifeGoalSectionIds = ids);
+      _repo.watchAllStudyDecks().listen((decks) {
+        if (mounted) setState(() => _studyDecks = decks);
       }, onError: (_) {}),
     );
     _subs.add(
-      _repo.watchGeneralNoteDefaultStyle().listen((style) {
-        if (mounted) setState(() => _generalNoteDefaultStyle = style);
+      _repo.watchAllStudyCards().listen((cards) {
+        if (mounted) setState(() => _studyCards = cards);
       }, onError: (_) {}),
     );
     _subs.add(
@@ -582,7 +586,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (clean.startsWith(NotificationService.payloadFriendLetterPrefix) ||
         clean.startsWith(NotificationService.payloadFriendNudgePrefix)) {
-      _switchTab(7);
+      _switchTab(8);
       final prefix =
           clean.startsWith(NotificationService.payloadFriendLetterPrefix)
               ? NotificationService.payloadFriendLetterPrefix
@@ -625,7 +629,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (clean == NotificationService.payloadFriendRequest ||
         clean == NotificationService.payloadGroupInvite) {
-      _switchTab(7);
+      _switchTab(8);
       return;
     }
     if (clean.startsWith(NotificationService.payloadSystemAnnouncementPrefix)) {
@@ -634,7 +638,7 @@ class _HomeShellState extends State<HomeShell>
     }
     if (clean == NotificationService.payloadAdminSupport) {
       if (_isAdmin) {
-        _switchTab(8);
+        _switchTab(9);
       }
       return;
     }
@@ -682,16 +686,25 @@ class _HomeShellState extends State<HomeShell>
       metrics: _metrics,
       calendarEvents: _calendarEvents,
       vaultCatalog: _vaultCatalog,
+      studyDecks: _studyDecks,
+      studyCards: _studyCards,
       onNavigateToHit: (
         tabIndex, {
         isoDate,
         openMailbox = false,
         vaultFolderId,
+        studyDeckId,
       }) {
         if (isoDate != null && isoDate.isNotEmpty) {
           setState(() => _selectedDate = isoDate);
         }
-        if (tabIndex == 5) {
+        if (tabIndex == 3) {
+          setState(() {
+            _studyFocusDeckId = studyDeckId;
+            _studyFocusVersion += 1;
+          });
+        }
+        if (tabIndex == 6) {
           setState(() {
             _vaultFocusFolderId = vaultFolderId;
             _vaultFocusVersion += 1;
@@ -1022,9 +1035,9 @@ class _HomeShellState extends State<HomeShell>
       },
       pendingFriendRequestCount: pendingReqCount,
       pendingGroupInviteCount: _invitedDisciplineGroups.length,
-      onOpenFriendsTab: () => _switchTab(7),
+      onOpenFriendsTab: () => _switchTab(8),
       onOpenJournalTab: () => _switchTab(2),
-      onOpenAdminTab: _isAdmin ? () => _switchTab(8) : null,
+      onOpenAdminTab: _isAdmin ? () => _switchTab(9) : null,
       onCreateLetter: ({
         required title,
         required content,
@@ -1107,6 +1120,8 @@ class _HomeShellState extends State<HomeShell>
           return '$pendingGoals mục tiêu';
         case 'Nhật ký':
           return '$todayJournalCount dòng nay';
+        case 'Học tập':
+          return '${_studyDecks.length} album · ${_studyCards.length} thẻ';
         case 'Chỉ số':
           return '$activeMetricCount chỉ số';
         case 'Khoảnh khắc':
@@ -2025,11 +2040,9 @@ class _HomeShellState extends State<HomeShell>
         permanentNoteSections: _permanentNoteSections,
         permanentNoteTabOrder: _permanentNoteTabOrder,
         hiddenPermanentNoteSectionIds: _hiddenPermanentNoteSectionIds,
-        generalNoteDefaultStyle: _generalNoteDefaultStyle,
         permanentNotes: _permanentNotes,
         lifeGoalSections: _lifeGoalSections,
         lifeGoalTabOrder: _lifeGoalTabOrder,
-        hiddenLifeGoalSectionIds: _hiddenLifeGoalSectionIds,
         lifeGoals: _lifeGoals,
         xpPerLifeGoal: _appSystemRules.xpPerLifeGoal,
         onAddJournalEntry: ({
@@ -2090,13 +2103,11 @@ class _HomeShellState extends State<HomeShell>
           required title,
           required colorHex,
           iconKey,
-          defaultStyle = PermanentNoteStyle.normal,
         }) async {
           final id = await _repo.createPermanentNoteSection(
             title: title,
             colorHex: colorHex,
             iconKey: iconKey,
-            defaultStyle: defaultStyle,
             sortOrder: _nextTopSectionOrder(
               _permanentNoteSections.map((s) => s.sortOrder),
             ),
@@ -2114,7 +2125,7 @@ class _HomeShellState extends State<HomeShell>
           }
           await _repo.savePermanentNoteTabOrder(nextOrder);
           _showNotice(
-            'Đã tạo phần ghi chú "$title" (${defaultStyle.label})!',
+            'Đã tạo phần ghi chú "$title"!',
             color: AppTheme.accentTeal,
           );
           return id;
@@ -2124,43 +2135,6 @@ class _HomeShellState extends State<HomeShell>
             setState(() => _hiddenPermanentNoteSectionIds = hiddenIds);
           }
           await _repo.saveHiddenPermanentNoteSectionIds(hiddenIds);
-        },
-        onSaveHiddenLifeGoalSectionIds: (hiddenIds) async {
-          if (mounted) {
-            setState(() => _hiddenLifeGoalSectionIds = hiddenIds);
-          }
-          await _repo.saveHiddenLifeGoalSectionIds(hiddenIds);
-        },
-        onChangeGeneralNoteDefaultStyle: (style) async {
-          if (mounted) {
-            setState(() => _generalNoteDefaultStyle = style);
-          }
-          await _repo.saveGeneralNoteDefaultStyle(style);
-          _showNotice(
-            'Đã chuyển Ghi chú chung sang kiểu "${style.label}"',
-            color: style.color,
-          );
-        },
-        onSetPermanentNoteSectionStyle: (sectionId, style) async {
-          if (mounted) {
-            setState(() {
-              _permanentNoteSections = _permanentNoteSections
-                  .map(
-                    (s) => s.id == sectionId
-                        ? s.copyWith(defaultStyle: style)
-                        : s,
-                  )
-                  .toList();
-            });
-          }
-          await _repo.setPermanentNoteSectionStyle(
-            sectionId: sectionId,
-            defaultStyle: style,
-          );
-          _showNotice(
-            'Đã chuyển kiểu mặc định phần sang "${style.label}"',
-            color: style.color,
-          );
         },
         onReorderPermanentNoteSections: (orderedTabIds) async {
           final customIds = orderedTabIds
@@ -2196,14 +2170,12 @@ class _HomeShellState extends State<HomeShell>
           required title,
           required colorHex,
           iconKey,
-          defaultStyle,
         }) async {
           await _repo.updatePermanentNoteSection(
             sectionId: sectionId,
             title: title,
             colorHex: colorHex,
             iconKey: iconKey,
-            defaultStyle: defaultStyle,
           );
           _showNotice(
             'Đã cập nhật phần "$title"',
@@ -2225,8 +2197,6 @@ class _HomeShellState extends State<HomeShell>
           required colorHex,
           iconKey,
           sectionId,
-          noteStyle = PermanentNoteStyle.normal,
-          checklistItems = const <NoteChecklistItem>[],
           hasDoneCheckbox = false,
           isDone = false,
           mediaItems = const <NoteMediaAttachment>[],
@@ -2239,8 +2209,6 @@ class _HomeShellState extends State<HomeShell>
             colorHex: colorHex,
             iconKey: iconKey,
             sectionId: sectionId,
-            noteStyle: noteStyle,
-            checklistItems: checklistItems,
             hasDoneCheckbox: hasDoneCheckbox,
             isDone: isDone,
             mediaItems: mediaItems,
@@ -2259,8 +2227,6 @@ class _HomeShellState extends State<HomeShell>
           required colorHex,
           iconKey,
           sectionId,
-          noteStyle,
-          checklistItems,
           hasDoneCheckbox,
           isDone,
           mediaItems,
@@ -2275,8 +2241,6 @@ class _HomeShellState extends State<HomeShell>
             colorHex: colorHex,
             iconKey: iconKey,
             sectionId: sectionId,
-            noteStyle: noteStyle,
-            checklistItems: checklistItems,
             hasDoneCheckbox: hasDoneCheckbox,
             isDone: isDone,
             mediaItems: mediaItems,
@@ -2295,19 +2259,6 @@ class _HomeShellState extends State<HomeShell>
                 .toList();
           });
           await _repo.togglePermanentNoteDone(noteId: noteId, isDone: isDone);
-        },
-        onUpdatePermanentNoteChecklist: (noteId, items) async {
-          setState(() {
-            _permanentNotes = _permanentNotes
-                .map(
-                  (n) => n.id == noteId ? n.copyWith(checklistItems: items) : n,
-                )
-                .toList();
-          });
-          await _repo.updatePermanentNoteChecklist(
-            noteId: noteId,
-            checklistItems: items,
-          );
         },
         onTogglePermanentNoteStarred: (noteId, starred) async {
           setState(() {
@@ -2554,6 +2505,186 @@ class _HomeShellState extends State<HomeShell>
         onDeleteLifeGoal: (goalId) async {
           await _bankXpBeforeDelete(removeLifeGoalIds: {goalId});
           await _repo.deleteLifeGoal(goalId);
+        },
+      ),
+      StudyTab(
+        decks: _studyDecks,
+        cards: _studyCards,
+        focusDeckId: _studyFocusDeckId,
+        focusVersion: _studyFocusVersion,
+        onCreateDeck: ({
+          required title,
+          description,
+          required deckType,
+          groupName,
+          required colorHex,
+          iconKey,
+          ttsLanguageTag,
+        }) async {
+          final id = await _repo.createStudyDeck(
+            title: title,
+            description: description,
+            deckType: deckType,
+            groupName: groupName,
+            colorHex: colorHex,
+            iconKey: iconKey,
+            ttsLanguageTag: ttsLanguageTag,
+            sortOrder: _nextTopSectionOrder(_studyDecks.map((d) => d.sortOrder)),
+          );
+          _showNotice(
+            'Đã tạo Album "$title"!',
+            color: AppTheme.primaryDeep,
+          );
+          return id;
+        },
+        onUpdateDeck: ({
+          required deckId,
+          required title,
+          description,
+          required deckType,
+          groupName,
+          required colorHex,
+          iconKey,
+          ttsLanguageTag,
+        }) async {
+          await _repo.updateStudyDeck(
+            deckId: deckId,
+            title: title,
+            description: description,
+            deckType: deckType,
+            groupName: groupName,
+            colorHex: colorHex,
+            iconKey: iconKey,
+            ttsLanguageTag: ttsLanguageTag,
+          );
+          _showNotice(
+            'Đã cập nhật Album "$title"',
+            color: AppTheme.primaryDeep,
+          );
+        },
+        onReorderDecks: (orderedIds) async {
+          final byId = <String, StudyDeckModel>{
+            for (final d in _studyDecks) d.id: d,
+          };
+          final reordered = <StudyDeckModel>[];
+          for (int i = 0; i < orderedIds.length; i++) {
+            final d = byId.remove(orderedIds[i]);
+            if (d != null) reordered.add(d.copyWith(sortOrder: i));
+          }
+          for (final rest in byId.values) {
+            reordered.add(rest.copyWith(sortOrder: reordered.length));
+          }
+          setState(() => _studyDecks = reordered);
+          await _repo.reorderStudyDecks(orderedIds);
+        },
+        onDeleteDeck: (deck) async {
+          await _repo.deleteStudyDeck(deck.id);
+          _showNotice(
+            'Đã xóa Album "${deck.title}"',
+            color: AppTheme.accentWarm,
+          );
+        },
+        onCreateCard: ({
+          required deckId,
+          required front,
+          required meaningVi,
+          meaningEn,
+          article,
+          partOfSpeech,
+          extraForms,
+          example,
+          exampleVi,
+          note,
+          customDistractors = const <String>[],
+        }) async {
+          await _repo.createStudyCard(
+            deckId: deckId,
+            front: front,
+            meaningVi: meaningVi,
+            meaningEn: meaningEn,
+            article: article,
+            partOfSpeech: partOfSpeech,
+            extraForms: extraForms,
+            example: example,
+            exampleVi: exampleVi,
+            note: note,
+            customDistractors: customDistractors,
+          );
+          SoundFeedbackService.instance.playPop();
+          _showNotice('Đã thêm thẻ mới!', color: const Color(0xFF3B7A57));
+        },
+        onCreateCardsBatch: ({
+          required deckId,
+          required drafts,
+        }) async {
+          final count = await _repo.createStudyCardsBatch(
+            deckId: deckId,
+            drafts: drafts,
+          );
+          SoundFeedbackService.instance.playChime();
+          _showNotice(
+            'Đã thêm nhanh $count thẻ vào Album!',
+            color: const Color(0xFF3B7A57),
+          );
+          return count;
+        },
+        onUpdateCard: ({
+          required cardId,
+          required deckId,
+          required front,
+          required meaningVi,
+          meaningEn,
+          article,
+          partOfSpeech,
+          extraForms,
+          example,
+          exampleVi,
+          note,
+          customDistractors = const <String>[],
+        }) async {
+          await _repo.updateStudyCard(
+            cardId: cardId,
+            deckId: deckId,
+            front: front,
+            meaningVi: meaningVi,
+            meaningEn: meaningEn,
+            article: article,
+            partOfSpeech: partOfSpeech,
+            extraForms: extraForms,
+            example: example,
+            exampleVi: exampleVi,
+            note: note,
+            customDistractors: customDistractors,
+          );
+          _showNotice('Đã cập nhật thẻ học', color: kStudyAccent);
+        },
+        onToggleCardStarred: (cardId, starred) async {
+          setState(() {
+            _studyCards = _studyCards
+                .map((c) => c.id == cardId ? c.copyWith(isStarred: starred) : c)
+                .toList();
+          });
+          await _repo.toggleStudyCardStarred(cardId: cardId, starred: starred);
+        },
+        onRecordCardReview: (card, rating) async {
+          final next = card.applyReviewOutcome(rating);
+          setState(() {
+            _studyCards = _studyCards
+                .map((c) => c.id == card.id ? next : c)
+                .toList();
+          });
+          await _repo.recordStudyCardReview(card: card, rating: rating);
+        },
+        onResetDeckProgress: (deckId) async {
+          await _repo.resetStudyDeckProgress(deckId);
+          _showNotice(
+            'Đã đặt lại tiến độ ôn tập về Mới',
+            color: AppTheme.accentAmber,
+          );
+        },
+        onDeleteCard: (card) async {
+          await _repo.deleteStudyCard(card.id);
+          _showNotice('Đã xóa thẻ khỏi Album', color: AppTheme.accentWarm);
         },
       ),
       MetricsTab(
@@ -3370,7 +3501,7 @@ class _LifeLogModuleSpec {
   final bool adminOnly;
 }
 
-/// Thứ tự chuẩn theo yêu cầu: Tổng quan → Ma trận → Nhật ký → Chỉ số → Khoảnh khắc → Lịch → Bạn bè → [Admin (chỉ Admin)] → Thống kê (cuối cùng)
+/// Thứ tự chuẩn theo yêu cầu: Tổng quan → Ma trận → Nhật ký → Học tập → Chỉ số → Khoảnh khắc → Kho → Lịch → Bạn bè → [Admin (chỉ Admin)] → Thống kê (cuối cùng)
 const List<_LifeLogModuleSpec> _kLifeLogModules = [
   _LifeLogModuleSpec(
     icon: Icons.home_outlined,
@@ -3395,6 +3526,14 @@ const List<_LifeLogModuleSpec> _kLifeLogModules = [
     fullTitle: 'Nhật ký & Tương lai',
     subtitle: 'Cuốn tập, Thư & Mục tiêu lớn',
     accent: AppTheme.accentLavender,
+  ),
+  _LifeLogModuleSpec(
+    icon: Icons.school_outlined,
+    activeIcon: Icons.school_rounded,
+    shortLabel: 'Học tập',
+    fullTitle: 'Học tập & Từ vựng',
+    subtitle: 'Tiếng Đức, Flashcard, Quiz & Nối từ',
+    accent: kStudyAccent,
   ),
   _LifeLogModuleSpec(
     icon: Icons.monitor_weight_outlined,

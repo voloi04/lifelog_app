@@ -6,10 +6,12 @@
 
 ## Điểm nổi bật trên phiên bản v1.5.0
 
-- **Ghi chú Vĩnh viễn đa năng & Nút Ẩn/Hiện từng phần (Ghi chú + Mục tiêu)**:
-  - **4 kiểu Ghi chú linh hoạt theo từng Phần**: Mỗi phần (kể cả *Ghi chú chung* lẫn phần tùy chỉnh) có thể đặt kiểu mặc định riêng: **Bình thường**, **Danh sách (Checklist có ô tick & thanh tiến độ `%` giống Mục tiêu)**, **Bản nháp (có đếm từ/ký tự)** hoặc **Tài liệu** — và đổi tự do ngay khi soạn từng ghi chú.
-  - **Tự do thêm dấu tick hoàn thành (`Done`)**: Bật/tắt tùy chọn **Thêm dấu tick Done** ngay khi nhập nhanh hoặc trong trình **Chi tiết** để đánh dấu hoàn thành trực tiếp ngay ngoài thẻ ghi chú khi cần.
-  - **Nút con mắt Ẩn/Hiện nội dung theo từng Phần**: Cho phép ẩn toàn bộ mục của bất kỳ phần nào khỏi màn hình tổng hợp (**Mục tiêu**: ẩn *1–3 năm*, *Trong năm*, *Cả đời* hoặc phần tùy chỉnh khỏi tab *Tất cả*; **Ghi chú Vĩnh viễn**: ẩn phần khỏi chế độ *Mọi phần*) — chỉ hiển thị khi bấm trực tiếp vào đúng phần đó (lưu đồng bộ trên Cloud & trong gói Sao lưu JSON).
+- **Trang Học tập & Album Từ vựng mới (đặt ngay sau Nhật ký — tông Xám Graphite chủ đạo phối nút nghệ thuật Terracotta / Plum / Sage, Tiếng Đức làm trung tâm + Đa chủ đề)**:
+  - **Tự tạo Album linh hoạt theo 3 loại**: **Tiếng Đức** (mặc định — hỗ trợ màu mạo từ `der / die / das`, phím nhanh `ä ö ü ß`, số nhiều / chia động từ, nghĩa Tiếng Việt + Tiếng Anh, từ loại, câu ví dụ + **nghĩa Tiếng Việt cho câu ví dụ**, mẹo nhớ), **Ngoại ngữ khác** (Anh, Nhật, Hàn, Pháp...) và **Đa chủ đề** (IT, Lịch sử, Công thức, Q&A). Hỗ trợ kéo-thả sắp xếp Album, thu gọn tự động khi Album dài (`> 6` thẻ), lọc & tùy biến nhanh trạng thái **Đã thuộc / Hơi quên / Chưa nhớ**, **Ôn gộp nhiều Album** và **Dán nhanh hàng loạt (Bulk Paste)** 7 cột tự tách `der/die/das`.
+  - **3 chế độ ôn tập ngẫu nhiên mỗi phiên**: **Flashcard lật 3D** (nút `Lật thẻ` gọn gàng, luôn xáo trộn ngẫu nhiên, giọng đọc TTS bản xứ `de-DE`/`en-US`... & SRS 1→3→7→14→30 ngày), **Trắc nghiệm 4 đáp án thông minh** (4 tầng ưu tiên cùng từ loại / mượn Album cùng chủ đề khi < 4 từ + chế độ đố **Mạo từ `der/die/das`**), và **Nối từ theo vòng** (chia vòng cân bằng 4–5 cặp, đếm giờ & độ chính xác). Tích hợp sẵn vào **Tìm kiếm toàn app** và **Sao lưu JSON**.
+- **Ẩn/Hiện phần Ghi chú Vĩnh viễn & Tick Done gọn gàng**:
+  - **Nút con mắt trên thanh tiêu đề Ghi chú Vĩnh viễn**: Bật/tắt ẩn bất kỳ phần ghi chú nào khỏi chế độ tổng hợp *Mọi phần* (chỉ hiển thị khi bấm trực tiếp vào đúng phần đó, đồng bộ trên Cloud & gói Sao lưu JSON).
+  - **Dấu tick hoàn thành (`Done`) tùy chọn trong Chi tiết**: Bật tự do công tắc *Thêm dấu tick hoàn thành (Done)* trong trình Chi tiết khi tạo/sửa ghi chú để đánh dấu hoàn thành trực tiếp ngoài thẻ ghi chú khi cần mà vẫn giữ giao diện bên ngoài gọn đẹp.
 - **Kho Lưu Trữ Cá Nhân 100% cục bộ không nén (`Kho`)**: Trang chuyên biệt hiển thị trực tiếp **kiểu Khoảnh khắc** (Ảnh/GIF hiện sắc nét không cắt chữ meme, Video phát trực tiếp ngay trong dòng Feed, Ghi âm có trình phát sóng âm `-10s/+10s` & tốc độ, tệp TXT/MD/JSON đọc nhanh tại chỗ, có nút chuyển Feed ↔ Ô lưới 2/3 ô). Thanh **Phần** (VD: *Tất cả*, *Meme*, *Mẹo vặt*, *Ghi âm*) và thanh **Mục nhỏ** lồng nhiều cấp (`Meme › Meme Mèo`) nằm ngay dạng **Header/Taskbar ngang chạm chuyển & nhấn giữ kéo thả sắp xếp vị trí**. Lưu **100% nguyên gốc HD trên bộ nhớ điện thoại** (`0 tốn Cloud`), hỗ trợ streaming copy nhiều tệp, **Ghi âm trực tiếp AAC 192kbps**, lưu ra Thư viện/Downloads, chia sẻ & tìm kiếm toàn app.
 - **Sửa lỗi Trung tâm tính năng (`Module Hub`)**: Ánh xạ an toàn theo định danh phân khu cho toàn bộ các phân khu, khắc phục triệt để lỗi lệch nhãn thông số và ô xám.
 - **Bảng Quy tắc Hệ thống Toàn App cho Admin (`AppSystemRulesConfig`) đồng bộ tức thì 100%**: Admin tự chỉnh điểm XP của cả **7 nguồn kỷ luật** (*Việc cần làm, Hoạt động, Ma trận, Nhật ký, Khoảnh khắc, Chỉ số, Mục tiêu lớn*), nhịp tặng **Khiên băng** (`3–30` ngày) & **trần Khiên băng tối đa (`1–5` khiên)**, chu kỳ **nhắc sao lưu JSON**, email liên hệ Admin & khẩu hiệu hiển thị trong Cài đặt — cập nhật tức thì và đồng nhất trên Trang tổng quan (`Khiên băng: X/max`), Lịch Streak, Thông báo nhắc giữ chuỗi, Nghi thức cuối ngày, Cài đặt & chống ghi đè dữ liệu cũ theo `updatedAt`.
@@ -74,31 +76,35 @@
 
 ### 3. Nhật ký, Ghi chú Vĩnh viễn, Thư gửi Tương lai & Mục tiêu Cuộc đời
 - **Nhật ký mỗi ngày**: Trang vở kẻ ngang tách trang theo ngày, hỗ trợ 10 cảm xúc, **định dạng kiểu Word**, **chỉnh sửa nhật ký**, xem nhiều ngày & tìm kiếm nhanh.
-- **Ghi chú Vĩnh viễn đa năng**: Chia theo nhiều Phần/Chủ đề tách biệt (đổi Phần ngay khi chỉnh sửa, **ẩn/hiện từng phần khỏi "Mọi phần"** bằng nút con mắt), **4 kiểu ghi chú linh hoạt theo từng phần** (*Bình thường / Danh sách có ô tick & thanh % giống Mục tiêu / Bản nháp / Tài liệu*), **tùy chọn bật dấu tick Done** trên bất kỳ ghi chú nào nếu cần, **định dạng kiểu Word** (tối đa `20.000` ký tự), **ô Nội dung bổ sung tùy chọn (`10.000` ký tự)** và đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
+- **Ghi chú Vĩnh viễn**: Chia theo nhiều Phần/Chủ đề tách biệt (đổi Phần ngay khi chỉnh sửa, **ẩn/hiện từng phần khỏi "Mọi phần"** bằng nút con mắt trên thanh tiêu đề), **tùy chọn bật dấu tick Done** trong cửa sổ Chi tiết khi cần, **định dạng kiểu Word** (tối đa `20.000` ký tự), **ô Nội dung bổ sung tùy chọn (`10.000` ký tự)** và đính kèm **Ảnh & Video HD cục bộ** (phóng to & phát video trực tiếp).
 - **Thư gửi Tương lai**: Hỗ trợ **định dạng kiểu Word** (tối đa `20.000` ký tự), niêm phong kín cho tới đúng `08:00` ngày hẹn mở trong tương lai với quy tắc khóa chặt chống sửa gian lận; ảnh & video đính kèm **100% gốc HD** được lưu riêng tư trên **Cloud Firestore (`binary Blob`)** kèm cache cục bộ (tự xóa trên Cloud khi gỡ tệp hoặc xóa thư).
-- **Mục tiêu Cuộc đời**: Phân loại *Trong năm / 1–3 năm / Cả đời* + phần tùy chỉnh (tạo mới hiện đầu, giữ kéo sắp xếp, tên dài tự rút gọn `...`), **nút con mắt ẩn/hiện từng phần khỏi tab "Tất cả"** (chỉ thấy khi bấm vào đúng phần đó), hỗ trợ **tìm kiếm cụm chính xác, sắp xếp, đánh dấu sao (`⭐`), lọc** & Checklist tiến độ `%`.
+- **Mục tiêu Cuộc đời**: Phân loại *Trong năm / 1–3 năm / Cả đời* + phần tùy chỉnh (tạo mới hiện đầu, giữ kéo sắp xếp, tên dài tự rút gọn `...`), hỗ trợ **tìm kiếm cụm chính xác, sắp xếp, đánh dấu sao (`⭐`), lọc** & Checklist tiến độ `%`.
 
-### 4. Hồ sơ Chỉ số
+### 4. Học tập & Album Từ vựng (đặt ngay sau Nhật ký)
+- **Tiếng Đức làm trung tâm + mở rộng mọi chủ đề**: Tạo Album theo loại *Tiếng Đức / Ngoại ngữ khác / Đa chủ đề*, gắn màu mạo từ `der/die/das`, phím tắt `ä ö ü ß`, nghĩa Việt + Anh, từ loại, dạng bổ sung, ví dụ, bẫy trắc nghiệm và **Dán nhanh hàng loạt**.
+- **Ôn tập chuyên sâu**: **Flashcard lật 3D** (+ đọc TTS & SRS nhẹ), **Trắc nghiệm 4 đáp án thông minh** (+ chế độ đố mạo từ `der/die/das`), **Nối từ theo vòng** và chế độ **Ôn gộp nhiều Album**.
+
+### 5. Hồ sơ Chỉ số
 - Theo dõi chỉ số Sức khỏe & Tài chính, tự tính **BMI** cho cả `cm` và `m`, vẽ biểu đồ biến thiên trực quan.
 
-### 5. Khoảnh khắc (Photo & Video Diary)
+### 6. Khoảnh khắc (Photo & Video Diary)
 - Đăng tối đa **10 ảnh/video HD** mỗi kỷ niệm (lưu 100% cục bộ không tốn dung lượng Cloud), xem dạng **Bình thường** hoặc **Ô lưới (3/4/5 ô)**, lọc nhanh theo **Năm (`2026`, `2025`...)** và tìm kiếm theo chú thích/ngày.
 
-### 6. Kho Lưu Trữ Cá Nhân (Hiển thị kiểu Khoảnh khắc & Thanh Phần kéo thả)
+### 7. Kho Lưu Trữ Cá Nhân (Hiển thị kiểu Khoảnh khắc & Thanh Phần kéo thả)
 - **Header / Taskbar Phần & Mục nhỏ kéo thả ngang**: Chạm để chuyển nhanh giữa *Tất cả* và từng **Phần** lớn (*Meme*, *Mẹo vặt*, *Ghi âm*, *Tài liệu*...) hoặc **Mục nhỏ** lồng nhiều cấp (`Meme › Meme Mèo`); nhấn giữ & kéo ngang để tự do sắp xếp thứ tự.
 - **Hiển thị trực tiếp như Khoảnh khắc (Feed mặc định ↔ Ô lưới 2/3 ô)**: Ảnh/GIF gốc HD hiện trực tiếp không cắt chữ, Video phát ngay trên thẻ Feed (kèm tua, lặp, tắt tiếng, toàn màn hình), Ghi âm có trình phát sóng âm trực tiếp, tệp văn bản đọc tại chỗ; toàn bộ lưu **100% nguyên gốc không nén trên bộ nhớ điện thoại (0 byte Cloud)**, hỗ trợ **Ghi âm trực tiếp AAC 192kbps**, Lưu về Thư viện/Downloads & Chia sẻ.
 
-### 7. Lịch LifeLog
+### 8. Lịch LifeLog
 - Lịch **Âm–Dương Việt Nam** động chính xác 1900–2100+, tích hợp **70+ ngày lễ Việt Nam & Quốc tế** (Ngày Văn hóa Việt Nam 24/11, Halloween 31/10, Quốc tế Nam giới 19/11...), đánh dấu sao ⭐, tự động **thu gọn** khi một ngày có quá nhiều mục (> 3 mục).
 
-### 8. Bạn bè & Nhóm Thử thách Kỷ luật
+### 9. Bạn bè & Nhóm Thử thách Kỷ luật
 - Kết bạn qua `@username` hoặc mục **Đề xuất kết bạn**, hiển thị đồng bộ **Level, khung bậc danh hiệu, chuỗi Streak & Avatar** mới nhất của bạn bè.
 - Lập **Nhóm Thử thách Kỷ luật** check-in chung hằng ngày kèm minh chứng ảnh/video **100% gốc HD**, gửi **Thư hẹn ngày** & **Gợi ý Hoạt động** 1 chạm; `shared_media` lưu dạng binary `Blob` tối ưu và **tự xóa hẳn trên Firestore khi cả 2 bên xóa thư** hoặc khi xóa nhóm.
 
-### 9. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
+### 10. Trung tâm Quản trị Admin *(chỉ hiển thị với tài khoản Admin)*
 - **Trung tâm Quản trị Admin** *(chỉ hiển thị với tài khoản Admin)*: Bảo vệ 2 lớp (UI & Cloud Firestore Rules) để phát Thông báo Hệ thống màu đỏ, mở **Bảng Quy tắc Hệ thống Toàn App (XP 7 nguồn · Khiên băng · Sao lưu · Liên hệ Admin)**, quản lý vai trò tài khoản và xử lý thư hỗ trợ người dùng.
 
-### 10. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
+### 11. Thống kê All, Hộp thư, Tìm kiếm & Cài đặt
 - **Thống kê All**: Biểu đồ 12 tháng (**Hoạt động +1 ↔ Toàn app 7 nguồn** + chi tiết từng tháng), **Nhịp điệu Tuần T2–CN & Hiệu suất Kỷ luật**, **Lịch nhiệt Cảm xúc (30 ngày)** hiển thị cảm xúc chủ đạo mỗi ngày, bảng tổng kết Hoạt động chuẩn 100% và **LifeLog Wrapped** (Sáng/Tối).
 - **Thanh tiêu đề**: Chọn ngày nhanh, Hộp thư thông báo, **Kính lúp Tìm kiếm toàn app** và Avatar mở Cài đặt.
 - **Cài đặt**: Hồ sơ Lý lịch cá nhân, Đổi Avatar/Username, Xác thực Email & Mật khẩu, Hình nền & Dark Mode, Tùy chỉnh giờ nhắc & Âm thanh phản hồi, Khóa PIN + Vân tay, **Hướng dẫn sử dụng chi tiết**, Xuất/Nhập sao lưu JSON (`Downloads/LifeLog`), Đặt lại dữ liệu (`RESET`) và thông tin Admin (`17vovanloi@gmail.com`).

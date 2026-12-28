@@ -27,6 +27,7 @@ import 'package:lifelog_app/models/permanent_note_model.dart';
 import 'package:lifelog_app/models/personal_bio_model.dart';
 import 'package:lifelog_app/models/quote_model.dart';
 import 'package:lifelog_app/models/social_model.dart';
+import 'package:lifelog_app/models/study_model.dart';
 import 'package:lifelog_app/models/vault_model.dart';
 import 'package:lifelog_app/screens/admin/admin_tab.dart';
 import 'package:lifelog_app/screens/admin/app_cms_studio_sheet.dart';
@@ -41,6 +42,7 @@ import 'package:lifelog_app/screens/settings/app_guide_sheet.dart';
 import 'package:lifelog_app/screens/settings/local_media_vault_sheet.dart';
 import 'package:lifelog_app/screens/settings/personal_bio_sheet.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
+import 'package:lifelog_app/screens/study/study_tab.dart';
 import 'package:lifelog_app/screens/vault/vault_tab.dart';
 import 'package:lifelog_app/services/app_lock_service.dart';
 import 'package:lifelog_app/services/auth_service.dart';
@@ -5550,8 +5552,6 @@ void main() {
                 required colorHex,
                 iconKey,
                 sectionId,
-                noteStyle,
-                checklistItems,
                 hasDoneCheckbox,
                 isDone,
                 mediaItems,
@@ -6520,8 +6520,8 @@ void main() {
       );
       expect(backupStatus.isOverdue, isTrue);
 
-      // 5. GlobalSearch trỏ đúng chỉ số tab mới sau khi thêm Kho Lưu Trữ (Tab 5):
-      //    Chỉ số = 3, Khoảnh khắc = 4, Kho lưu trữ = 5, Lịch = 6
+      // 5. GlobalSearch trỏ đúng chỉ số tab mới sau khi thêm Học tập (Tab 3) & Kho Lưu Trữ (Tab 6):
+      //    Học tập = 3, Chỉ số = 4, Khoảnh khắc = 5, Kho lưu trữ = 6, Lịch = 7
       final searchHits = runGlobalAppSearch(
         query: 'Kỷ niệm đặc biệt',
         journalEntries: const [],
@@ -6561,15 +6561,15 @@ void main() {
         ],
       );
       expect(
-        searchHits.any((h) => h.id == 'metric_mt1' && h.targetTabIndex == 3),
+        searchHits.any((h) => h.id == 'metric_mt1' && h.targetTabIndex == 4),
         isTrue,
       );
       expect(
-        searchHits.any((h) => h.id == 'moment_m1' && h.targetTabIndex == 4),
+        searchHits.any((h) => h.id == 'moment_m1' && h.targetTabIndex == 5),
         isTrue,
       );
       expect(
-        searchHits.any((h) => h.id == 'cal_ev1' && h.targetTabIndex == 6),
+        searchHits.any((h) => h.id == 'cal_ev1' && h.targetTabIndex == 7),
         isTrue,
       );
     },
@@ -6646,10 +6646,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(savedRules?.xpPerTodo, 11);
 
-      // 3. Hướng dẫn không còn mục Học Tiếng Đức
+      // 3. Hướng dẫn hiển thị mục Học tập & Album Từ vựng mới
       await tester.tap(find.text('Mở Hướng dẫn'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Tiếng Đức'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.textContaining('Học tập & Album Từ vựng'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Học tập & Album Từ vựng'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
     },
@@ -6887,7 +6893,7 @@ void main() {
       expect(memeStats.totalBytes, 2048 + txtBytes.length);
       expect(svc.snapshot.itemsInSubtree(memeFolder.id).length, 2);
 
-      // 4. GlobalSearch lập chỉ mục cả Thư mục lẫn Tệp Kho Lưu Trữ trỏ đúng Tab 5 & folderId
+      // 4. GlobalSearch lập chỉ mục cả Thư mục lẫn Tệp Kho Lưu Trữ trỏ đúng Tab 6 & folderId
       final vaultHits = runGlobalAppSearch(
         query: 'Mèo nhảy múa',
         journalEntries: const [],
@@ -6909,7 +6915,7 @@ void main() {
           (h) =>
               h.id == 'vault_item_${vidItem.id}' &&
               h.category == SearchResultCategory.vault &&
-              h.targetTabIndex == 5 &&
+              h.targetTabIndex == 6 &&
               h.targetVaultFolderId == catSub.id,
         ),
         isTrue,
@@ -7075,23 +7081,14 @@ void main() {
           plans.firstWhere((p) => p.id == NotificationService.idStreak23hToday);
       expect(streakPlan.body, contains('2/4'));
 
-      // BackupService giữ trọn cấu hình ẩn/hiện phần & kiểu Ghi chú chung
+      // BackupService giữ trọn cấu hình ẩn/hiện phần Ghi chú Vĩnh viễn
       final encoded = BackupService.encodePayload(
         exportedAtIso: '2026-12-28T16:00:00Z',
         collections: const {},
         hiddenPermanentNoteSectionIds: const {'sec_private'},
-        hiddenLifeGoalSectionIds: {
-          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm),
-        },
-        generalNoteDefaultStyle: PermanentNoteStyle.draft.firestoreValue,
       );
       final decoded = BackupService.decodePayload(encoded);
       expect(decoded.hiddenPermanentNoteSectionIds, {'sec_private'});
-      expect(
-        decoded.hiddenLifeGoalSectionIds,
-        {LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm)},
-      );
-      expect(decoded.generalNoteDefaultStyle, 'DRAFT');
 
       // XpStreakCard + DailyRitualCard hiện đúng 2/4 Khiên băng & (+25 XP)
       await tester.pumpWidget(
@@ -7133,45 +7130,33 @@ void main() {
   );
 
   testWidgets(
-    'JournalTab hides/shows sections from Tất cả (1–3 năm) & Mọi phần, and supports versatile Permanent Note styles (Checklist/Draft/Reference) + optional Done tick',
+    'JournalTab keeps header Eye hide/show for Permanent Notes, removes note styles/inline quick buttons and Life Goal hide/show, while keeping optional Done tick in detail',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       tester.view.physicalSize = const Size(1080, 2280);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.reset);
 
-      Set<String> hiddenLife = const <String>{};
       Set<String> hiddenNotes = const <String>{};
       bool? lastDoneToggled;
-      List<NoteChecklistItem>? lastChecklistSaved;
-      PermanentNoteStyle? lastSectionStyleSaved;
 
-      const secChecklist = PermanentNoteSectionModel(
+      const secTravel = PermanentNoteSectionModel(
         id: 'sec_travel',
         title: 'Du lịch',
         colorHex: '#0284C7',
-        defaultStyle: PermanentNoteStyle.checklist,
       );
-      const noteChecklist = PermanentNoteModel(
-        id: 'n_chk',
+      const noteTravel = PermanentNoteModel(
+        id: 'n_travel',
         title: 'Đồ mang đi Đà Lạt',
-        content: '',
+        content: 'Áo khoác ấm và sạc dự phòng',
         colorHex: '#0284C7',
         sectionId: 'sec_travel',
-        noteStyle: PermanentNoteStyle.checklist,
-        checklistItems: [
-          NoteChecklistItem(id: 'c1', title: 'Áo khoác ấm', isDone: false),
-          NoteChecklistItem(id: 'c2', title: 'Sạc dự phòng', isDone: true),
-        ],
-        hasDoneCheckbox: true,
-        isDone: false,
       );
-      const noteDraftGeneral = PermanentNoteModel(
-        id: 'n_draft',
+      const noteGeneralDone = PermanentNoteModel(
+        id: 'n_done',
         title: 'Ý tưởng kịch bản mới',
         content: 'Nháp nhanh đoạn mở đầu',
         colorHex: '#F59E0B',
-        noteStyle: PermanentNoteStyle.draft,
         hasDoneCheckbox: true,
         isDone: false,
       );
@@ -7199,8 +7184,8 @@ void main() {
               selectedDate: '2026-12-28',
               journalEntries: const [],
               futureLetters: const [],
-              permanentNoteSections: const [secChecklist],
-              permanentNotes: const [noteDraftGeneral, noteChecklist],
+              permanentNoteSections: const [secTravel],
+              permanentNotes: const [noteGeneralDone, noteTravel],
               lifeGoals: lifeGoals,
               xpPerLifeGoal: 80,
               onAddJournalEntry: ({
@@ -7228,15 +7213,10 @@ void main() {
               onArchiveFutureLetter: (_, _) async {},
               onDeleteFutureLetter: (_) async {},
               onOpenMailbox: () {},
-              onSaveHiddenLifeGoalSectionIds: (ids) async => hiddenLife = ids,
               onSaveHiddenPermanentNoteSectionIds: (ids) async =>
                   hiddenNotes = ids,
-              onSetPermanentNoteSectionStyle: (_, style) async =>
-                  lastSectionStyleSaved = style,
               onTogglePermanentNoteDone: (_, done) async =>
                   lastDoneToggled = done,
-              onUpdatePermanentNoteChecklist: (_, items) async =>
-                  lastChecklistSaved = items,
               onCreateLifeGoal: ({
                 required title,
                 note,
@@ -7262,39 +7242,37 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Ghi chú Vĩnh viễn: Ghi chú nháp có dấu tick Done hiện ở Ghi chú chung; bấm tick Done trực tiếp
+      // 1. Ghi chú Vĩnh viễn: KHÔNG còn 3 nút rườm rà (Kiểu / Ẩn khỏi Mọi phần / Kèm tick Done)
       await tester.scrollUntilVisible(
         find.text('Ý tưởng kịch bản mới'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Ý tưởng kịch bản mới'), findsOneWidget);
-      expect(find.text('Bản nháp'), findsOneWidget);
+      expect(find.textContaining('Kiểu:'), findsNothing);
+      expect(find.text('Ẩn khỏi Mọi phần'), findsNothing);
+      expect(find.text('Kèm tick Done'), findsNothing);
+
+      // Ghi chú có bật Done vẫn tick được trực tiếp
       await tester.tap(find.byTooltip('Đánh dấu Done').first);
       await tester.pumpAndSettle();
       expect(lastDoneToggled, isTrue);
 
-      // 2. Chuyển sang phần "Du lịch" (kiểu Danh sách) -> hiện checklist trực tiếp, tick 1 mục & ẩn khỏi Mọi phần
-      await tester.ensureVisible(find.text('Du lịch'));
+      // 2. Nút con mắt trên thanh tiêu đề Ghi chú Vĩnh viễn vẫn mở bảng Ẩn/Hiện phần khỏi "Mọi phần"
+      final eyeBtn = find.byTooltip('Ẩn / hiện phần trong Mọi phần');
+      expect(eyeBtn, findsOneWidget);
+      await tester.ensureVisible(eyeBtn);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Du lịch'));
+      await tester.tap(eyeBtn);
       await tester.pumpAndSettle();
-      expect(find.text('Kiểu: Danh sách'), findsOneWidget);
-      await tester.ensureVisible(find.text('Áo khoác ấm'));
-      await tester.pumpAndSettle();
-      expect(find.text('Áo khoác ấm'), findsOneWidget);
-      await tester.tap(find.text('Áo khoác ấm'));
-      await tester.pumpAndSettle();
-      expect(lastChecklistSaved, isNotNull);
-      expect(lastChecklistSaved!.first.isDone, isTrue);
-
-      // Ẩn phần "Du lịch" khỏi "Mọi phần" -> bật "Mọi phần" chỉ hiện Ghi chú chung, KHÔNG hiện "Đồ mang đi Đà Lạt"
-      await tester.ensureVisible(find.text('Ẩn khỏi Mọi phần'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ẩn khỏi Mọi phần'));
+      expect(find.text('Ẩn / Hiện phần trong Mọi phần'), findsOneWidget);
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Du lịch'));
       await tester.pumpAndSettle();
       expect(hiddenNotes.contains('sec_travel'), isTrue);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      // Bật "Mọi phần" -> phần "Du lịch" đang bị ẩn khỏi "Mọi phần", chỉ hiện Ghi chú chung
       await tester.ensureVisible(find.text('Mọi phần'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mọi phần'));
@@ -7306,22 +7284,23 @@ void main() {
         findsOneWidget,
       );
 
-      // Đổi nhanh kiểu phần "Du lịch" sang "Bản nháp"
-      await tester.ensureVisible(find.text('Kiểu: Danh sách'));
+      // Bấm trực tiếp vào tab "Du lịch" -> vẫn thấy ghi chú bên trong
+      await tester.ensureVisible(find.text('Mọi phần'));
+      await tester.tap(find.text('Mọi phần'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kiểu: Danh sách'));
+      await tester.ensureVisible(find.text('Du lịch'));
+      await tester.tap(find.text('Du lịch'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Bản nháp').last);
-      await tester.pumpAndSettle();
-      expect(lastSectionStyleSaved, PermanentNoteStyle.draft);
+      expect(find.text('Đồ mang đi Đà Lạt'), findsOneWidget);
 
-      // 3. Mục tiêu: Mặc định tab "Tất cả" hiện cả 2 mục tiêu; bấm vào "1–3 năm" -> bấm "Ẩn phần này khỏi \"Tất cả\""
+      // 3. Mục tiêu: Đã xóa hoàn toàn nút con mắt ẩn/hiện & nút Ẩn phần khỏi "Tất cả"
       await tester.scrollUntilVisible(
         find.text('Mua xe máy mới trong 1-3 năm'),
         350,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Ẩn / hiện phần trong Tất cả'), findsNothing);
       expect(find.text('Đọc 12 cuốn sách'), findsOneWidget);
       expect(find.text('Mua xe máy mới trong 1-3 năm'), findsOneWidget);
 
@@ -7329,41 +7308,426 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('1–3 năm'));
       await tester.pumpAndSettle();
+      expect(find.text('Ẩn phần này khỏi "Tất cả"'), findsNothing);
       expect(find.text('Mua xe máy mới trong 1-3 năm'), findsOneWidget);
-      await tester.ensureVisible(find.text('Ẩn phần này khỏi "Tất cả"'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Ẩn phần này khỏi "Tất cả"'));
-      await tester.pumpAndSettle();
+    },
+  );
+
+  test(
+    'Study models: German article parsing, SRS progression, 4-tier Smart Quiz distractors, Matching rounds & Bulk Paste parser',
+    () {
+      // 1. Tách mạo từ tiếng Đức tự động & định dạng hiển thị không lặp
+      final parsedNoun = GermanArticle.extractLeading('der Apfel');
+      expect(parsedNoun.article, GermanArticle.der);
+      expect(parsedNoun.word, 'Apfel');
+
+      final c1 = const StudyCardModel(
+        id: 'c1',
+        deckId: 'd_de_1',
+        front: 'Apfel',
+        meaningVi: 'Quả táo',
+        meaningEn: 'Apple',
+        article: 'der',
+        partOfSpeech: 'Danh từ',
+        extraForms: 'die Äpfel',
+      );
+      expect(c1.displayFront, 'der Apfel');
+      expect(c1.plainFrontWithoutArticle, 'Apfel');
+      expect(c1.spokenFront, 'der Apfel');
+
+      // 2. Tiến trình SRS (Good -> 1d -> 3d -> 7d, Forgot -> reset mastery=0)
+      final now = DateTime(2026, 12, 28, 10, 0);
+      final afterGood1 = c1.applyReviewOutcome(StudyReviewRating.good, now: now);
+      expect(afterGood1.masteryLevel, 1);
+      expect(afterGood1.correctStreak, 1);
+      expect(afterGood1.nextReviewAt, now.add(const Duration(days: 1)));
+
+      final afterGood2 =
+          afterGood1.applyReviewOutcome(StudyReviewRating.good, now: now);
+      expect(afterGood2.masteryLevel, 2);
+      expect(afterGood2.correctStreak, 2);
+      expect(afterGood2.nextReviewAt, now.add(const Duration(days: 3)));
+
+      final afterForgot =
+          afterGood2.applyReviewOutcome(StudyReviewRating.forgot, now: now);
+      expect(afterForgot.masteryLevel, 0);
+      expect(afterForgot.correctStreak, 0);
+      expect(afterForgot.wrongCount, 1);
+
+      // 3. Trắc nghiệm 4 đáp án thông minh: Album chỉ có 2 từ -> mượn từ Album khác cùng loại (Tầng 3)
+      final c2 = const StudyCardModel(
+        id: 'c2',
+        deckId: 'd_de_1',
+        front: 'Tisch',
+        meaningVi: 'Cái bàn',
+        meaningEn: 'Table',
+        article: 'der',
+        partOfSpeech: 'Danh từ',
+      );
+      final c3Ext = const StudyCardModel(
+        id: 'c3',
+        deckId: 'd_de_2',
+        front: 'Buch',
+        meaningVi: 'Quyển sách',
+        meaningEn: 'Book',
+        article: 'das',
+        partOfSpeech: 'Danh từ',
+      );
+      final c4Ext = const StudyCardModel(
+        id: 'c4',
+        deckId: 'd_de_2',
+        front: 'Schule',
+        meaningVi: 'Trường học',
+        meaningEn: 'School',
+        article: 'die',
+        partOfSpeech: 'Danh từ',
+      );
+
+      final quizBorrowed = StudyQuizEngine.buildQuestions(
+        targetCards: [c1],
+        deckPoolCards: [c1, c2],
+        sameTypePoolCards: [c1, c2, c3Ext, c4Ext],
+        direction: StudyQuizDirection.frontToVi,
+        random: math.Random(42),
+      );
+      expect(quizBorrowed.length, 1);
+      expect(quizBorrowed.first.options.length, 4);
+      expect(quizBorrowed.first.borrowedFromOtherDecks, isTrue);
+      expect(quizBorrowed.first.correctOption, 'Quả táo');
+      expect(quizBorrowed.first.options.toSet().length, 4);
+
+      // 4. Chế độ đặc sản Mạo từ der/die/das hoạt động ngay cả khi chỉ có 1 danh từ!
+      final articleQuiz = StudyQuizEngine.buildQuestions(
+        targetCards: [c1],
+        deckPoolCards: [c1],
+        direction: StudyQuizDirection.germanArticle,
+        random: math.Random(7),
+      );
+      expect(articleQuiz.length, 1);
+      expect(articleQuiz.first.options, ['der', 'die', 'das']);
+      expect(articleQuiz.first.prompt, 'Apfel');
+      expect(articleQuiz.first.correctOption, 'der');
+
+      // 5. Chia vòng Nối từ cân bằng (8 thẻ -> 2 vòng × 4 cặp thay vì 5 + 3)
+      final eightCards = List<StudyCardModel>.generate(
+        8,
+        (i) => StudyCardModel(
+          id: 'm_$i',
+          deckId: 'd_de_1',
+          front: 'Wort$i',
+          meaningVi: 'Nghĩa $i',
+          meaningEn: 'Word $i',
+        ),
+      );
+      final rounds = StudyMatchingEngine.buildRounds(
+        cards: eightCards,
+        maxPairsPerRound: 5,
+        random: math.Random(3),
+      );
+      expect(rounds.length, 2);
+      expect(rounds[0].leftTiles.length, 4);
+      expect(rounds[1].leftTiles.length, 4);
+
+      // 6. Bulk Paste Parser: tự tách mạo từ, gắn nhãn Danh từ & nhận cột 7 nghĩa ví dụ
+      final bulk = StudyBulkImportParser.parse(
+        'der Apfel | Quả táo | Apple | | die Äpfel | Ich esse einen Apfel. | Tôi ăn một quả táo.\n'
+        'verstehen | Hiểu | Understand | Động từ\n'
+        'dòng thiếu dấu ngăn cách',
+        deckType: StudyDeckType.german,
+      );
+      expect(bulk.drafts.length, 2);
+      expect(bulk.skippedLines, 1);
+      expect(bulk.drafts.first.article, 'der');
+      expect(bulk.drafts.first.front, 'Apfel');
+      expect(bulk.drafts.first.partOfSpeech, 'Danh từ');
+      expect(bulk.drafts.first.meaningEn, 'Apple');
+      expect(bulk.drafts.first.example, 'Ich esse einen Apfel.');
+      expect(bulk.drafts.first.exampleVi, 'Tôi ăn một quả táo.');
+      expect(bulk.drafts[1].article, isNull);
+      expect(bulk.drafts[1].partOfSpeech, 'Động từ');
+
+      // 6b. Kiểm tra phân loại trạng thái Đã thuộc / Hơi quên / Chưa nhớ qua lastRating
+      final cardKnown = c1.applyReviewOutcome(StudyReviewRating.good);
+      final cardHard = c1.applyReviewOutcome(StudyReviewRating.hard);
+      final cardForgot = c1.applyReviewOutcome(StudyReviewRating.forgot);
+      expect(cardKnown.isKnown, isTrue);
+      expect(cardHard.isHard, isTrue);
+      expect(cardForgot.isForgot, isTrue);
+
+      // 7. GlobalSearch lập chỉ mục Học tập trỏ đúng Tab 3 & deckId
+      final deck = const StudyDeckModel(
+        id: 'd_de_1',
+        title: 'Tiếng Đức A1 · Đồ ăn',
+        deckType: StudyDeckType.german,
+      );
+      final studyHits = runGlobalAppSearch(
+        query: 'Quả táo',
+        journalEntries: const [],
+        permanentNotes: const [],
+        permanentNoteSections: const [],
+        moments: const [],
+        lifeGoals: const [],
+        futureLetters: const [],
+        goals: const [],
+        todos: const [],
+        activities: const [],
+        counters: const [],
+        metrics: const [],
+        calendarEvents: const [],
+        studyDecks: [deck],
+        studyCards: [c1],
+      );
       expect(
-        hiddenLife.contains(
-          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm),
+        studyHits.any(
+          (h) =>
+              h.id == 'study_card_c1' &&
+              h.category == SearchResultCategory.study &&
+              h.targetTabIndex == 3 &&
+              h.targetStudyDeckId == 'd_de_1',
         ),
         isTrue,
       );
-      // Vẫn thấy mục tiêu khi đang ở trong "1–3 năm"
-      expect(find.text('Mua xe máy mới trong 1-3 năm'), findsOneWidget);
+    },
+  );
 
-      // Quay ra tab "Tất cả" của Mục tiêu -> mục tiêu 1-3 năm đã ẩn hoàn toàn, còn mục Trong năm
-      final lifeTabsScrollable = find
-          .ancestor(
-            of: find.text('1–3 năm'),
-            matching: find.byType(Scrollable),
-          )
-          .first;
+  testWidgets(
+    'StudyTab renders German + multi-topic albums, launches Flashcard / 4-option Quiz / Matching & Bulk Paste',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+
+      final decks = <StudyDeckModel>[
+        const StudyDeckModel(
+          id: 'd_de',
+          title: 'Tiếng Đức A1',
+          deckType: StudyDeckType.german,
+          groupName: 'Tiếng Đức',
+          colorHex: '#475569',
+          iconKey: 'study',
+        ),
+        const StudyDeckModel(
+          id: 'd_it',
+          title: 'Java Core',
+          deckType: StudyDeckType.general,
+          groupName: 'Lập trình',
+          colorHex: '#7E4B8B',
+          iconKey: 'code',
+        ),
+      ];
+      final cards = <StudyCardModel>[
+        const StudyCardModel(
+          id: 'c1',
+          deckId: 'd_de',
+          front: 'Apfel',
+          meaningVi: 'Quả táo',
+          meaningEn: 'Apple',
+          article: 'der',
+          partOfSpeech: 'Danh từ',
+          example: 'Ich esse einen Apfel.',
+          exampleVi: 'Tôi ăn một quả táo.',
+          lastRating: StudyReviewRating.good,
+          masteryLevel: 2,
+        ),
+        const StudyCardModel(
+          id: 'c2',
+          deckId: 'd_de',
+          front: 'Schule',
+          meaningVi: 'Trường học',
+          meaningEn: 'School',
+          article: 'die',
+          partOfSpeech: 'Danh từ',
+          lastRating: StudyReviewRating.hard,
+          masteryLevel: 1,
+        ),
+        const StudyCardModel(
+          id: 'c3',
+          deckId: 'd_de',
+          front: 'Buch',
+          meaningVi: 'Quyển sách',
+          meaningEn: 'Book',
+          article: 'das',
+          partOfSpeech: 'Danh từ',
+          lastRating: StudyReviewRating.forgot,
+          wrongCount: 1,
+        ),
+        const StudyCardModel(
+          id: 'c4',
+          deckId: 'd_de',
+          front: 'Wasser',
+          meaningVi: 'Nước uống',
+          meaningEn: 'Water',
+          article: 'das',
+          partOfSpeech: 'Danh từ',
+        ),
+        const StudyCardModel(
+          id: 'c5',
+          deckId: 'd_de',
+          front: 'Tisch',
+          meaningVi: 'Cái bàn',
+          meaningEn: 'Table',
+          article: 'der',
+          partOfSpeech: 'Danh từ',
+        ),
+        const StudyCardModel(
+          id: 'c6',
+          deckId: 'd_de',
+          front: 'Stuhl',
+          meaningVi: 'Cái ghế',
+          meaningEn: 'Chair',
+          article: 'der',
+          partOfSpeech: 'Danh từ',
+        ),
+        const StudyCardModel(
+          id: 'c7',
+          deckId: 'd_de',
+          front: 'Haus',
+          meaningVi: 'Ngôi nhà',
+          meaningEn: 'House',
+          article: 'das',
+          partOfSpeech: 'Danh từ',
+        ),
+      ];
+
+      StudyReviewRating? recordedRating;
+      int batchAdded = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: StudyTab(
+              decks: decks,
+              cards: cards,
+              onCreateDeck: ({
+                required title,
+                description,
+                required deckType,
+                groupName,
+                required colorHex,
+                iconKey,
+                ttsLanguageTag,
+              }) async =>
+                  'd_new',
+              onUpdateDeck: ({
+                required deckId,
+                required title,
+                description,
+                required deckType,
+                groupName,
+                required colorHex,
+                iconKey,
+                ttsLanguageTag,
+              }) async {},
+              onReorderDecks: (_) async {},
+              onDeleteDeck: (_) async {},
+              onCreateCard: ({
+                required deckId,
+                required front,
+                required meaningVi,
+                meaningEn,
+                article,
+                partOfSpeech,
+                extraForms,
+                example,
+                exampleVi,
+                note,
+                customDistractors = const [],
+              }) async {},
+              onCreateCardsBatch: ({
+                required deckId,
+                required drafts,
+              }) async {
+                batchAdded = drafts.length;
+                return drafts.length;
+              },
+              onUpdateCard: ({
+                required cardId,
+                required deckId,
+                required front,
+                required meaningVi,
+                meaningEn,
+                article,
+                partOfSpeech,
+                extraForms,
+                example,
+                exampleVi,
+                note,
+                customDistractors = const [],
+              }) async {},
+              onToggleCardStarred: (_, _) async {},
+              onRecordCardReview: (_, rating) async => recordedRating = rating,
+              onResetDeckProgress: (_) async {},
+              onDeleteCard: (_) async {},
+              onSpeak: (_, _) async => true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Hiện tiêu đề Học tập & Từ vựng, các phạm vi Đã thuộc / Hơi quên / Chưa nhớ & nút thu gọn Album dài (>6 thẻ)
+      expect(find.text('Học tập & Từ vựng'), findsOneWidget);
+      expect(find.text('Tiếng Đức A1'), findsWidgets);
+      expect(find.text('Đã thuộc (1)'), findsOneWidget);
+      expect(find.text('Hơi quên (1)'), findsOneWidget);
+      expect(find.text('Chưa nhớ (1)'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('life_tab___all__')),
-        -150,
-        scrollable: lifeTabsScrollable,
+        find.text('Xem thêm 1 thẻ (6/7)'),
+        300,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('life_tab___all__')));
+      expect(find.text('Xem thêm 1 thẻ (6/7)'), findsOneWidget);
+      await tester.tap(find.text('Xem thêm 1 thẻ (6/7)'));
       await tester.pumpAndSettle();
-      expect(find.text('Đọc 12 cuốn sách'), findsOneWidget);
-      expect(find.text('Mua xe máy mới trong 1-3 năm'), findsNothing);
-      expect(
-        find.textContaining('Đang ẩn 1 phần (1 mục tiêu) khỏi "Tất cả"'),
-        findsOneWidget,
+      expect(find.textContaining('Thu gọn bớt'), findsOneWidget);
+
+      // 2. Cuộn lên bấm Flashcard -> hiện nút gọn "Lật thẻ" -> bấm "Đã thuộc"
+      await tester.scrollUntilVisible(
+        find.text('Flashcard'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Flashcard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lật thẻ'), findsOneWidget);
+      await tester.tap(find.text('Lật thẻ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã thuộc'), findsWidgets);
+      await tester.tap(find.text('Đã thuộc').last);
+      await tester.pumpAndSettle();
+      expect(recordedRating, StudyReviewRating.good);
+
+      // 3. Chuyển sang Trắc nghiệm ngay trong phiên -> hiện đủ 4 đáp án A/B/C/D & chế độ Mạo từ der/die/das
+      await tester.tap(find.text('Trắc nghiệm').last);
+      await tester.pumpAndSettle();
+      expect(find.text('A'), findsOneWidget);
+      expect(find.text('B'), findsOneWidget);
+      expect(find.text('C'), findsOneWidget);
+      expect(find.text('D'), findsOneWidget);
+      expect(find.text('Mạo từ der / die / das'), findsOneWidget);
+
+      // 4. Chuyển sang Nối từ -> hiện bảng ghép cặp Vòng 1/2 (7 thẻ -> chia đều 4 + 3)
+      await tester.tap(find.text('Nối từ').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Vòng 1/2'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng phiên ôn tập'));
+      await tester.pumpAndSettle();
+
+      // 5. Mở Dán loạt -> nhập 2 dòng -> thêm hàng loạt
+      await tester.tap(find.text('Dán loạt'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).last,
+        'der Hund | Con chó | Dog | Danh từ | die Hunde | Der Hund bellt. | Con chó đang sủa.\ndie Katze | Con mèo | Cat',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nhận diện 2 thẻ hợp lệ'), findsOneWidget);
+      await tester.tap(find.textContaining('Thêm 2 thẻ'));
+      await tester.pumpAndSettle();
+      expect(batchAdded, 2);
     },
   );
 }

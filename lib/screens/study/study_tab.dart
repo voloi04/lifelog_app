@@ -1,0 +1,3997 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/constants/visual_icons.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/date_utils.dart';
+import '../../models/study_model.dart';
+import '../../services/device_bridge_service.dart';
+import '../../widgets/color_picker_row.dart';
+import '../../widgets/global_search_sheet.dart'
+    show foldVietnameseSearch, matchesExactSearchPhrase;
+import '../../widgets/premium_ui.dart';
+import 'study_session_sheet.dart';
+
+/// Màu chủ đạo Xám Graphite / Slate cho trang Học tập, kết hợp bảng màu nút bấm nghệ thuật (tránh xanh dương đại trà).
+const Color kStudyAccent = Color(0xFF475569);
+const Color _kStudySlateDeep = Color(0xFF334155);
+const Color _kStudyTerracotta = Color(0xFFC85A32);
+const Color _kStudyPlum = Color(0xFF7E4B8B);
+const Color _kStudySage = Color(0xFF3B7A57);
+const Color _kStudyOchre = Color(0xFFB97A1A);
+const Color _kStudyCrimson = Color(0xFFBE3B4F);
+
+enum _StudyCardFilter {
+  all,
+  dueOrWeak,
+  known,
+  hard,
+  forgot,
+  starred,
+  hasEnglish,
+  der,
+  die,
+  das,
+}
+
+enum _StudyCardSort {
+  random('Ngẫu nhiên'),
+  newest('Mới thêm'),
+  weakFirst('Chưa thuộc trước'),
+  wrongFirst('Hay sai trước'),
+  starredFirst('Sao ưu tiên'),
+  alphaAsc('A → Z');
+
+  const _StudyCardSort(this.label);
+  final String label;
+}
+
+enum _StudySessionScope { all, needReview, known, hard, forgot, starred }
+
+/// Trang Học tập & Album Từ vựng (Tiếng Đức làm trung tâm + hỗ trợ Ngoại ngữ khác & Đa chủ đề):
+/// - Quản lý cuốn Album phân loại (Tiếng Đức / Ngoại ngữ / Đa chủ đề), kéo-thả sắp xếp, nhóm chủ đề.
+/// - Thêm thẻ từ vựng chi tiết (mạo từ der/die/das màu chuẩn, nghĩa Việt, nghĩa Anh, từ loại, số nhiều/chia động từ, ví dụ, mẹo nhớ, bẫy trắc nghiệm) + dán hàng loạt (Bulk Paste).
+/// - 3 chế độ ôn tập cốt lõi: Flashcard lật 3D + TTS phát âm, Trắc nghiệm 4 đáp án thông minh (+ đố mạo từ der/die/das), Nối từ theo vòng.
+class StudyTab extends StatefulWidget {
+  const StudyTab({
+    super.key,
+    required this.decks,
+    required this.cards,
+    this.focusDeckId,
+    this.focusVersion = 0,
+    required this.onCreateDeck,
+    required this.onUpdateDeck,
+    required this.onReorderDecks,
+    required this.onDeleteDeck,
+    required this.onCreateCard,
+    required this.onCreateCardsBatch,
+    required this.onUpdateCard,
+    required this.onToggleCardStarred,
+    required this.onRecordCardReview,
+    required this.onResetDeckProgress,
+    required this.onDeleteCard,
+    this.onSpeak,
+  });
+
+  final List<StudyDeckModel> decks;
+  final List<StudyCardModel> cards;
+  final String? focusDeckId;
+  final int focusVersion;
+
+  final Future<String?> Function({
+    required String title,
+    String? description,
+    required StudyDeckType deckType,
+    String? groupName,
+    required String colorHex,
+    String? iconKey,
+    String? ttsLanguageTag,
+  }) onCreateDeck;
+
+  final Future<void> Function({
+    required String deckId,
+    required String title,
+    String? description,
+    required StudyDeckType deckType,
+    String? groupName,
+    required String colorHex,
+    String? iconKey,
+    String? ttsLanguageTag,
+  }) onUpdateDeck;
+
+  final Future<void> Function(List<String> orderedIds) onReorderDecks;
+  final Future<void> Function(StudyDeckModel deck) onDeleteDeck;
+
+  final Future<void> Function({
+    required String deckId,
+    required String front,
+    required String meaningVi,
+    String? meaningEn,
+    String? article,
+    String? partOfSpeech,
+    String? extraForms,
+    String? example,
+    String? exampleVi,
+    String? note,
+    List<String> customDistractors,
+  }) onCreateCard;
+
+  final Future<int> Function({
+    required String deckId,
+    required List<StudyBulkCardDraft> drafts,
+  }) onCreateCardsBatch;
+
+  final Future<void> Function({
+    required String cardId,
+    required String deckId,
+    required String front,
+    required String meaningVi,
+    String? meaningEn,
+    String? article,
+    String? partOfSpeech,
+    String? extraForms,
+    String? example,
+    String? exampleVi,
+    String? note,
+    List<String> customDistractors,
+  }) onUpdateCard;
+
+  final Future<void> Function(String cardId, bool starred) onToggleCardStarred;
+  final Future<void> Function(StudyCardModel card, StudyReviewRating rating)
+      onRecordCardReview;
+  final Future<void> Function(String deckId) onResetDeckProgress;
+  final Future<void> Function(StudyCardModel card) onDeleteCard;
+  final Future<bool> Function(String text, String languageTag)? onSpeak;
+
+  @override
+  State<StudyTab> createState() => _StudyTabState();
+}
+
+class _StudyTabState extends State<StudyTab> {
+  static const int _kCollapsedCardLimit = 6;
+
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  StudyDeckType? _typeFilter;
+  String? _groupFilter;
+  String? _selectedDeckId; // null = Tất cả Album (trong bộ lọc hiện tại)
+  final Set<String> _mergedDeckIds = <String>{}; // Ôn gộp nhiều Album tùy chọn
+
+  _StudySessionScope _sessionScope = _StudySessionScope.all;
+  _StudyCardFilter _cardFilter = _StudyCardFilter.all;
+  _StudyCardSort _cardSort = _StudyCardSort.random;
+  int _randomSeed = DateTime.now().millisecondsSinceEpoch;
+  bool _cardsExpanded = false;
+
+  final Map<String, bool> _localStarOverrides = <String, bool>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _applyFocusDeck(widget.focusDeckId);
+  }
+
+  @override
+  void didUpdateWidget(covariant StudyTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusVersion != oldWidget.focusVersion &&
+        widget.focusDeckId != null) {
+      _applyFocusDeck(widget.focusDeckId);
+    }
+    if (_selectedDeckId != null &&
+        !widget.decks.any((d) => d.id == _selectedDeckId)) {
+      _selectedDeckId = null;
+    }
+    _mergedDeckIds.removeWhere((id) => !widget.decks.any((d) => d.id == id));
+    if (_localStarOverrides.isNotEmpty) {
+      final byId = <String, StudyCardModel>{
+        for (final c in widget.cards) c.id: c,
+      };
+      _localStarOverrides.removeWhere((id, localStar) {
+        final remote = byId[id];
+        return remote == null || remote.isStarred == localStar;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyFocusDeck(String? deckId) {
+    final clean = (deckId ?? '').trim();
+    if (clean.isEmpty) return;
+    if (widget.decks.any((d) => d.id == clean)) {
+      _selectedDeckId = clean;
+      _typeFilter = null;
+      _groupFilter = null;
+      _mergedDeckIds.clear();
+    }
+  }
+
+  StudyDeckModel? _findDeckById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final d in widget.decks) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  bool _isCardStarred(StudyCardModel card) =>
+      _localStarOverrides[card.id] ?? card.isStarred;
+
+  Future<void> _handleToggleStar(StudyCardModel card, [bool? explicit]) async {
+    HapticFeedback.selectionClick();
+    final next = explicit ?? !_isCardStarred(card);
+    setState(() => _localStarOverrides[card.id] = next);
+    await widget.onToggleCardStarred(card.id, next);
+  }
+
+  Future<void> _speakCard(StudyCardModel card, {String? overrideLocale}) async {
+    final deck = _findDeckById(card.deckId);
+    final locale = overrideLocale ?? deck?.effectiveTtsLocale ?? 'de-DE';
+    final text = overrideLocale == 'en-US' ? card.trimmedMeaningEn : card.spokenFront;
+    if (text.trim().isEmpty) return;
+    HapticFeedback.selectionClick();
+    if (widget.onSpeak != null) {
+      await widget.onSpeak!(text, locale);
+      return;
+    }
+    await DeviceBridgeService.instance.speakText(
+      text,
+      speechRate: locale.startsWith('de') ? 0.88 : 0.92,
+      languageTag: locale,
+    );
+  }
+
+  void _launchSession(
+    StudySessionMode mode, {
+    required List<StudyCardModel> scopeCards,
+    required List<StudyCardModel> deckPoolCards,
+    required StudyDeckModel? activeDeck,
+  }) {
+    if (scopeCards.isEmpty) {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Chưa có thẻ phù hợp trong phạm vi ôn hiện tại.',
+        accent: AppTheme.accentWarm,
+      );
+      return;
+    }
+
+    final primaryType = activeDeck?.deckType ??
+        _typeFilter ??
+        _findDeckById(scopeCards.first.deckId)?.deckType ??
+        StudyDeckType.german;
+    final ttsLocale = activeDeck?.effectiveTtsLocale ??
+        _findDeckById(scopeCards.first.deckId)?.effectiveTtsLocale ??
+        primaryType.defaultTtsLocale;
+    final accent = activeDeck != null
+        ? colorFromHex(activeDeck.colorHex)
+        : primaryType.color;
+
+    // Kho thẻ cùng loại chủ đề trên toàn bộ các Album khác (dùng cho Tầng 3 Smart Quiz 4 đáp án)
+    final sameTypeDeckIds = <String>{
+      for (final d in widget.decks)
+        if (d.deckType == primaryType) d.id,
+    };
+    final sameTypePool = widget.cards
+        .where((c) => sameTypeDeckIds.contains(c.deckId))
+        .toList();
+
+    final title = activeDeck != null
+        ? activeDeck.title
+        : (_mergedDeckIds.isNotEmpty
+            ? 'Ôn gộp ${_mergedDeckIds.length} Album'
+            : (_typeFilter != null
+                ? 'Tất cả ${_typeFilter!.label}'
+                : 'Tất cả Album'));
+
+    showStudySessionSheet(
+      context: context,
+      mode: mode,
+      sessionTitle: title,
+      accent: accent,
+      primaryDeckType: primaryType,
+      ttsLanguageTag: ttsLocale,
+      targetCards: scopeCards,
+      deckPoolCards: deckPoolCards,
+      sameTypePoolCards: sameTypePool,
+      onRecordReview: widget.onRecordCardReview,
+      onToggleStarred: (card, starred) => _handleToggleStar(card, starred),
+      onSpeak: widget.onSpeak,
+    );
+  }
+
+  // ===========================================================================
+  // HỘP THOẠI TẠO / SỬA ALBUM (DECK)
+  // ===========================================================================
+
+  void _openDeckEditorSheet({
+    StudyDeckModel? existing,
+    StudyDeckType initialType = StudyDeckType.german,
+  }) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final isEdit = existing != null;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final groupCtrl = TextEditingController(text: existing?.groupName ?? '');
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
+    StudyDeckType deckType = existing?.deckType ?? initialType;
+    String colorHex = existing?.colorHex ??
+        (deckType == StudyDeckType.german
+            ? '#475569'
+            : (deckType == StudyDeckType.language ? '#3B7A57' : '#7E4B8B'));
+    String iconKey = existing?.iconKey ??
+        (deckType == StudyDeckType.german
+            ? 'study'
+            : (deckType == StudyDeckType.language ? 'book' : 'code'));
+    String ttsTag = existing?.effectiveTtsLocale ?? deckType.defaultTtsLocale;
+    bool saving = false;
+
+    final existingGroups = <String>{
+      for (final d in widget.decks)
+        if (d.normalizedGroupName.isNotEmpty) d.normalizedGroupName,
+      'Tiếng Đức A1',
+      'Tiếng Đức A2',
+      'Tiếng Đức B1',
+      'Tiếng Anh',
+      'Chuyên ngành / IT',
+    }.toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SheetControllersOwner(
+        controllers: [titleCtrl, groupCtrl, descCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+            final deckCardsCount = isEdit
+                ? widget.cards.where((c) => c.deckId == existing.id).length
+                : 0;
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.90,
+              ),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + bottomInset),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        VisualIconBadge(
+                          preset: VisualIcons.resolve(
+                            iconKey: iconKey,
+                            defaultKey: 'study',
+                          ),
+                          size: 38,
+                          overrideColor: colorFromHex(colorHex),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isEdit
+                                ? 'Chỉnh sửa Album học tập'
+                                : 'Tạo Album học tập mới',
+                            style: const TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    Text(
+                      'Loại chủ đề',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        for (int i = 0; i < StudyDeckType.values.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          Expanded(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(13),
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                final nextType = StudyDeckType.values[i];
+                                setModalState(() {
+                                  deckType = nextType;
+                                  ttsTag = nextType.defaultTtsLocale;
+                                  if (!isEdit) {
+                                    colorHex = colorToHex(nextType.color);
+                                  }
+                                });
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 9,
+                                  horizontal: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: deckType == StudyDeckType.values[i]
+                                      ? StudyDeckType.values[i].color.withValues(
+                                          alpha: isDark ? 0.25 : 0.13,
+                                        )
+                                      : (isDark
+                                          ? AppTheme.darkSubtleSurface
+                                          : AppTheme.lightSubtleSurface),
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(
+                                    color: deckType == StudyDeckType.values[i]
+                                        ? StudyDeckType.values[i].color
+                                        : (isDark
+                                            ? AppTheme.darkBorder
+                                            : AppTheme.lightBorder),
+                                    width: deckType == StudyDeckType.values[i]
+                                        ? 1.5
+                                        : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Icon(
+                                      StudyDeckType.values[i].colorIcon,
+                                      size: 18,
+                                      color: StudyDeckType.values[i].color,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      StudyDeckType.values[i].shortLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight:
+                                            deckType == StudyDeckType.values[i]
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    TextField(
+                      controller: titleCtrl,
+                      maxLength: 60,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        labelText: 'Tên Album *',
+                        hintText: deckType == StudyDeckType.german
+                            ? 'VD: Tiếng Đức A1 · Đồ ăn & Nhà bếp'
+                            : (deckType == StudyDeckType.language
+                                ? 'VD: IELTS Writing Band 7.0'
+                                : 'VD: Java OOP & Design Patterns'),
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    TextField(
+                      controller: groupCtrl,
+                      maxLength: 36,
+                      decoration: const InputDecoration(
+                        labelText: 'Nhóm chủ đề (tùy chọn — để lọc nhanh)',
+                        hintText: 'VD: Tiếng Đức A1, Tiếng Anh, Java...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 5,
+                      children: [
+                        for (final g in existingGroups.take(6))
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              g,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            onPressed: () {
+                              groupCtrl.text = g;
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    TextField(
+                      controller: descCtrl,
+                      maxLength: 240,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Mô tả ngắn (tùy chọn)',
+                        hintText: 'Mục tiêu học hoặc ghi chú cho cuốn album này...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    Text(
+                      'Giọng phát âm mặc định (TTS)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final opt in kStudyTtsLanguageOptions)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                label: Text(
+                                  opt.label,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                selected: ttsTag == opt.tag,
+                                onSelected: (_) =>
+                                    setModalState(() => ttsTag = opt.tag),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    Text(
+                      'Biểu tượng Album',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    VisualIconPicker(
+                      selectedKey: iconKey,
+                      onSelected: (preset) =>
+                          setModalState(() => iconKey = preset.key),
+                    ),
+                    const SizedBox(height: 10),
+                    ColorPickerRow(
+                      label: 'Màu sắc Album',
+                      selectedHex: colorHex,
+                      onChanged: (hex) => setModalState(() => colorHex = hex),
+                    ),
+                    const SizedBox(height: 16),
+
+                    FilledButton(
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final title = titleCtrl.text.trim();
+                              if (title.isEmpty) return;
+                              setModalState(() => saving = true);
+                              try {
+                                if (isEdit) {
+                                  await widget.onUpdateDeck(
+                                    deckId: existing.id,
+                                    title: title,
+                                    description: descCtrl.text.trim(),
+                                    deckType: deckType,
+                                    groupName: groupCtrl.text.trim(),
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                    ttsLanguageTag: ttsTag,
+                                  );
+                                } else {
+                                  final newId = await widget.onCreateDeck(
+                                    title: title,
+                                    description: descCtrl.text.trim(),
+                                    deckType: deckType,
+                                    groupName: groupCtrl.text.trim(),
+                                    colorHex: colorHex,
+                                    iconKey: iconKey,
+                                    ttsLanguageTag: ttsTag,
+                                  );
+                                  if (newId != null && mounted) {
+                                    setState(() {
+                                      _selectedDeckId = newId;
+                                      _mergedDeckIds.clear();
+                                    });
+                                  }
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => saving = false);
+                                }
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colorFromHex(colorHex),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                      child: Text(
+                        saving
+                            ? 'Đang lưu...'
+                            : (isEdit ? 'Lưu thay đổi Album' : 'Tạo Album'),
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+
+                    if (isEdit) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          if (deckCardsCount > 0)
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await _confirmResetDeckProgress(existing);
+                                },
+                                icon: const Icon(Icons.refresh_rounded, size: 17),
+                                label: const Text(
+                                  'Reset tiến độ',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (deckCardsCount > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                Navigator.pop(ctx);
+                                await _confirmDeleteDeck(
+                                  existing,
+                                  deckCardsCount,
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.accentCoral,
+                                side: const BorderSide(
+                                  color: AppTheme.accentCoral,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 17,
+                              ),
+                              label: const Text(
+                                'Xóa Album',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmResetDeckProgress(StudyDeckModel deck) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text(
+          'Đặt lại tiến độ ghi nhớ?',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Toàn bộ thẻ trong Album "${deck.title}" sẽ về trạng thái "Mới" để bạn ôn lại từ đầu (không xóa thẻ).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('Đặt lại'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.onResetDeckProgress(deck.id);
+    }
+  }
+
+  Future<void> _confirmDeleteDeck(StudyDeckModel deck, int cardCount) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text(
+          'Xóa Album học tập?',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Xóa Album "${deck.title}" sẽ xóa luôn $cardCount thẻ bên trong. Thao tác này không thể hoàn tác.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.accentCoral,
+            ),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text(
+              'Xóa Album',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      if (_selectedDeckId == deck.id && mounted) {
+        setState(() => _selectedDeckId = null);
+      }
+      await widget.onDeleteDeck(deck);
+    }
+  }
+
+  // ===========================================================================
+  // HỘP THOẠI THÊM / SỬA THẺ TỪ VỰNG (CARD EDITOR + PHÍM NHANH ä ö ü ß)
+  // ===========================================================================
+
+  void _insertTextAtCursor(TextEditingController ctrl, String insertion) {
+    final text = ctrl.text;
+    final sel = ctrl.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final nextText = text.replaceRange(start, end, insertion);
+    ctrl.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + insertion.length),
+    );
+  }
+
+  void _openCardEditorSheet({
+    StudyCardModel? existing,
+    StudyDeckModel? defaultDeck,
+  }) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (widget.decks.isEmpty) {
+      _openDeckEditorSheet();
+      return;
+    }
+
+    final isEdit = existing != null;
+    String targetDeckId = existing?.deckId ??
+        defaultDeck?.id ??
+        _selectedDeckId ??
+        widget.decks.first.id;
+    if (!widget.decks.any((d) => d.id == targetDeckId)) {
+      targetDeckId = widget.decks.first.id;
+    }
+
+    final frontCtrl = TextEditingController(text: existing?.front ?? '');
+    final viCtrl = TextEditingController(text: existing?.meaningVi ?? '');
+    final enCtrl = TextEditingController(text: existing?.meaningEn ?? '');
+    final posCtrl = TextEditingController(text: existing?.partOfSpeech ?? '');
+    final extraCtrl = TextEditingController(text: existing?.extraForms ?? '');
+    final exampleCtrl = TextEditingController(text: existing?.example ?? '');
+    final exampleViCtrl = TextEditingController(text: existing?.exampleVi ?? '');
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+    final trapCtrl = TextEditingController(
+      text: existing != null ? existing.customDistractors.join(', ') : '',
+    );
+
+    String? selectedArticle = existing?.article;
+    bool showAdvanced = (existing?.customDistractors.isNotEmpty ?? false) ||
+        (existing?.trimmedNote.isNotEmpty ?? false);
+    bool saving = false;
+    int addedInSession = 0;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SheetControllersOwner(
+        controllers: [
+          frontCtrl,
+          viCtrl,
+          enCtrl,
+          posCtrl,
+          extraCtrl,
+          exampleCtrl,
+          exampleViCtrl,
+          noteCtrl,
+          trapCtrl,
+        ],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+            final currentDeck =
+                _findDeckById(targetDeckId) ?? widget.decks.first;
+            final deckType = currentDeck.deckType;
+            final accent = colorFromHex(currentDeck.colorHex);
+
+            Future<bool> submitCard({required bool keepOpen}) async {
+              var rawFront = frontCtrl.text.trim();
+              final rawVi = viCtrl.text.trim();
+              if (rawFront.isEmpty || rawVi.isEmpty) return false;
+
+              String? artToSave = deckType.isGerman ? selectedArticle : null;
+              String? posToSave = posCtrl.text.trim();
+
+              // Tự tách nếu người dùng gõ "der Apfel" trực tiếp mà chưa bấm nút mạo từ
+              if (deckType.isGerman && artToSave == null) {
+                final extracted = GermanArticle.extractLeading(rawFront);
+                if (extracted.article != null) {
+                  artToSave = extracted.article!.value;
+                  rawFront = extracted.word;
+                  if (posToSave.isEmpty) posToSave = 'Danh từ';
+                }
+              }
+
+              final traps = trapCtrl.text
+                  .split(RegExp(r'[,;\n]'))
+                  .map((s) => s.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toSet()
+                  .take(3)
+                  .toList();
+
+              setModalState(() => saving = true);
+              try {
+                if (isEdit) {
+                  await widget.onUpdateCard(
+                    cardId: existing.id,
+                    deckId: targetDeckId,
+                    front: rawFront,
+                    meaningVi: rawVi,
+                    meaningEn: enCtrl.text.trim(),
+                    article: artToSave,
+                    partOfSpeech: posToSave,
+                    extraForms: extraCtrl.text.trim(),
+                    example: exampleCtrl.text.trim(),
+                    exampleVi: exampleViCtrl.text.trim(),
+                    note: noteCtrl.text.trim(),
+                    customDistractors: traps,
+                  );
+                } else {
+                  await widget.onCreateCard(
+                    deckId: targetDeckId,
+                    front: rawFront,
+                    meaningVi: rawVi,
+                    meaningEn: enCtrl.text.trim(),
+                    article: artToSave,
+                    partOfSpeech: posToSave,
+                    extraForms: extraCtrl.text.trim(),
+                    example: exampleCtrl.text.trim(),
+                    exampleVi: exampleViCtrl.text.trim(),
+                    note: noteCtrl.text.trim(),
+                    customDistractors: traps,
+                  );
+                }
+
+                if (!keepOpen) {
+                  if (ctx.mounted) Navigator.pop(ctx);
+                } else if (ctx.mounted) {
+                  setModalState(() {
+                    addedInSession++;
+                    frontCtrl.clear();
+                    viCtrl.clear();
+                    enCtrl.clear();
+                    extraCtrl.clear();
+                    exampleCtrl.clear();
+                    exampleViCtrl.clear();
+                    noteCtrl.clear();
+                    trapCtrl.clear();
+                    selectedArticle = null;
+                  });
+                }
+                return true;
+              } finally {
+                if (ctx.mounted) setModalState(() => saving = false);
+              }
+            }
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.92,
+              ),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + bottomInset),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            deckType.colorIcon,
+                            color: accent,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isEdit ? 'Chỉnh sửa thẻ học' : 'Thêm thẻ mới',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                addedInSession > 0
+                                    ? 'Đã thêm $addedInSession thẻ trong lượt này · ${currentDeck.title}'
+                                    : '${currentDeck.title} (${deckType.label})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Chọn Album đích (khi có từ 2 Album trở lên)
+                    if (widget.decks.length > 1) ...[
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final d in widget.decks)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    d.title,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  selected: d.id == targetDeckId,
+                                  onSelected: (_) {
+                                    HapticFeedback.selectionClick();
+                                    setModalState(() => targetDeckId = d.id);
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+
+                    // Bộ chọn mạo từ der / die / das dành riêng cho Tiếng Đức
+                    if (deckType.isGerman) ...[
+                      Text(
+                        'Mạo từ danh từ tiếng Đức (nếu là Danh từ)',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: const Text(
+                              'Không có',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            selected: selectedArticle == null,
+                            onSelected: (_) =>
+                                setModalState(() => selectedArticle = null),
+                          ),
+                          for (final art in GermanArticle.values)
+                            ChoiceChip(
+                              label: Text(
+                                art.badgeText,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: selectedArticle == art.value
+                                      ? Colors.white
+                                      : art.color,
+                                ),
+                              ),
+                              selected: selectedArticle == art.value,
+                              selectedColor: art.color,
+                              onSelected: (_) {
+                                HapticFeedback.selectionClick();
+                                setModalState(() {
+                                  selectedArticle = art.value;
+                                  if (posCtrl.text.trim().isEmpty) {
+                                    posCtrl.text = 'Danh từ';
+                                  }
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
+                    // Ô Từ chính / Mặt trước
+                    TextField(
+                      controller: frontCtrl,
+                      maxLength: 240,
+                      maxLines: deckType == StudyDeckType.general ? 3 : 2,
+                      minLines: 1,
+                      decoration: InputDecoration(
+                        labelText: '${deckType.frontFieldLabel} *',
+                        hintText: deckType == StudyDeckType.german
+                            ? 'VD: Apfel, verstehen, gemütlich...'
+                            : (deckType == StudyDeckType.language
+                                ? 'VD: resilient, 食べる...'
+                                : 'VD: Polymorphism là gì?'),
+                        counterText: '',
+                      ),
+                    ),
+
+                    // Thanh phím tắt ký tự đặc biệt tiếng Đức ä ö ü ß
+                    if (deckType.isGerman) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Text(
+                            'Phím nhanh:',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          for (final ch in const [
+                            'ä',
+                            'ö',
+                            'ü',
+                            'ß',
+                            'Ä',
+                            'Ö',
+                            'Ü',
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 5),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  _insertTextAtCursor(frontCtrl, ch);
+                                },
+                                child: Container(
+                                  width: 30,
+                                  height: 28,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(
+                                      alpha: isDark ? 0.22 : 0.11,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: accent.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    ch,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark ? Colors.white : accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+
+                    // Ô Nghĩa tiếng Việt / Đáp án chính
+                    TextField(
+                      controller: viCtrl,
+                      maxLength: 400,
+                      maxLines: deckType == StudyDeckType.general ? 4 : 2,
+                      minLines: 1,
+                      decoration: InputDecoration(
+                        labelText: '${deckType.meaningViFieldLabel} *',
+                        hintText: deckType == StudyDeckType.german
+                            ? 'VD: Quả táo, hiểu, ấm cúng...'
+                            : 'Nhập nghĩa tiếng Việt hoặc đáp án chính...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Ô Nghĩa tiếng Anh (tùy chọn)
+                    TextField(
+                      controller: enCtrl,
+                      maxLength: 300,
+                      decoration: InputDecoration(
+                        labelText: deckType.meaningEnFieldLabel,
+                        hintText: deckType == StudyDeckType.german
+                            ? 'VD: Apple, to understand, cozy...'
+                            : 'Nghĩa tiếng Anh hoặc tóm tắt ngắn...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Từ loại / Nhãn phân loại + Chip chọn nhanh
+                    TextField(
+                      controller: posCtrl,
+                      maxLength: 40,
+                      decoration: InputDecoration(
+                        labelText: '${deckType.partOfSpeechFieldLabel} (tùy chọn)',
+                        hintText: 'Chọn nhanh bên dưới hoặc tự nhập...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 5,
+                      children: [
+                        for (final pos in deckType.suggestedPartsOfSpeech)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              pos,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setModalState(() => posCtrl.text = pos);
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Dạng bổ sung (Số nhiều / Chia động từ / Phiên âm / Công thức)
+                    TextField(
+                      controller: extraCtrl,
+                      maxLength: 200,
+                      decoration: InputDecoration(
+                        labelText: deckType.extraFormsFieldLabel,
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Câu ví dụ
+                    TextField(
+                      controller: exampleCtrl,
+                      maxLength: 500,
+                      maxLines: 2,
+                      minLines: 1,
+                      decoration: InputDecoration(
+                        labelText: 'Câu ví dụ (tùy chọn)',
+                        hintText: deckType == StudyDeckType.german
+                            ? 'VD: Ich esse jeden Tag einen Apfel.'
+                            : 'Ví dụ minh họa cách dùng thực tế...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Nghĩa tiếng Việt cho câu ví dụ
+                    TextField(
+                      controller: exampleViCtrl,
+                      maxLength: 500,
+                      maxLines: 2,
+                      minLines: 1,
+                      decoration: InputDecoration(
+                        labelText: 'Nghĩa tiếng Việt câu ví dụ (tùy chọn)',
+                        hintText: deckType == StudyDeckType.german
+                            ? 'VD: Tôi ăn một quả táo mỗi ngày.'
+                            : 'Bản dịch hoặc giải thích tiếng Việt cho ví dụ trên...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Mở rộng: Mẹo nhớ + Bẫy đáp án nhiễu cho Trắc nghiệm
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () =>
+                          setModalState(() => showAdvanced = !showAdvanced),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(
+                              showAdvanced
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 18,
+                              color: accent,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              showAdvanced
+                                  ? 'Ẩn Mẹo nhớ & Bẫy trắc nghiệm'
+                                  : 'Thêm Mẹo nhớ & Bẫy đáp án nhiễu (tùy chọn)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (showAdvanced) ...[
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: noteCtrl,
+                        maxLength: 800,
+                        maxLines: 2,
+                        minLines: 1,
+                        decoration: const InputDecoration(
+                          labelText: 'Ghi chú / Mẹo nhớ riêng',
+                          counterText: '',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: trapCtrl,
+                        maxLength: 240,
+                        decoration: const InputDecoration(
+                          labelText: 'Bẫy đáp án nhiễu (tối đa 3, cách bằng dấu phẩy)',
+                          hintText: 'VD với "bekommen": trở thành, quay lại, rời đi',
+                          counterText: '',
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+
+                    if (!isEdit)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => submitCard(keepOpen: true),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                side: BorderSide(color: accent),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              child: Text(
+                                'Lưu & thêm tiếp',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => submitCard(keepOpen: false),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: accent,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              child: Text(
+                                saving ? 'Đang lưu...' : 'Lưu thẻ',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () => submitCard(keepOpen: false),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: accent,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Text(
+                          saving ? 'Đang lưu...' : 'Cập nhật thẻ',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // HỘP THOẠI DÁN HÀNG LOẠT (BULK PASTE)
+  // ===========================================================================
+
+  void _openBulkImportSheet({StudyDeckModel? defaultDeck}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (widget.decks.isEmpty) {
+      _openDeckEditorSheet();
+      return;
+    }
+
+    String targetDeckId =
+        defaultDeck?.id ?? _selectedDeckId ?? widget.decks.first.id;
+    if (!widget.decks.any((d) => d.id == targetDeckId)) {
+      targetDeckId = widget.decks.first.id;
+    }
+    final bulkCtrl = TextEditingController();
+    bool importing = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SheetControllersOwner(
+        controllers: [bulkCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+            final deck = _findDeckById(targetDeckId) ?? widget.decks.first;
+            final accent = colorFromHex(deck.colorHex);
+            final parsed = StudyBulkImportParser.parse(
+              bulkCtrl.text,
+              deckType: deck.deckType,
+            );
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.90,
+              ),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + bottomInset),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade400.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.playlist_add_rounded,
+                            color: accent,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Dán nhanh hàng loạt',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                'Mỗi dòng 1 thẻ · Tách cột bằng dấu "|" hoặc Tab',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (widget.decks.length > 1) ...[
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final d in widget.decks)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    d.title,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  selected: d.id == targetDeckId,
+                                  onSelected: (_) =>
+                                      setModalState(() => targetDeckId = d.id),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppTheme.darkSubtleSurface
+                            : AppTheme.lightSubtleSurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isDark
+                              ? AppTheme.darkBorder
+                              : AppTheme.lightBorder,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Định dạng (2 cột đầu bắt buộc, các cột sau tùy chọn):',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: accent,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            deck.deckType == StudyDeckType.german
+                                ? 'der Apfel | Quả táo | Apple | Danh từ | die Äpfel | Ich esse einen Apfel. | Tôi ăn một quả táo.\nverstehen | Hiểu | Understand | Động từ'
+                                : 'Từ / Khái niệm | Nghĩa Việt | Nghĩa Anh | Nhãn | Bổ sung | Ví dụ | Nghĩa ví dụ',
+                            style: AppTheme.monoStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                          if (deck.deckType == StudyDeckType.german) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Mẹo: Gõ sẵn "der / die / das" ở đầu dòng, app sẽ tự tách mạo từ màu chuẩn & gắn nhãn Danh từ!',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: bulkCtrl,
+                      onChanged: (_) => setModalState(() {}),
+                      minLines: 5,
+                      maxLines: 10,
+                      maxLength: 20000,
+                      decoration: const InputDecoration(
+                        hintText:
+                            'Dán danh sách từ vựng vào đây (mỗi dòng 1 thẻ)...',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          parsed.drafts.isNotEmpty
+                              ? Icons.check_circle_rounded
+                              : Icons.info_outline_rounded,
+                          size: 16,
+                          color: parsed.drafts.isNotEmpty
+                              ? AppTheme.accentEmerald
+                              : Colors.grey.shade500,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            parsed.drafts.isEmpty
+                                ? 'Chưa nhận diện được dòng hợp lệ nào.'
+                                : 'Nhận diện ${parsed.drafts.length} thẻ hợp lệ${parsed.skippedLines > 0 ? ' (bỏ qua ${parsed.skippedLines} dòng thiếu cột)' : ''}.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: parsed.drafts.isNotEmpty
+                                  ? AppTheme.accentEmerald
+                                  : Colors.grey.shade500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (parsed.drafts.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? AppTheme.darkSubtleSurface
+                              : AppTheme.lightSubtleSurface,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final d in parsed.drafts.take(4))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Row(
+                                  children: [
+                                    if (d.article != null) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        margin: const EdgeInsets.only(right: 5),
+                                        decoration: BoxDecoration(
+                                          color: (GermanArticle.tryParse(
+                                                    d.article,
+                                                  )?.color ??
+                                                  accent)
+                                              .withValues(alpha: 0.16),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          d.article!,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                            color: GermanArticle.tryParse(
+                                                  d.article,
+                                                )?.color ??
+                                                accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        '${d.front} → ${d.meaningVi}${d.meaningEn != null ? ' (${d.meaningEn})' : ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (parsed.drafts.length > 4)
+                              Text(
+                                '+${parsed.drafts.length - 4} thẻ khác...',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    FilledButton(
+                      onPressed: (importing || parsed.drafts.isEmpty)
+                          ? null
+                          : () async {
+                              setModalState(() => importing = true);
+                              try {
+                                await widget.onCreateCardsBatch(
+                                  deckId: targetDeckId,
+                                  drafts: parsed.drafts,
+                                );
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              } finally {
+                                if (ctx.mounted) {
+                                  setModalState(() => importing = false);
+                                }
+                              }
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: Text(
+                        importing
+                            ? 'Đang thêm thẻ...'
+                            : 'Thêm ${parsed.drafts.length} thẻ vào "${deck.title}"',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // HỘP THOẠI CHỌN ÔN GỘP NHIỀU ALBUM
+  // ===========================================================================
+
+  void _openMultiDeckPickerSheet() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final tempSelected = Set<String>.from(_mergedDeckIds);
+    if (tempSelected.isEmpty && _selectedDeckId != null) {
+      tempSelected.add(_selectedDeckId!);
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final selectedCount = widget.cards
+              .where((c) => tempSelected.contains(c.deckId))
+              .length;
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.80,
+            ),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade400.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.layers_rounded,
+                      color: _kStudyPlum,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Ôn gộp nhiều Album cùng lúc',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setModalState(() {
+                          if (tempSelected.length == widget.decks.length) {
+                            tempSelected.clear();
+                          } else {
+                            tempSelected
+                              ..clear()
+                              ..addAll(widget.decks.map((d) => d.id));
+                          }
+                        });
+                      },
+                      child: Text(
+                        tempSelected.length == widget.decks.length
+                            ? 'Bỏ chọn hết'
+                            : 'Chọn tất cả',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: widget.decks.length,
+                    itemBuilder: (_, i) {
+                      final d = widget.decks[i];
+                      final count =
+                          widget.cards.where((c) => c.deckId == d.id).length;
+                      final checked = tempSelected.contains(d.id);
+                      return Material(
+                        type: MaterialType.transparency,
+                        child: SwitchListTile(
+                          value: checked,
+                          activeThumbColor: colorFromHex(d.colorHex),
+                          title: Text(
+                            d.title,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${d.deckType.shortLabel}${d.normalizedGroupName.isNotEmpty ? ' · ${d.normalizedGroupName}' : ''} · $count thẻ',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          onChanged: (v) {
+                            HapticFeedback.selectionClick();
+                            setModalState(() {
+                              if (v) {
+                                tempSelected.add(d.id);
+                              } else {
+                                tempSelected.remove(d.id);
+                              }
+                            });
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  onPressed: () {
+                    setState(() {
+                      _mergedDeckIds
+                        ..clear()
+                        ..addAll(tempSelected);
+                      if (_mergedDeckIds.isNotEmpty) {
+                        _selectedDeckId = null;
+                      }
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _kStudyPlum,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: Text(
+                    tempSelected.isEmpty
+                        ? 'Hủy chế độ ôn gộp'
+                        : 'Áp dụng (${tempSelected.length} Album · $selectedCount thẻ)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // XEM CHI TIẾT THẺ TỪ VỰNG + TÙY BIẾN NHANH TRẠNG THÁI (ĐÃ THUỘC / HƠI QUÊN / CHƯA NHỚ)
+  // ===========================================================================
+
+  void _openCardDetailSheet(StudyCardModel card) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final deck = _findDeckById(card.deckId);
+    final accent =
+        card.germanArticle?.color ?? colorFromHex(deck?.colorHex ?? '#475569');
+    final nextReviewLabel = card.nextReviewAt != null
+        ? AppDateUtils.formatVn(AppDateUtils.toIsoDate(card.nextReviewAt!))
+        : 'Sẵn sàng ôn ngay';
+
+    final bodyLines = <String>[
+      'Nghĩa chính: ${card.meaningVi}',
+      if (card.hasMeaningEn) 'Tiếng Anh: ${card.trimmedMeaningEn}',
+      if (card.trimmedPartOfSpeech.isNotEmpty)
+        'Từ loại / Nhãn: ${card.trimmedPartOfSpeech}',
+      if (card.trimmedExtraForms.isNotEmpty)
+        'Bổ sung: ${card.trimmedExtraForms}',
+      if (card.trimmedExample.isNotEmpty)
+        card.trimmedExampleVi.isNotEmpty
+            ? 'Ví dụ: “${card.trimmedExample}”\n→ Nghĩa ví dụ: ${card.trimmedExampleVi}'
+            : 'Ví dụ: “${card.trimmedExample}”',
+      if (card.trimmedExample.isEmpty && card.trimmedExampleVi.isNotEmpty)
+        'Nghĩa ví dụ: ${card.trimmedExampleVi}',
+      if (card.trimmedNote.isNotEmpty) 'Mẹo nhớ: ${card.trimmedNote}',
+      if (card.customDistractors.isNotEmpty)
+        'Bẫy trắc nghiệm: ${card.customDistractors.join(', ')}',
+      'Trạng thái: ${card.statusBadge.label} · Chuỗi đúng ${card.correctStreak} · Nhầm ${card.wrongCount} · Hẹn ôn: $nextReviewLabel',
+    ];
+
+    showDetailInfoSheet(
+      context,
+      headerTitle: deck?.title ?? 'Thẻ học tập',
+      headerIcon: deck?.deckType.colorIcon ?? Icons.school_rounded,
+      accent: accent,
+      badgeText: card.statusBadge.label,
+      mainTitle: card.displayFront,
+      bodySectionTitle: 'Chi tiết từ vựng & Ghi nhớ',
+      bodyText: bodyLines.join('\n\n'),
+      extraActionsBuilder: (detailCtx) => [
+        for (final r in StudyReviewRating.values)
+          OutlinedButton.icon(
+            onPressed: () async {
+              HapticFeedback.selectionClick();
+              Navigator.pop(detailCtx);
+              await widget.onRecordCardReview(card, r);
+            },
+            style: OutlinedButton.styleFrom(
+              foregroundColor: r.color,
+              backgroundColor: card.lastRating == r
+                  ? r.color.withValues(alpha: 0.14)
+                  : null,
+              side: BorderSide(
+                color: r.color.withValues(
+                  alpha: card.lastRating == r ? 0.9 : 0.45,
+                ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            ),
+            icon: Icon(r.icon, size: 15),
+            label: Text(
+              r.label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+            ),
+          ),
+        OutlinedButton.icon(
+          onPressed: () => _speakCard(card),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _kStudyTerracotta,
+            side: BorderSide(color: _kStudyTerracotta.withValues(alpha: 0.45)),
+          ),
+          icon: const Icon(Icons.volume_up_rounded, size: 17),
+          label: const Text(
+            'Đọc',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+        if (card.hasMeaningEn)
+          OutlinedButton.icon(
+            onPressed: () => _speakCard(card, overrideLocale: 'en-US'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kStudyPlum,
+              side: BorderSide(color: _kStudyPlum.withValues(alpha: 0.45)),
+            ),
+            icon: const Icon(Icons.volume_up_rounded, size: 17),
+            label: const Text(
+              'EN',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        FilledButton.icon(
+          onPressed: () {
+            Navigator.pop(detailCtx);
+            _openCardEditorSheet(existing: card);
+          },
+          style: FilledButton.styleFrom(backgroundColor: _kStudyTerracotta),
+          icon: const Icon(Icons.edit_rounded, size: 16, color: Colors.white),
+          label: const Text(
+            'Chỉnh sửa',
+            style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
+          ),
+        ),
+        OutlinedButton.icon(
+          onPressed: () async {
+            Navigator.pop(detailCtx);
+            await widget.onDeleteCard(card);
+          },
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _kStudyCrimson,
+            side: const BorderSide(color: _kStudyCrimson),
+          ),
+          icon: const Icon(Icons.delete_outline_rounded, size: 17),
+          label: const Text(
+            'Xóa',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // MAIN BUILD
+  // ===========================================================================
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final now = DateTime.now();
+
+    final sortedDecks = StudyDeckModel.sortDecks(widget.decks);
+    final deckById = <String, StudyDeckModel>{
+      for (final d in sortedDecks) d.id: d,
+    };
+
+    // Tập hợp nhóm chủ đề có sẵn
+    final availableGroups = <String>{
+      for (final d in sortedDecks)
+        if (d.normalizedGroupName.isNotEmpty) d.normalizedGroupName,
+    }.toList();
+
+    // Lọc danh sách Album theo loại chủ đề & nhóm
+    final filteredDecks = sortedDecks.where((d) {
+      if (_typeFilter != null && d.deckType != _typeFilter) return false;
+      if (_groupFilter != null && d.normalizedGroupName != _groupFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final activeDeck = _findDeckById(_selectedDeckId);
+    final filteredDeckIds = <String>{for (final d in filteredDecks) d.id};
+
+    // Tập thẻ thuộc phạm vi Album đang chọn (1 Album, Ôn gộp nhiều Album, hoặc Tất cả trong bộ lọc)
+    final scopedAllCards = activeDeck != null
+        ? widget.cards.where((c) => c.deckId == activeDeck.id).toList()
+        : (_mergedDeckIds.isNotEmpty
+            ? widget.cards
+                .where((c) => _mergedDeckIds.contains(c.deckId))
+                .toList()
+            : widget.cards
+                .where((c) => filteredDeckIds.contains(c.deckId))
+                .toList());
+
+    final dueOrWeakInScope = scopedAllCards
+        .where((c) => c.isDueForReview(now) || c.isWeak)
+        .toList();
+    final knownInScope = scopedAllCards.where((c) => c.isKnown).toList();
+    final hardInScope = scopedAllCards.where((c) => c.isHard).toList();
+    final forgotInScope = scopedAllCards.where((c) => c.isForgot).toList();
+    final starredInScope = scopedAllCards.where(_isCardStarred).toList();
+
+    final sessionCards = switch (_sessionScope) {
+      _StudySessionScope.all => scopedAllCards,
+      _StudySessionScope.needReview => dueOrWeakInScope,
+      _StudySessionScope.known => knownInScope,
+      _StudySessionScope.hard => hardInScope,
+      _StudySessionScope.forgot => forgotInScope,
+      _StudySessionScope.starred => starredInScope,
+    };
+
+    // Tổng chỉ số toàn trang Học tập
+    final totalDueAll =
+        widget.cards.where((c) => c.isDueForReview(now) || c.isWeak).length;
+    final totalKnownAll = widget.cards.where((c) => c.isKnown).length;
+
+    // Lọc & sắp xếp danh sách hiển thị thẻ
+    final rawQuery = _searchCtrl.text.trim();
+    final isGermanContext = activeDeck?.deckType == StudyDeckType.german ||
+        (activeDeck == null &&
+            (_typeFilter == StudyDeckType.german ||
+                scopedAllCards.any((c) => c.germanArticle != null)));
+
+    final visibleCards = scopedAllCards.where((c) {
+      switch (_cardFilter) {
+        case _StudyCardFilter.all:
+          break;
+        case _StudyCardFilter.dueOrWeak:
+          if (!c.isDueForReview(now) && !c.isWeak) return false;
+          break;
+        case _StudyCardFilter.known:
+          if (!c.isKnown) return false;
+          break;
+        case _StudyCardFilter.hard:
+          if (!c.isHard) return false;
+          break;
+        case _StudyCardFilter.forgot:
+          if (!c.isForgot) return false;
+          break;
+        case _StudyCardFilter.starred:
+          if (!_isCardStarred(c)) return false;
+          break;
+        case _StudyCardFilter.hasEnglish:
+          if (!c.hasMeaningEn) return false;
+          break;
+        case _StudyCardFilter.der:
+          if (c.germanArticle != GermanArticle.der) return false;
+          break;
+        case _StudyCardFilter.die:
+          if (c.germanArticle != GermanArticle.die &&
+              c.germanArticle != GermanArticle.plural) {
+            return false;
+          }
+          break;
+        case _StudyCardFilter.das:
+          if (c.germanArticle != GermanArticle.das) return false;
+          break;
+      }
+      if (rawQuery.isEmpty) return true;
+      final dTitle = deckById[c.deckId]?.title ?? '';
+      return matchesExactSearchPhrase(
+        [
+          c.displayFront,
+          c.front,
+          c.meaningVi,
+          c.trimmedMeaningEn,
+          c.trimmedPartOfSpeech,
+          c.trimmedExtraForms,
+          c.trimmedExample,
+          c.trimmedExampleVi,
+          c.trimmedNote,
+          dTitle,
+        ],
+        rawQuery,
+      );
+    }).toList();
+
+    DateTime cardTs(StudyCardModel c) =>
+        c.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    switch (_cardSort) {
+      case _StudyCardSort.random:
+        final rng = math.Random(_randomSeed);
+        final weightById = <String, int>{
+          for (final c in visibleCards) c.id: rng.nextInt(1 << 30),
+        };
+        visibleCards.sort(
+          (a, b) => (weightById[a.id] ?? 0).compareTo(weightById[b.id] ?? 0),
+        );
+        break;
+      case _StudyCardSort.newest:
+        visibleCards.sort((a, b) => cardTs(b).compareTo(cardTs(a)));
+        break;
+      case _StudyCardSort.weakFirst:
+        visibleCards.sort((a, b) {
+          final m = a.masteryLevel.compareTo(b.masteryLevel);
+          if (m != 0) return m;
+          return b.wrongCount.compareTo(a.wrongCount);
+        });
+        break;
+      case _StudyCardSort.wrongFirst:
+        visibleCards.sort((a, b) {
+          final w = b.wrongCount.compareTo(a.wrongCount);
+          if (w != 0) return w;
+          return a.masteryLevel.compareTo(b.masteryLevel);
+        });
+        break;
+      case _StudyCardSort.starredFirst:
+        visibleCards.sort((a, b) {
+          final sa = _isCardStarred(a);
+          final sb = _isCardStarred(b);
+          if (sa != sb) return sa ? -1 : 1;
+          return cardTs(b).compareTo(cardTs(a));
+        });
+        break;
+      case _StudyCardSort.alphaAsc:
+        visibleCards.sort(
+          (a, b) => foldVietnameseSearch(a.plainFrontWithoutArticle)
+              .compareTo(foldVietnameseSearch(b.plainFrontWithoutArticle)),
+        );
+        break;
+    }
+
+    // Thu gọn tự động nếu danh sách thẻ trong Album dài (> 6 thẻ và không đang gõ tìm kiếm)
+    final canCollapseCards =
+        rawQuery.isEmpty && visibleCards.length > _kCollapsedCardLimit;
+    final displayedCards = (canCollapseCards && !_cardsExpanded)
+        ? visibleCards.take(_kCollapsedCardLimit).toList()
+        : visibleCards;
+    final hiddenCardCount = visibleCards.length - displayedCards.length;
+
+    // Chủ đạo Xám thanh lịch cho bề mặt thẻ Học tập
+    final grayCardGradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: isDark
+          ? const [Color(0xFF1C212A), Color(0xFF141820)]
+          : const [Color(0xFFFAFAFC), Color(0xFFF1F5F9)],
+    );
+    final grayCardBorder = isDark
+        ? const Color(0xFF334155)
+        : const Color(0xFFCBD5E1);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+      children: [
+        // =====================================================================
+        // KHỐI 1: TIÊU ĐỀ HỌC TẬP (XÁM CHỦ ĐẠO) + BỘ LỌC CHỦ ĐỀ + THANH ALBUM
+        // =====================================================================
+        StaggeredFadeSlide(
+          index: 0,
+          child: DepthCard(
+            accentGlow: kStudyAccent,
+            borderColor: grayCardBorder,
+            gradient: grayCardGradient,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(15),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF334155), Color(0xFF526071)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _kStudySlateDeep.withValues(alpha: 0.28),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.school_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Học tập & Từ vựng',
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          Text(
+                            '${sortedDecks.length} album · ${widget.cards.length} thẻ · $totalKnownAll đã thuộc',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    BouncyTap(
+                      onTap: () => _openDeckEditorSheet(
+                        initialType: _typeFilter ?? StudyDeckType.german,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(13),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFB84D28), Color(0xFFD96B43)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: _kStudyTerracotta.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.add_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 3),
+                            Text(
+                              'Album',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // 3 ô tổng quan gọn gàng
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StudyStatTile(
+                        label: 'Tổng thẻ',
+                        value: '${widget.cards.length}',
+                        color: kStudyAccent,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _StudyStatTile(
+                        label: 'Cần ôn tập',
+                        value: '$totalDueAll',
+                        color: _kStudyOchre,
+                        isDark: isDark,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _StudyStatTile(
+                        label: 'Đã thuộc',
+                        value: '$totalKnownAll',
+                        color: _kStudySage,
+                        isDark: isDark,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Bộ lọc loại chủ đề: Tất cả / Tiếng Đức / Ngoại ngữ / Đa chủ đề
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _StudyMiniPill(
+                        label: 'Tất cả (${sortedDecks.length})',
+                        active: _typeFilter == null && _groupFilter == null,
+                        color: _kStudySlateDeep,
+                        isDark: isDark,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _typeFilter = null;
+                            _groupFilter = null;
+                            _cardsExpanded = false;
+                          });
+                        },
+                      ),
+                      for (final t in StudyDeckType.values) ...[
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label:
+                              '${t.shortLabel} (${sortedDecks.where((d) => d.deckType == t).length})',
+                          icon: t.colorIcon,
+                          active: _typeFilter == t,
+                          color: t.color,
+                          isDark: isDark,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _typeFilter = _typeFilter == t ? null : t;
+                              _selectedDeckId = null;
+                              _mergedDeckIds.clear();
+                              _cardsExpanded = false;
+                            });
+                          },
+                        ),
+                      ],
+                      for (final grp in availableGroups) ...[
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: '#$grp',
+                          active: _groupFilter == grp,
+                          color: _kStudyTerracotta,
+                          isDark: isDark,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _groupFilter = _groupFilter == grp ? null : grp;
+                              _selectedDeckId = null;
+                              _mergedDeckIds.clear();
+                              _cardsExpanded = false;
+                            });
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                if (sortedDecks.isNotEmpty) ...[
+                  const SizedBox(height: 11),
+                  // Thanh chọn Album kéo-thả sắp xếp
+                  SizedBox(
+                    height: 44,
+                    child: ReorderableListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      buildDefaultDragHandles: false,
+                      header: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: _DeckTabChip(
+                            title: _mergedDeckIds.isNotEmpty
+                                ? 'Gộp ${_mergedDeckIds.length} Album'
+                                : 'Tất cả Album',
+                            count: _mergedDeckIds.isNotEmpty
+                                ? widget.cards
+                                    .where(
+                                      (c) => _mergedDeckIds.contains(c.deckId),
+                                    )
+                                    .length
+                                : widget.cards
+                                    .where(
+                                      (c) => filteredDeckIds.contains(c.deckId),
+                                    )
+                                    .length,
+                            icon: _mergedDeckIds.isNotEmpty
+                                ? Icons.layers_rounded
+                                : Icons.collections_bookmark_rounded,
+                            color: _kStudySlateDeep,
+                            active: activeDeck == null,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _selectedDeckId = null;
+                                _mergedDeckIds.clear();
+                                _cardsExpanded = false;
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                      footer: Center(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _openDeckEditorSheet(
+                            initialType: _typeFilter ?? StudyDeckType.german,
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              color: _kStudyTerracotta.withValues(
+                                alpha: isDark ? 0.20 : 0.10,
+                              ),
+                              border: Border.all(
+                                color:
+                                    _kStudyTerracotta.withValues(alpha: 0.48),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_circle_outline_rounded,
+                                  size: 14,
+                                  color: _kStudyTerracotta,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  '+ Album mới',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _kStudyTerracotta,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      itemCount: filteredDecks.length,
+                      onReorderItem: (oldIdx, newIdx) {
+                        if (oldIdx == newIdx ||
+                            oldIdx < 0 ||
+                            oldIdx >= filteredDecks.length ||
+                            newIdx < 0 ||
+                            newIdx >= filteredDecks.length) {
+                          return;
+                        }
+                        HapticFeedback.mediumImpact();
+                        final reordered = List<StudyDeckModel>.from(
+                          filteredDecks,
+                        );
+                        final moved = reordered.removeAt(oldIdx);
+                        reordered.insert(newIdx, moved);
+                        final remainingIds = sortedDecks
+                            .where(
+                              (d) => !reordered.any((r) => r.id == d.id),
+                            )
+                            .map((d) => d.id);
+                        widget.onReorderDecks(<String>[
+                          ...reordered.map((d) => d.id),
+                          ...remainingIds,
+                        ]);
+                      },
+                      itemBuilder: (context, idx) {
+                        final deck = filteredDecks[idx];
+                        final count = widget.cards
+                            .where((c) => c.deckId == deck.id)
+                            .length;
+                        final isActive = activeDeck?.id == deck.id;
+                        final iconData = VisualIcons.resolve(
+                          iconKey: deck.iconKey,
+                          fallbackText: deck.title,
+                          defaultKey: 'study',
+                        ).icon;
+                        return ReorderableDelayedDragStartListener(
+                          key: ValueKey('study_deck_${deck.id}'),
+                          index: idx,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 7),
+                            child: Center(
+                              child: _DeckTabChip(
+                                title: deck.title,
+                                count: count,
+                                icon: iconData,
+                                color: colorFromHex(deck.colorHex),
+                                active: isActive,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    _selectedDeckId = deck.id;
+                                    _mergedDeckIds.clear();
+                                    _cardsExpanded = false;
+                                  });
+                                },
+                                onManageTap: isActive
+                                    ? () =>
+                                        _openDeckEditorSheet(existing: deck)
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Nếu chưa có cuốn Album nào -> Màn hình chào mừng tạo nhanh
+        if (sortedDecks.isEmpty)
+          StaggeredFadeSlide(
+            index: 1,
+            child: DepthCard(
+              accentGlow: kStudyAccent,
+              borderColor: grayCardBorder,
+              gradient: grayCardGradient,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 62,
+                      height: 62,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF334155), Color(0xFF526071)],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Icon(
+                        Icons.auto_stories_rounded,
+                        color: Colors.white,
+                        size: 32,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Tạo cuốn Album học tập đầu tiên',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Thêm từ vựng tiếng Đức (mạo từ der/die/das, nghĩa Việt, nghĩa Anh, số nhiều, ví dụ + nghĩa ví dụ) hoặc bất kỳ chủ đề nào rồi ôn ngay bằng Flashcard, Trắc nghiệm 4 đáp án và Nối từ!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => _openDeckEditorSheet(
+                              initialType: StudyDeckType.german,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _kStudyTerracotta,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.translate_rounded,
+                              size: 17,
+                              color: Colors.white,
+                            ),
+                            label: const Text(
+                              'Album Tiếng Đức',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _openDeckEditorSheet(
+                              initialType: StudyDeckType.general,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _kStudyPlum,
+                              side: const BorderSide(color: _kStudyPlum),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: const Icon(Icons.lightbulb_rounded, size: 17),
+                            label: const Text(
+                              'Chủ đề khác',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else ...[
+          // ===================================================================
+          // KHỐI 2: PHÒNG ÔN TẬP — FLASHCARD / TRẮC NGHIỆM 4 ĐÁP ÁN / NỐI TỪ
+          // ===================================================================
+          StaggeredFadeSlide(
+            index: 1,
+            child: DepthCard(
+              accentGlow: kStudyAccent,
+              borderColor: grayCardBorder,
+              gradient: grayCardGradient,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    activeDeck != null
+                                        ? activeDeck.title
+                                        : (_mergedDeckIds.isNotEmpty
+                                            ? 'Ôn gộp ${_mergedDeckIds.length} Album'
+                                            : 'Tất cả Album'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                                if (activeDeck != null) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: kStudyAccent.withValues(
+                                        alpha: isDark ? 0.28 : 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '${activeDeck.deckType.shortLabel} · ${activeDeck.effectiveTtsLocale.split('-').first.toUpperCase()}',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDark
+                                            ? Colors.grey.shade200
+                                            : _kStudySlateDeep,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (activeDeck?.description != null &&
+                                activeDeck!.description!.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  activeDeck.description!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade500,
+                                  ),
+                                ),
+                              )
+                            else
+                              Text(
+                                '${scopedAllCards.length} thẻ · ${knownInScope.length} đã thuộc · ${dueOrWeakInScope.length} cần ôn',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (sortedDecks.length >= 2)
+                        OutlinedButton.icon(
+                          onPressed: _openMultiDeckPickerSheet,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _kStudyPlum,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 6,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            side: BorderSide(
+                              color: _mergedDeckIds.isNotEmpty
+                                  ? _kStudyPlum
+                                  : _kStudyPlum.withValues(alpha: 0.45),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                          ),
+                          icon: const Icon(Icons.layers_rounded, size: 14),
+                          label: Text(
+                            _mergedDeckIds.isNotEmpty
+                                ? 'Gộp (${_mergedDeckIds.length})'
+                                : 'Ôn gộp',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Phạm vi thẻ cho phiên ôn tập: Tất cả / Cần ôn / Đã thuộc / Hơi quên / Chưa nhớ / Đánh sao
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _StudyMiniPill(
+                          label: 'Tất cả (${scopedAllCards.length})',
+                          active: _sessionScope == _StudySessionScope.all,
+                          color: _kStudySlateDeep,
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.all,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Cần ôn (${dueOrWeakInScope.length})',
+                          active:
+                              _sessionScope == _StudySessionScope.needReview,
+                          color: _kStudyOchre,
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.needReview,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Đã thuộc (${knownInScope.length})',
+                          active: _sessionScope == _StudySessionScope.known,
+                          color: _kStudySage,
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.known,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Hơi quên (${hardInScope.length})',
+                          active: _sessionScope == _StudySessionScope.hard,
+                          color: _kStudyOchre,
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.hard,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Chưa nhớ (${forgotInScope.length})',
+                          active: _sessionScope == _StudySessionScope.forgot,
+                          color: _kStudyCrimson,
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.forgot,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Đánh sao (${starredInScope.length})',
+                          active: _sessionScope == _StudySessionScope.starred,
+                          color: const Color(0xFFB78328),
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.starred,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 11),
+
+                  // 3 nút khởi chạy chế độ ôn tập chính (Terracotta / Plum / Sage)
+                  Row(
+                    children: [
+                      for (int i = 0; i < StudySessionMode.values.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: _StudyModeLaunchCard(
+                            mode: StudySessionMode.values[i],
+                            enabled: sessionCards.isNotEmpty,
+                            isDark: isDark,
+                            onTap: () => _launchSession(
+                              StudySessionMode.values[i],
+                              scopeCards: sessionCards,
+                              deckPoolCards: scopedAllCards,
+                              activeDeck: activeDeck,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ===================================================================
+          // KHỐI 3: KHO THẺ TỪ VỰNG + THU GỌN ALBUM DÀI + TÌM KIẾM & LỌC
+          // ===================================================================
+          StaggeredFadeSlide(
+            index: 2,
+            child: DepthCard(
+              accentGlow: kStudyAccent,
+              borderColor: grayCardBorder,
+              gradient: grayCardGradient,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Danh sách thẻ (${visibleCards.length})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (canCollapseCards && _cardsExpanded) ...[
+                              const SizedBox(width: 6),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _cardsExpanded = false);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: kStudyAccent.withValues(
+                                      alpha: isDark ? 0.25 : 0.12,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Thu gọn',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? Colors.grey.shade200
+                                          : _kStudySlateDeep,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _openBulkImportSheet(defaultDeck: activeDeck),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _kStudyPlum,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          side: BorderSide(
+                            color: _kStudyPlum.withValues(alpha: 0.5),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.playlist_add_rounded,
+                          size: 16,
+                          color: _kStudyPlum,
+                        ),
+                        label: const Text(
+                          'Dán loạt',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: _kStudyPlum,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      BouncyTap(
+                        onTap: () =>
+                            _openCardEditorSheet(defaultDeck: activeDeck),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFB84D28), Color(0xFFD96B43)],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                'Thêm từ',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Tìm kiếm + Xáo trộn nhanh + Sắp xếp
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: 'Tìm từ, nghĩa Việt, Anh, ví dụ...',
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            suffixIcon: rawQuery.isNotEmpty
+                                ? IconButton(
+                                    tooltip: 'Xóa từ khóa',
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() {});
+                                    },
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                    ),
+                                  )
+                                : null,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: 'Xáo trộn ngẫu nhiên danh sách',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _cardSort = _StudyCardSort.random;
+                            _randomSeed =
+                                DateTime.now().microsecondsSinceEpoch;
+                          });
+                        },
+                        icon: const Icon(
+                          Icons.shuffle_rounded,
+                          size: 19,
+                          color: _kStudyTerracotta,
+                        ),
+                      ),
+                      PopupMenuButton<_StudyCardSort>(
+                        tooltip: 'Sắp xếp thẻ',
+                        initialValue: _cardSort,
+                        onSelected: (next) {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _cardSort = next;
+                            if (next == _StudyCardSort.random) {
+                              _randomSeed =
+                                  DateTime.now().microsecondsSinceEpoch;
+                            }
+                          });
+                        },
+                        itemBuilder: (_) => [
+                          for (final s in _StudyCardSort.values)
+                            PopupMenuItem<_StudyCardSort>(
+                              value: s,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    s == _cardSort
+                                        ? Icons.check_rounded
+                                        : Icons.sort_rounded,
+                                    size: 16,
+                                    color: s == _cardSort
+                                        ? _kStudyTerracotta
+                                        : Colors.grey.shade500,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    s.label,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: s == _cardSort
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF1F2630)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: grayCardBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.swap_vert_rounded,
+                                size: 15,
+                                color: _kStudyTerracotta,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _cardSort.label,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Hàng lọc nhanh thẻ (đầy đủ Đã thuộc / Hơi quên / Chưa nhớ)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _StudyMiniPill(
+                          label: 'Tất cả',
+                          active: _cardFilter == _StudyCardFilter.all,
+                          color: _kStudySlateDeep,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.all;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Cần ôn',
+                          active: _cardFilter == _StudyCardFilter.dueOrWeak,
+                          color: _kStudyOchre,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.dueOrWeak;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Đã thuộc',
+                          active: _cardFilter == _StudyCardFilter.known,
+                          color: _kStudySage,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.known;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Hơi quên',
+                          active: _cardFilter == _StudyCardFilter.hard,
+                          color: _kStudyOchre,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.hard;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Chưa nhớ',
+                          active: _cardFilter == _StudyCardFilter.forgot,
+                          color: _kStudyCrimson,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.forgot;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Đánh sao',
+                          active: _cardFilter == _StudyCardFilter.starred,
+                          color: const Color(0xFFB78328),
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.starred;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Có Tiếng Anh',
+                          active: _cardFilter == _StudyCardFilter.hasEnglish,
+                          color: _kStudyPlum,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.hasEnglish;
+                            _cardsExpanded = false;
+                          }),
+                        ),
+                        if (isGermanContext) ...[
+                          const SizedBox(width: 6),
+                          _StudyMiniPill(
+                            label: 'der',
+                            active: _cardFilter == _StudyCardFilter.der,
+                            color: GermanArticle.der.color,
+                            isDark: isDark,
+                            onTap: () => setState(() {
+                              _cardFilter = _StudyCardFilter.der;
+                              _cardsExpanded = false;
+                            }),
+                          ),
+                          const SizedBox(width: 6),
+                          _StudyMiniPill(
+                            label: 'die',
+                            active: _cardFilter == _StudyCardFilter.die,
+                            color: GermanArticle.die.color,
+                            isDark: isDark,
+                            onTap: () => setState(() {
+                              _cardFilter = _StudyCardFilter.die;
+                              _cardsExpanded = false;
+                            }),
+                          ),
+                          const SizedBox(width: 6),
+                          _StudyMiniPill(
+                            label: 'das',
+                            active: _cardFilter == _StudyCardFilter.das,
+                            color: GermanArticle.das.color,
+                            isDark: isDark,
+                            onTap: () => setState(() {
+                              _cardFilter = _StudyCardFilter.das;
+                              _cardsExpanded = false;
+                            }),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 11),
+
+                  if (displayedCards.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 22,
+                        horizontal: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        color: isDark
+                            ? const Color(0xFF1F2630)
+                            : const Color(0xFFF1F5F9),
+                        border: Border.all(color: grayCardBorder),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            rawQuery.isNotEmpty ||
+                                    _cardFilter != _StudyCardFilter.all
+                                ? 'Không có thẻ nào khớp bộ lọc / từ khóa hiện tại.'
+                                : 'Album này chưa có thẻ nào.\nBấm "+ Thêm từ" để nhập chi tiết hoặc "Dán loạt" để thêm nhanh nhiều dòng cùng lúc!',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.45,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                          if (rawQuery.isNotEmpty ||
+                              _cardFilter != _StudyCardFilter.all) ...[
+                            const SizedBox(height: 6),
+                            TextButton(
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _cardFilter = _StudyCardFilter.all;
+                                  _cardsExpanded = false;
+                                });
+                              },
+                              child: const Text(
+                                'Xóa bộ lọc',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
+                  else ...[
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: displayedCards.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, idx) {
+                        final card = displayedCards[idx];
+                        final cardDeck = deckById[card.deckId];
+                        final art = card.germanArticle;
+                        final cardAccent = art?.color ?? kStudyAccent;
+                        final badge = card.statusBadge;
+                        final starred = _isCardStarred(card);
+
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => _openCardDetailSheet(card),
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(12, 11, 6, 11),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              color: isDark
+                                  ? const Color(0xFF1F252F)
+                                  : Colors.white,
+                              border: Border.all(
+                                color: isDark
+                                    ? const Color(0xFF334155)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          if (art != null) ...[
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              margin: const EdgeInsets.only(
+                                                right: 6,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: art.color.withValues(
+                                                  alpha: isDark ? 0.26 : 0.14,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(7),
+                                                border: Border.all(
+                                                  color: art.color
+                                                      .withValues(alpha: 0.45),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                art.badgeText,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: art.color,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          Expanded(
+                                            child: Text(
+                                              art != null
+                                                  ? card.plainFrontWithoutArticle
+                                                  : card.displayFront,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w900,
+                                                height: 1.25,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        card.meaningVi,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDark
+                                              ? Colors.grey.shade200
+                                              : const Color(0xFF1E293B),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 5,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (card.hasMeaningEn)
+                                            _CardMetaChip(
+                                              label:
+                                                  'EN: ${card.trimmedMeaningEn}',
+                                              color: _kStudyPlum,
+                                            ),
+                                          if (card
+                                              .trimmedPartOfSpeech.isNotEmpty)
+                                            _CardMetaChip(
+                                              label: card.trimmedPartOfSpeech,
+                                              color: kStudyAccent,
+                                            ),
+                                          if (card.trimmedExtraForms.isNotEmpty)
+                                            _CardMetaChip(
+                                              label: card.trimmedExtraForms,
+                                              color: _kStudyOchre,
+                                            ),
+                                          _CardMetaChip(
+                                            label: badge.label,
+                                            color: badge.color,
+                                          ),
+                                          if (activeDeck == null &&
+                                              cardDeck != null)
+                                            _CardMetaChip(
+                                              label: cardDeck.title,
+                                              color: colorFromHex(
+                                                cardDeck.colorHex,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Nghe phát âm',
+                                      visualDensity: VisualDensity.compact,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 34,
+                                        minHeight: 34,
+                                      ),
+                                      onPressed: () => _speakCard(card),
+                                      icon: Icon(
+                                        Icons.volume_up_rounded,
+                                        size: 18,
+                                        color: cardAccent,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: starred
+                                          ? 'Bỏ đánh sao'
+                                          : 'Đánh dấu sao',
+                                      visualDensity: VisualDensity.compact,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 34,
+                                        minHeight: 34,
+                                      ),
+                                      onPressed: () => _handleToggleStar(card),
+                                      icon: Icon(
+                                        starred
+                                            ? Icons.star_rounded
+                                            : Icons.star_outline_rounded,
+                                        size: 18,
+                                        color: starred
+                                            ? const Color(0xFFB78328)
+                                            : Colors.grey.shade400,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (canCollapseCards) ...[
+                      const SizedBox(height: 10),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(13),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _cardsExpanded = !_cardsExpanded);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF232A35)
+                                : const Color(0xFFE2E8F0).withValues(
+                                    alpha: 0.65,
+                                  ),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: grayCardBorder),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                _cardsExpanded
+                                    ? Icons.keyboard_arrow_up_rounded
+                                    : Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: _kStudyTerracotta,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  _cardsExpanded
+                                      ? 'Thu gọn bớt'
+                                      : 'Xem thêm $hiddenCardCount thẻ (${displayedCards.length}/${visibleCards.length})',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: _kStudyTerracotta,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StudyStatTile extends StatelessWidget {
+  const _StudyStatTile({
+    required this.label,
+    required this.value,
+    required this.color,
+    required this.isDark,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.16 : 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: AppTheme.monoStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: Colors.grey.shade500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StudyMiniPill extends StatelessWidget {
+  const _StudyMiniPill({
+    required this.label,
+    required this.active,
+    required this.color,
+    required this.isDark,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool active;
+  final Color color;
+  final bool isDark;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(99),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? color.withValues(alpha: isDark ? 0.28 : 0.15)
+              : (isDark
+                  ? const Color(0xFF1F2630)
+                  : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: active
+                ? color
+                : (isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFCBD5E1)),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(
+                icon,
+                size: 13,
+                color: active ? color : Colors.grey.shade500,
+              ),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                color: active
+                    ? (isDark ? Colors.white : color)
+                    : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeckTabChip extends StatelessWidget {
+  const _DeckTabChip({
+    required this.title,
+    required this.count,
+    required this.icon,
+    required this.color,
+    required this.active,
+    required this.onTap,
+    this.onManageTap,
+  });
+
+  final String title;
+  final int count;
+  final IconData icon;
+  final Color color;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback? onManageTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      borderRadius: BorderRadius.circular(13),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: active
+              ? color
+              : (isDark
+                  ? const Color(0xFF1F2630)
+                  : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: active
+                ? color
+                : (isDark
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFCBD5E1)),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: active ? Colors.white : color),
+            const SizedBox(width: 5),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
+              decoration: BoxDecoration(
+                color: active
+                    ? Colors.white.withValues(alpha: 0.24)
+                    : color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                '$count',
+                style: AppTheme.monoStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : color,
+                ),
+              ),
+            ),
+            if (onManageTap != null) ...[
+              const SizedBox(width: 4),
+              GestureDetector(
+                onTap: onManageTap,
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.edit_rounded,
+                    size: 13.5,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StudyModeLaunchCard extends StatelessWidget {
+  const _StudyModeLaunchCard({
+    required this.mode,
+    required this.enabled,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final StudySessionMode mode;
+  final bool enabled;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: BouncyTap(
+        onTap: enabled ? onTap : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                mode.color.withValues(alpha: isDark ? 0.28 : 0.14),
+                mode.color.withValues(alpha: isDark ? 0.14 : 0.06),
+              ],
+            ),
+            border: Border.all(
+              color: mode.color.withValues(alpha: isDark ? 0.50 : 0.36),
+            ),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: mode.color,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(mode.icon, color: Colors.white, size: 18),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                mode.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: isDark ? Colors.white : mode.color,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                mode.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CardMetaChip extends StatelessWidget {
+  const _CardMetaChip({
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 165),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Giữ & giải phóng các controller của BottomSheet sau khi hiệu ứng đóng hoàn tất hẳn,
+/// tránh lỗi `TextEditingController was used after being disposed` trong lúc route đang trượt xuống.
+class _SheetControllersOwner extends StatefulWidget {
+  const _SheetControllersOwner({
+    required this.controllers,
+    required this.builder,
+  });
+
+  final List<ChangeNotifier> controllers;
+  final WidgetBuilder builder;
+
+  @override
+  State<_SheetControllersOwner> createState() => _SheetControllersOwnerState();
+}
+
+class _SheetControllersOwnerState extends State<_SheetControllersOwner> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}

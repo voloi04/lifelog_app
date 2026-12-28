@@ -20,7 +20,7 @@ import '../../widgets/premium_ui.dart';
 import '../../widgets/rich_text_editor.dart';
 import 'future_mailbox_sheet.dart';
 
-enum _PermNoteFilter { all, starred, checklist, hasDoneTick, hasMedia, hasExtra }
+enum _PermNoteFilter { all, starred, hasDoneTick, hasMedia, hasExtra }
 
 enum _PermNoteSort {
   updatedDesc('Mới cập nhật'),
@@ -136,11 +136,9 @@ class JournalTab extends StatefulWidget {
     this.permanentNoteSections = const <PermanentNoteSectionModel>[],
     this.permanentNoteTabOrder = const <String>[],
     this.hiddenPermanentNoteSectionIds = const <String>{},
-    this.generalNoteDefaultStyle = PermanentNoteStyle.normal,
     this.permanentNotes = const <PermanentNoteModel>[],
     this.lifeGoalSections = const <LifeGoalSectionModel>[],
     this.lifeGoalTabOrder = const <String>[],
-    this.hiddenLifeGoalSectionIds = const <String>{},
     required this.lifeGoals,
     this.xpPerLifeGoal = GamificationSummary.kXpPerLifeGoal,
     required this.onAddJournalEntry,
@@ -159,15 +157,11 @@ class JournalTab extends StatefulWidget {
     this.onDeletePermanentNoteSection,
     this.onReorderPermanentNoteSections,
     this.onSaveHiddenPermanentNoteSectionIds,
-    this.onSaveHiddenLifeGoalSectionIds,
-    this.onChangeGeneralNoteDefaultStyle,
-    this.onSetPermanentNoteSectionStyle,
     this.loadNoteMediaBytes,
     this.onCreatePermanentNote,
     this.onUpdatePermanentNote,
     this.onTogglePermanentNoteStarred,
     this.onTogglePermanentNoteDone,
-    this.onUpdatePermanentNoteChecklist,
     this.onDeletePermanentNote,
     this.onCreateLifeGoalSection,
     this.onUpdateLifeGoalSection,
@@ -188,11 +182,9 @@ class JournalTab extends StatefulWidget {
   final List<PermanentNoteSectionModel> permanentNoteSections;
   final List<String> permanentNoteTabOrder;
   final Set<String> hiddenPermanentNoteSectionIds;
-  final PermanentNoteStyle generalNoteDefaultStyle;
   final List<PermanentNoteModel> permanentNotes;
   final List<LifeGoalSectionModel> lifeGoalSections;
   final List<String> lifeGoalTabOrder;
-  final Set<String> hiddenLifeGoalSectionIds;
   final List<LifeGoalModel> lifeGoals;
   final int xpPerLifeGoal;
 
@@ -240,26 +232,18 @@ class JournalTab extends StatefulWidget {
     required String title,
     required String colorHex,
     String? iconKey,
-    PermanentNoteStyle defaultStyle,
   })? onCreatePermanentNoteSection;
   final Future<void> Function({
     required String sectionId,
     required String title,
     required String colorHex,
     String? iconKey,
-    PermanentNoteStyle? defaultStyle,
   })? onUpdatePermanentNoteSection;
   final Future<void> Function(String sectionId)? onDeletePermanentNoteSection;
   final Future<void> Function(List<String> orderedIds)?
       onReorderPermanentNoteSections;
   final Future<void> Function(Set<String> hiddenIds)?
       onSaveHiddenPermanentNoteSectionIds;
-  final Future<void> Function(Set<String> hiddenIds)?
-      onSaveHiddenLifeGoalSectionIds;
-  final Future<void> Function(PermanentNoteStyle style)?
-      onChangeGeneralNoteDefaultStyle;
-  final Future<void> Function(String sectionId, PermanentNoteStyle style)?
-      onSetPermanentNoteSectionStyle;
   final Future<Uint8List?> Function(String mediaId)? loadNoteMediaBytes;
 
   final Future<void> Function({
@@ -269,8 +253,6 @@ class JournalTab extends StatefulWidget {
     required String colorHex,
     String? iconKey,
     String? sectionId,
-    PermanentNoteStyle noteStyle,
-    List<NoteChecklistItem> checklistItems,
     bool hasDoneCheckbox,
     bool isDone,
     List<NoteMediaAttachment> mediaItems,
@@ -284,8 +266,6 @@ class JournalTab extends StatefulWidget {
     required String colorHex,
     String? iconKey,
     String? sectionId,
-    PermanentNoteStyle? noteStyle,
-    List<NoteChecklistItem>? checklistItems,
     bool? hasDoneCheckbox,
     bool? isDone,
     List<NoteMediaAttachment>? mediaItems,
@@ -296,8 +276,6 @@ class JournalTab extends StatefulWidget {
       onTogglePermanentNoteStarred;
   final Future<void> Function(String noteId, bool isDone)?
       onTogglePermanentNoteDone;
-  final Future<void> Function(String noteId, List<NoteChecklistItem> items)?
-      onUpdatePermanentNoteChecklist;
   final Future<void> Function(PermanentNoteModel note)? onDeletePermanentNote;
 
   final Future<String?> Function({
@@ -369,16 +347,9 @@ class _JournalTabState extends State<JournalTab> {
   _PermNoteFilter _permNoteFilter = _PermNoteFilter.all;
   _PermNoteSort _permNoteSort = _PermNoteSort.updatedDesc;
   bool _searchAllNoteSections = false;
-  bool _quickNoteHasDoneCheckbox = false;
   final Map<String, bool> _localNoteStarOverrides = <String, bool>{};
   final Map<String, bool> _localNoteDoneOverrides = <String, bool>{};
-  final Map<String, List<NoteChecklistItem>> _localNoteChecklistOverrides =
-      <String, List<NoteChecklistItem>>{};
-  final Map<String, PermanentNoteStyle> _localSectionStyleOverrides =
-      <String, PermanentNoteStyle>{};
-  PermanentNoteStyle? _localGeneralNoteStyle;
   Set<String>? _localHiddenNoteSectionIds;
-  Set<String>? _localHiddenLifeSectionIds;
   List<String>? _localPermSectionOrderIds;
   LifeGoalCategory? _selectedLifeGoalCategory; // null = "Tất cả"
   String? _selectedLifeGoalSectionId; // null = không lọc theo phần tùy chỉnh
@@ -430,50 +401,12 @@ class _JournalTabState extends State<JournalTab> {
         return remote == null || remote.isDone == localDone;
       });
     }
-    if (_localNoteChecklistOverrides.isNotEmpty) {
-      final byId = <String, PermanentNoteModel>{
-        for (final n in widget.permanentNotes) n.id: n,
-      };
-      _localNoteChecklistOverrides.removeWhere((id, localList) {
-        final remote = byId[id];
-        if (remote == null) return true;
-        if (remote.checklistItems.length != localList.length) return false;
-        for (int i = 0; i < localList.length; i++) {
-          if (remote.checklistItems[i].id != localList[i].id ||
-              remote.checklistItems[i].isDone != localList[i].isDone ||
-              remote.checklistItems[i].title != localList[i].title) {
-            return false;
-          }
-        }
-        return true;
-      });
-    }
-    if (_localSectionStyleOverrides.isNotEmpty) {
-      final byId = <String, PermanentNoteSectionModel>{
-        for (final s in widget.permanentNoteSections) s.id: s,
-      };
-      _localSectionStyleOverrides.removeWhere((id, localStyle) {
-        final remote = byId[id];
-        return remote == null || remote.defaultStyle == localStyle;
-      });
-    }
-    if (_localGeneralNoteStyle != null &&
-        widget.generalNoteDefaultStyle == _localGeneralNoteStyle) {
-      _localGeneralNoteStyle = null;
-    }
     if (_localHiddenNoteSectionIds != null &&
         setEquals(
           widget.hiddenPermanentNoteSectionIds,
           _localHiddenNoteSectionIds,
         )) {
       _localHiddenNoteSectionIds = null;
-    }
-    if (_localHiddenLifeSectionIds != null &&
-        setEquals(
-          widget.hiddenLifeGoalSectionIds,
-          _localHiddenLifeSectionIds,
-        )) {
-      _localHiddenLifeSectionIds = null;
     }
     if (_localLifeGoalStarOverrides.isNotEmpty) {
       final byId = <String, LifeGoalModel>{
@@ -533,10 +466,6 @@ class _JournalTabState extends State<JournalTab> {
     return _localNoteDoneOverrides[note.id] ?? note.isDone;
   }
 
-  List<NoteChecklistItem> _effectiveNoteChecklist(PermanentNoteModel note) {
-    return _localNoteChecklistOverrides[note.id] ?? note.checklistItems;
-  }
-
   Future<void> _handleToggleNoteDone(PermanentNoteModel note) async {
     HapticFeedback.selectionClick();
     final next = !_isNoteDone(note);
@@ -544,41 +473,8 @@ class _JournalTabState extends State<JournalTab> {
     await widget.onTogglePermanentNoteDone?.call(note.id, next);
   }
 
-  Future<void> _handleUpdateNoteChecklist(
-    PermanentNoteModel note,
-    List<NoteChecklistItem> nextItems,
-  ) async {
-    HapticFeedback.selectionClick();
-    setState(() => _localNoteChecklistOverrides[note.id] = nextItems);
-    await widget.onUpdatePermanentNoteChecklist?.call(note.id, nextItems);
-  }
-
-  PermanentNoteStyle _effectiveSectionStyle(PermanentNoteSectionModel? sec) {
-    if (sec == null) {
-      return _localGeneralNoteStyle ?? widget.generalNoteDefaultStyle;
-    }
-    return _localSectionStyleOverrides[sec.id] ?? sec.defaultStyle;
-  }
-
-  Future<void> _handleChangeActiveSectionStyle(
-    PermanentNoteSectionModel? sec,
-    PermanentNoteStyle nextStyle,
-  ) async {
-    HapticFeedback.selectionClick();
-    if (sec == null) {
-      setState(() => _localGeneralNoteStyle = nextStyle);
-      await widget.onChangeGeneralNoteDefaultStyle?.call(nextStyle);
-    } else {
-      setState(() => _localSectionStyleOverrides[sec.id] = nextStyle);
-      await widget.onSetPermanentNoteSectionStyle?.call(sec.id, nextStyle);
-    }
-  }
-
   Set<String> get _effectiveHiddenNoteSectionIds =>
       _localHiddenNoteSectionIds ?? widget.hiddenPermanentNoteSectionIds;
-
-  Set<String> get _effectiveHiddenLifeSectionIds =>
-      _localHiddenLifeSectionIds ?? widget.hiddenLifeGoalSectionIds;
 
   Future<void> _toggleHiddenNoteSection(String tabId) async {
     HapticFeedback.selectionClick();
@@ -588,21 +484,6 @@ class _JournalTabState extends State<JournalTab> {
     }
     setState(() => _localHiddenNoteSectionIds = next);
     await widget.onSaveHiddenPermanentNoteSectionIds?.call(next);
-  }
-
-  Future<void> _toggleHiddenLifeSection(String tabId) async {
-    HapticFeedback.selectionClick();
-    final next = Set<String>.from(_effectiveHiddenLifeSectionIds);
-    if (!next.remove(tabId)) {
-      next.add(tabId);
-    }
-    setState(() => _localHiddenLifeSectionIds = next);
-    await widget.onSaveHiddenLifeGoalSectionIds?.call(next);
-  }
-
-  String _lifeGoalTabIdForGoal(LifeGoalModel g) {
-    if (g.normalizedSectionId.isNotEmpty) return g.normalizedSectionId;
-    return LifeGoalSectionModel.categoryTabId(g.category);
   }
 
   void _openNoteSectionVisibilitySheet() {
@@ -708,210 +589,53 @@ class _JournalTabState extends State<JournalTab> {
                           .where((n) => n.sectionTabId == tabId)
                           .length;
                       final isVisibleInAll = !hiddenIds.contains(tabId);
-                      return SwitchListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                        ),
-                        secondary: CircleAvatar(
-                          radius: 17,
-                          backgroundColor: color.withValues(alpha: 0.16),
-                          child: Icon(
-                            isVisibleInAll
-                                ? Icons.visibility_rounded
-                                : Icons.visibility_off_rounded,
-                            size: 18,
-                            color: color,
+                      return Material(
+                        type: MaterialType.transparency,
+                        child: SwitchListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
                           ),
-                        ),
-                        title: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        subtitle: Text(
-                          isVisibleInAll
-                              ? '$count ghi chú · Đang hiện ở "Mọi phần"'
-                              : '$count ghi chú · Đang ẩn khỏi "Mọi phần" (chỉ thấy khi ấn vào phần)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isVisibleInAll
-                                ? Colors.grey.shade500
-                                : AppTheme.accentAmber,
-                            fontWeight: isVisibleInAll
-                                ? FontWeight.w500
-                                : FontWeight.w700,
-                          ),
-                        ),
-                        value: isVisibleInAll,
-                        activeThumbColor: color,
-                        onChanged: (_) async {
-                          await _toggleHiddenNoteSection(tabId);
-                          setModalState(() {});
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _openLifeGoalSectionVisibilitySheet() {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final orderedTabs = _orderedLifeGoalTabIds()
-        .where((id) => id != LifeGoalSectionModel.kAllTabId)
-        .toList();
-    final secById = <String, LifeGoalSectionModel>{
-      for (final s in widget.lifeGoalSections) s.id: s,
-    };
-    final activeGoals = widget.lifeGoals.where((g) => !g.isArchived).toList();
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          final hiddenIds = _effectiveHiddenLifeSectionIds;
-          return Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
-            ),
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-            decoration: BoxDecoration(
-              color: Theme.of(ctx).colorScheme.surface,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade400.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 19,
-                      backgroundColor:
-                          AppTheme.primaryDeep.withValues(alpha: 0.16),
-                      child: const Icon(
-                        Icons.visibility_rounded,
-                        color: AppTheme.primaryDeep,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Ẩn / Hiện phần Mục tiêu ở "Tất cả"',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w900,
+                          secondary: CircleAvatar(
+                            radius: 17,
+                            backgroundColor: color.withValues(alpha: 0.16),
+                            child: Icon(
+                              isVisibleInAll
+                                  ? Icons.visibility_rounded
+                                  : Icons.visibility_off_rounded,
+                              size: 18,
+                              color: color,
                             ),
                           ),
-                          Text(
-                            'Tắt công tắc để ẩn toàn bộ mục tiêu của phần đó khỏi "Tất cả" — chỉ hiện khi bạn chạm vào đúng phần đó.',
-                            style: TextStyle(
-                              fontSize: 11.2,
-                              color: isDark
-                                  ? Colors.grey.shade400
-                                  : Colors.grey.shade600,
+                          title: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: orderedTabs.length,
-                    itemBuilder: (_, idx) {
-                      final tabId = orderedTabs[idx];
-                      final cat = LifeGoalSectionModel.categoryFromTabId(tabId);
-                      final sec = cat == null ? secById[tabId] : null;
-                      if (cat == null && sec == null) {
-                        return const SizedBox.shrink();
-                      }
-                      final title = cat != null ? cat.label : sec!.title;
-                      final color =
-                          cat != null ? cat.color : colorFromHex(sec!.colorHex);
-                      final count = activeGoals
-                          .where((g) => _lifeGoalTabIdForGoal(g) == tabId)
-                          .length;
-                      final isVisibleInAll = !hiddenIds.contains(tabId);
-                      return SwitchListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                        ),
-                        secondary: CircleAvatar(
-                          radius: 17,
-                          backgroundColor: color.withValues(alpha: 0.16),
-                          child: Icon(
+                          subtitle: Text(
                             isVisibleInAll
-                                ? Icons.visibility_rounded
-                                : Icons.visibility_off_rounded,
-                            size: 18,
-                            color: color,
+                                ? '$count ghi chú · Đang hiện ở "Mọi phần"'
+                                : '$count ghi chú · Đang ẩn khỏi "Mọi phần" (chỉ thấy khi ấn vào phần)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isVisibleInAll
+                                  ? Colors.grey.shade500
+                                  : AppTheme.accentAmber,
+                              fontWeight: isVisibleInAll
+                                  ? FontWeight.w500
+                                  : FontWeight.w700,
+                            ),
                           ),
+                          value: isVisibleInAll,
+                          activeThumbColor: color,
+                          onChanged: (_) async {
+                            await _toggleHiddenNoteSection(tabId);
+                            setModalState(() {});
+                          },
                         ),
-                        title: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        subtitle: Text(
-                          isVisibleInAll
-                              ? '$count mục tiêu · Đang hiện ở "Tất cả"'
-                              : '$count mục tiêu · Đang ẩn khỏi "Tất cả" (chỉ thấy khi ấn vào phần)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isVisibleInAll
-                                ? Colors.grey.shade500
-                                : AppTheme.accentAmber,
-                            fontWeight: isVisibleInAll
-                                ? FontWeight.w500
-                                : FontWeight.w700,
-                          ),
-                        ),
-                        value: isVisibleInAll,
-                        activeThumbColor: color,
-                        onChanged: (_) async {
-                          await _toggleHiddenLifeSection(tabId);
-                          setModalState(() {});
-                        },
                       );
                     },
                   ),
@@ -1767,8 +1491,6 @@ class _JournalTabState extends State<JournalTab> {
     final isEdit = existing != null;
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     String colorHex = existing?.colorHex ?? '#F97316';
-    PermanentNoteStyle defaultStyle =
-        existing?.defaultStyle ?? PermanentNoteStyle.normal;
     String iconKey = VisualIcons.resolve(
       iconKey: existing?.iconKey,
       fallbackText: existing?.title,
@@ -1926,82 +1648,6 @@ class _JournalTabState extends State<JournalTab> {
                       label: 'Màu sắc phần:',
                       onChanged: (hex) => setModalState(() => colorHex = hex),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Kiểu ghi chú mặc định cho phần này:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: isDark
-                            ? Colors.grey.shade300
-                            : Colors.grey.shade700,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final st in PermanentNoteStyle.values)
-                          InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () =>
-                                setModalState(() => defaultStyle = st),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: defaultStyle == st
-                                    ? st.color
-                                    : (isDark
-                                        ? AppTheme.darkSubtleSurface
-                                        : st.color.withValues(alpha: 0.08)),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: defaultStyle == st
-                                      ? st.color
-                                      : st.color.withValues(alpha: 0.30),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    st.icon,
-                                    size: 14,
-                                    color: defaultStyle == st
-                                        ? Colors.white
-                                        : st.color,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    st.label,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: defaultStyle == st
-                                          ? Colors.white
-                                          : null,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      defaultStyle.description,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade500,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                     const SizedBox(height: 18),
                     FilledButton.icon(
                       onPressed: saving || titleCtrl.text.trim().isEmpty
@@ -2016,7 +1662,6 @@ class _JournalTabState extends State<JournalTab> {
                                     title: titleCtrl.text.trim(),
                                     colorHex: colorHex,
                                     iconKey: iconKey,
-                                    defaultStyle: defaultStyle,
                                   );
                                 } else {
                                   final newId = await widget
@@ -2025,7 +1670,6 @@ class _JournalTabState extends State<JournalTab> {
                                     title: titleCtrl.text.trim(),
                                     colorHex: colorHex,
                                     iconKey: iconKey,
-                                    defaultStyle: defaultStyle,
                                   );
                                   if (newId != null &&
                                       newId.isNotEmpty &&
@@ -2138,45 +1782,14 @@ class _JournalTabState extends State<JournalTab> {
     HapticFeedback.lightImpact();
     setState(() => _savingPermNote = true);
     final activeSec = _findSectionById(_selectedSectionId);
-    final activeStyle = _effectiveSectionStyle(activeSec);
-    final nowMs = DateTime.now().microsecondsSinceEpoch;
-    List<NoteChecklistItem> checklist = const <NoteChecklistItem>[];
-    String finalTitle = '';
-    String finalContent = text;
-    if (activeStyle == PermanentNoteStyle.checklist) {
-      final plainLines = RichTextFormatter.stripFormatting(text)
-          .split('\n')
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .toList();
-      if (plainLines.length >= 2) {
-        finalTitle = plainLines.first;
-        checklist = [
-          for (int i = 1; i < plainLines.length; i++)
-            NoteChecklistItem(
-              id: 'chk_${nowMs}_$i',
-              title: plainLines[i],
-            ),
-        ];
-        finalContent = '';
-      } else if (plainLines.length == 1) {
-        finalTitle = plainLines.first;
-        checklist = [
-          NoteChecklistItem(id: 'chk_${nowMs}_0', title: plainLines.first),
-        ];
-        finalContent = '';
-      }
-    }
     try {
       await widget.onCreatePermanentNote!(
-        title: finalTitle,
-        content: finalContent,
+        title: '',
+        content: text,
         colorHex: activeSec?.colorHex ?? '#14B8A6',
         iconKey: activeSec?.iconKey ?? 'pin',
         sectionId: activeSec?.id,
-        noteStyle: activeStyle,
-        checklistItems: checklist,
-        hasDoneCheckbox: _quickNoteHasDoneCheckbox,
+        hasDoneCheckbox: false,
         isDone: false,
         mediaItems: const <NoteMediaAttachment>[],
         mediaBytesToSave: const <String, Uint8List>{},
@@ -2193,18 +1806,8 @@ class _JournalTabState extends State<JournalTab> {
     String? sectionId = isEdit ? existing.sectionId : _selectedSectionId;
     final initialSec = _findSectionById(sectionId);
     String colorHex = existing?.colorHex ?? initialSec?.colorHex ?? '#14B8A6';
-    PermanentNoteStyle noteStyle =
-        existing?.noteStyle ?? _effectiveSectionStyle(initialSec);
-    bool userTouchedStyle = isEdit;
     bool hasDoneCheckbox = existing?.hasDoneCheckbox ?? false;
     bool isDone = existing != null ? _isNoteDone(existing) : false;
-    final checklistDraft = <NoteChecklistItem>[
-      if (existing != null) ..._effectiveNoteChecklist(existing),
-    ];
-    bool showChecklistSection =
-        noteStyle == PermanentNoteStyle.checklist || checklistDraft.isNotEmpty;
-    final newChecklistItemCtrl = TextEditingController();
-    int checklistSeq = 0;
     final initialAccent = colorFromHex(colorHex);
     final titleCtrl = WysiwygRichTextController(
       richText: existing?.title,
@@ -2427,7 +2030,6 @@ class _JournalTabState extends State<JournalTab> {
               (titleCtrl.text.trim().isNotEmpty ||
                   contentCtrl.text.trim().isNotEmpty ||
                   extraContentCtrl.text.trim().isNotEmpty ||
-                  checklistDraft.any((c) => c.title.trim().isNotEmpty) ||
                   mediaList.isNotEmpty);
 
           final activeController = activeEditorField == 0
@@ -2545,118 +2147,21 @@ class _JournalTabState extends State<JournalTab> {
                         _MiniFilterPill(
                           label: 'Ghi chú chung',
                           active: sectionId == null || sectionId!.isEmpty,
-                          onTap: () => setModalState(() {
-                            sectionId = null;
-                            if (!userTouchedStyle) {
-                              noteStyle = _effectiveSectionStyle(null);
-                              if (noteStyle == PermanentNoteStyle.checklist) {
-                                showChecklistSection = true;
-                              }
-                            }
-                          }),
+                          onTap: () => setModalState(() => sectionId = null),
                         ),
                         for (final sec in _orderedPermanentNoteSections())
                           _SectionColorPill(
                             title: sec.title,
                             color: colorFromHex(sec.colorHex),
                             active: sectionId == sec.id,
-                            onTap: () => setModalState(() {
-                              sectionId = sec.id;
-                              if (!userTouchedStyle) {
-                                noteStyle = _effectiveSectionStyle(sec);
-                                if (noteStyle == PermanentNoteStyle.checklist) {
-                                  showChecklistSection = true;
-                                }
-                              }
-                            }),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Chọn kiểu ghi chú đa năng (Bình thường / Danh sách / Bản nháp / Tài liệu)
-                    Row(
-                      children: [
-                        Icon(noteStyle.icon, size: 15, color: noteStyle.color),
-                        const SizedBox(width: 6),
-                        const Expanded(
-                          child: Text(
-                            'Kiểu ghi chú:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 7),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final st in PermanentNoteStyle.values)
-                          InkWell(
-                            borderRadius: BorderRadius.circular(11),
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setModalState(() {
-                                noteStyle = st;
-                                userTouchedStyle = true;
-                                if (st == PermanentNoteStyle.checklist) {
-                                  showChecklistSection = true;
-                                }
-                              });
-                            },
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: noteStyle == st
-                                    ? st.color
-                                    : (isDark
-                                        ? AppTheme.darkSubtleSurface
-                                        : st.color.withValues(alpha: 0.08)),
-                                borderRadius: BorderRadius.circular(11),
-                                border: Border.all(
-                                  color: noteStyle == st
-                                      ? st.color
-                                      : st.color.withValues(alpha: 0.30),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    st.icon,
-                                    size: 13.5,
-                                    color: noteStyle == st
-                                        ? Colors.white
-                                        : st.color,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    st.label,
-                                    style: TextStyle(
-                                      fontSize: 11.2,
-                                      fontWeight: FontWeight.w800,
-                                      color: noteStyle == st
-                                          ? Colors.white
-                                          : null,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            onTap: () =>
+                                setModalState(() => sectionId = sec.id),
                           ),
                       ],
                     ),
                     const SizedBox(height: 10),
 
-                    // Nút bật/tắt tự do dấu tick Done khi viết ghi chú
+                    // Nút bật/tắt tự do dấu tick Done khi viết ghi chú trong Chi tiết
                     Material(
                       color: hasDoneCheckbox
                           ? AppTheme.accentEmerald
@@ -2735,227 +2240,18 @@ class _JournalTabState extends State<JournalTab> {
                         }
                       },
                       onChanged: (_) => setModalState(() {}),
-                      decoration: InputDecoration(
-                        labelText: noteStyle == PermanentNoteStyle.checklist
-                            ? 'Tên danh sách (tùy chọn)'
-                            : (noteStyle == PermanentNoteStyle.draft
-                                ? 'Tiêu đề bản nháp (tùy chọn)'
-                                : 'Tiêu đề ngắn (tùy chọn)'),
-                        hintText: noteStyle == PermanentNoteStyle.checklist
-                            ? 'VD: Đồ mang đi du lịch, Việc chuẩn bị...'
-                            : (noteStyle == PermanentNoteStyle.draft
-                                ? 'VD: Ý tưởng bài viết, Kịch bản video...'
-                                : 'VD: OOP cơ bản, Nguyên tắc sống...'),
+                      decoration: const InputDecoration(
+                        labelText: 'Tiêu đề ngắn (tùy chọn)',
+                        hintText: 'VD: OOP cơ bản, Nguyên tắc sống...',
                         alignLabelWithHint: true,
                       ),
                     ),
                     const SizedBox(height: 8),
 
-                    // Danh sách mục có ô tick (mở sẵn cho kiểu Danh sách, hoặc tự do bật cho mọi kiểu)
-                    if (showChecklistSection) ...[
-                      Container(
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0284C7)
-                              .withValues(alpha: isDark ? 0.12 : 0.06),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: const Color(0xFF0284C7)
-                                .withValues(alpha: 0.30),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.checklist_rounded,
-                                  size: 16,
-                                  color: Color(0xFF0284C7),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    'Danh sách mục con (${checklistDraft.where((c) => c.isDone).length}/${checklistDraft.length})',
-                                    style: const TextStyle(
-                                      fontSize: 12.2,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                if (noteStyle != PermanentNoteStyle.checklist &&
-                                    checklistDraft.isEmpty)
-                                  TextButton(
-                                    onPressed: () => setModalState(
-                                      () => showChecklistSection = false,
-                                    ),
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    child: const Text(
-                                      'Ẩn',
-                                      style: TextStyle(fontSize: 11.5),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: newChecklistItemCtrl,
-                                    maxLength: 160,
-                                    textInputAction: TextInputAction.done,
-                                    onSubmitted: (_) {
-                                      final t =
-                                          newChecklistItemCtrl.text.trim();
-                                      if (t.isEmpty) return;
-                                      checklistSeq += 1;
-                                      setModalState(() {
-                                        checklistDraft.add(
-                                          NoteChecklistItem(
-                                            id: 'chk_${DateTime.now().microsecondsSinceEpoch}_$checklistSeq',
-                                            title: t,
-                                          ),
-                                        );
-                                        newChecklistItemCtrl.clear();
-                                      });
-                                    },
-                                    decoration: const InputDecoration(
-                                      isDense: true,
-                                      counterText: '',
-                                      hintText:
-                                          'Thêm 1 mục danh sách rồi bấm +...',
-                                      contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 9,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                FilledButton(
-                                  onPressed: () {
-                                    final t = newChecklistItemCtrl.text.trim();
-                                    if (t.isEmpty) return;
-                                    checklistSeq += 1;
-                                    setModalState(() {
-                                      checklistDraft.add(
-                                        NoteChecklistItem(
-                                          id: 'chk_${DateTime.now().microsecondsSinceEpoch}_$checklistSeq',
-                                          title: t,
-                                        ),
-                                      );
-                                      newChecklistItemCtrl.clear();
-                                    });
-                                  },
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xFF0284C7),
-                                    foregroundColor: Colors.white,
-                                    minimumSize: const Size(40, 40),
-                                    padding: EdgeInsets.zero,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(11),
-                                    ),
-                                  ),
-                                  child: const Icon(Icons.add_rounded, size: 20),
-                                ),
-                              ],
-                            ),
-                            if (checklistDraft.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              for (int i = 0; i < checklistDraft.length; i++)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 4),
-                                  child: Row(
-                                    children: [
-                                      InkWell(
-                                        borderRadius: BorderRadius.circular(8),
-                                        onTap: () => setModalState(() {
-                                          checklistDraft[i] = checklistDraft[i]
-                                              .copyWith(
-                                            isDone: !checklistDraft[i].isDone,
-                                          );
-                                        }),
-                                        child: Icon(
-                                          checklistDraft[i].isDone
-                                              ? Icons.check_box_rounded
-                                              : Icons
-                                                  .check_box_outline_blank_rounded,
-                                          size: 20,
-                                          color: checklistDraft[i].isDone
-                                              ? AppTheme.accentEmerald
-                                              : Colors.grey.shade500,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          checklistDraft[i].title,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            decoration: checklistDraft[i].isDone
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                            color: checklistDraft[i].isDone
-                                                ? Colors.grey.shade500
-                                                : null,
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 28,
-                                          minHeight: 28,
-                                        ),
-                                        onPressed: () => setModalState(
-                                          () => checklistDraft.removeAt(i),
-                                        ),
-                                        icon: Icon(
-                                          Icons.close_rounded,
-                                          size: 16,
-                                          color: Colors.grey.shade500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ] else ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () => setModalState(
-                            () => showChecklistSection = true,
-                          ),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            foregroundColor: const Color(0xFF0284C7),
-                          ),
-                          icon: const Icon(Icons.checklist_rounded, size: 16),
-                          label: const Text(
-                            'Thêm danh sách mục con (tùy chọn)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-
                     TextField(
                       controller: contentCtrl,
                       maxLength: 20000,
-                      minLines: noteStyle == PermanentNoteStyle.checklist ? 2 : 4,
+                      minLines: 4,
                       maxLines: 9,
                       keyboardType: TextInputType.multiline,
                       textInputAction: TextInputAction.newline,
@@ -2965,39 +2261,13 @@ class _JournalTabState extends State<JournalTab> {
                         }
                       },
                       onChanged: (_) => setModalState(() {}),
-                      decoration: InputDecoration(
-                        labelText: noteStyle == PermanentNoteStyle.checklist
-                            ? 'Ghi chú kèm danh sách (tùy chọn)'
-                            : (noteStyle == PermanentNoteStyle.draft
-                                ? 'Nội dung bản nháp'
-                                : 'Nội dung ghi chú'),
-                        hintText: noteStyle == PermanentNoteStyle.draft
-                            ? 'Viết thoải mái mọi ý tưởng thô, chỉnh sửa dần sau...'
-                            : 'Ghi chú này sẽ luôn hiển thị trong phần đã chọn cho tới khi bạn xóa...',
+                      decoration: const InputDecoration(
+                        labelText: 'Nội dung ghi chú',
+                        hintText:
+                            'Ghi chú này sẽ luôn hiển thị trong phần đã chọn cho tới khi bạn xóa...',
                         alignLabelWithHint: true,
                       ),
                     ),
-                    if (noteStyle == PermanentNoteStyle.draft) ...[
-                      Builder(
-                        builder: (_) {
-                          final plain = contentCtrl.text.trim();
-                          final words = plain.isEmpty
-                              ? 0
-                              : plain.split(RegExp(r'\s+')).length;
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 2, bottom: 4),
-                            child: Text(
-                              'Bản nháp · $words từ · ${plain.length} ký tự',
-                              style: TextStyle(
-                                fontSize: 10.8,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.accentAmber,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
                     const SizedBox(height: 8),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -3320,27 +2590,11 @@ class _JournalTabState extends State<JournalTab> {
                               };
                               final richTitle = titleCtrl.toRichText();
                               final richContent = contentCtrl.toRichText();
-                              final pendingInline =
-                                  newChecklistItemCtrl.text.trim();
-                              if (pendingInline.isNotEmpty) {
-                                checklistSeq += 1;
-                                checklistDraft.add(
-                                  NoteChecklistItem(
-                                    id: 'chk_${DateTime.now().microsecondsSinceEpoch}_$checklistSeq',
-                                    title: pendingInline,
-                                  ),
-                                );
-                              }
-                              final cleanChecklist = checklistDraft
-                                  .where((c) => c.title.trim().isNotEmpty)
-                                  .toList();
                               final safeContent = richContent.isNotEmpty
                                   ? richContent
-                                  : (cleanChecklist.isNotEmpty
-                                      ? ''
-                                      : (richTitle.isNotEmpty
-                                          ? richTitle
-                                          : 'Ghi chú kèm tệp đính kèm'));
+                                  : (richTitle.isNotEmpty
+                                      ? richTitle
+                                      : 'Ghi chú kèm tệp đính kèm');
                               final trimmedExtra =
                                   extraContentCtrl.toRichText();
                               try {
@@ -3353,8 +2607,6 @@ class _JournalTabState extends State<JournalTab> {
                                     colorHex: colorHex,
                                     iconKey: iconKey,
                                     sectionId: sectionId,
-                                    noteStyle: noteStyle,
-                                    checklistItems: cleanChecklist,
                                     hasDoneCheckbox: hasDoneCheckbox,
                                     isDone: hasDoneCheckbox ? isDone : false,
                                     mediaItems: attachments,
@@ -3371,8 +2623,6 @@ class _JournalTabState extends State<JournalTab> {
                                     colorHex: colorHex,
                                     iconKey: iconKey,
                                     sectionId: sectionId,
-                                    noteStyle: noteStyle,
-                                    checklistItems: cleanChecklist,
                                     hasDoneCheckbox: hasDoneCheckbox,
                                     isDone: hasDoneCheckbox ? isDone : false,
                                     mediaItems: attachments,
@@ -3540,7 +2790,6 @@ class _JournalTabState extends State<JournalTab> {
     final hasSeparateTitle = note.title.isNotEmpty;
     final imageItems = note.mediaItems.where((m) => m.isImage).toList();
     final videoItems = note.mediaItems.where((m) => m.isVideo).toList();
-    final quickStepCtrl = TextEditingController();
 
     showModalBottomSheet<void>(
       context: context,
@@ -3552,55 +2801,50 @@ class _JournalTabState extends State<JournalTab> {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final starred = _isNoteStarred(note);
           final done = _isNoteDone(note);
-          final liveChecklist = _effectiveNoteChecklist(note);
-          final doneChecks = liveChecklist.where((c) => c.isDone).length;
-          return Padding(
-            padding:
-                EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(ctx).size.height * 0.88,
-              ),
-              decoration: BoxDecoration(
-                color: Theme.of(ctx).colorScheme.surface,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(30)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade400.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(ctx).colorScheme.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(30)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(99),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
-                    child: Row(
-                      children: [
-                        VisualIconBadge(
-                          preset: iconPreset,
-                          size: 38,
-                          overrideColor: accent,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Ghi chú · ${note.noteStyle.label}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                  child: Row(
+                    children: [
+                      VisualIconBadge(
+                        preset: iconPreset,
+                        size: 38,
+                        overrideColor: accent,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Ghi chú vĩnh viễn',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
                               ),
+                            ),
                               Text(
                                 section != null
                                     ? 'Phần: ${section.title}'
@@ -3786,213 +3030,6 @@ class _JournalTabState extends State<JournalTab> {
                                 ),
                                 accent: accent,
                                 selectable: true,
-                              ),
-                            ),
-                          ],
-                          if (liveChecklist.isNotEmpty ||
-                              note.noteStyle ==
-                                  PermanentNoteStyle.checklist) ...[
-                            const SizedBox(height: 14),
-                            Container(
-                              padding: const EdgeInsets.all(13),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0284C7)
-                                    .withValues(alpha: isDark ? 0.12 : 0.06),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: const Color(0xFF0284C7)
-                                      .withValues(alpha: 0.30),
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.checklist_rounded,
-                                        size: 16,
-                                        color: Color(0xFF0284C7),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          'DANH SÁCH ($doneChecks/${liveChecklist.length})',
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: Color(0xFF0284C7),
-                                          ),
-                                        ),
-                                      ),
-                                      if (liveChecklist.isNotEmpty)
-                                        Text(
-                                          '${((doneChecks / liveChecklist.length) * 100).round()}%',
-                                          style: AppTheme.monoStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: const Color(0xFF0284C7),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  if (liveChecklist.isNotEmpty) ...[
-                                    const SizedBox(height: 7),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(99),
-                                      child: LinearProgressIndicator(
-                                        value:
-                                            doneChecks / liveChecklist.length,
-                                        minHeight: 5.5,
-                                        backgroundColor: const Color(0xFF0284C7)
-                                            .withValues(alpha: 0.16),
-                                        valueColor:
-                                            const AlwaysStoppedAnimation(
-                                          Color(0xFF0284C7),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    for (int i = 0;
-                                        i < liveChecklist.length;
-                                        i++)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 5),
-                                        child: InkWell(
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                          onTap: () async {
-                                            final next =
-                                                List<NoteChecklistItem>.from(
-                                              liveChecklist,
-                                            );
-                                            next[i] = next[i].copyWith(
-                                              isDone: !next[i].isDone,
-                                            );
-                                            await _handleUpdateNoteChecklist(
-                                              note,
-                                              next,
-                                            );
-                                            setSheetState(() {});
-                                          },
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 3,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  liveChecklist[i].isDone
-                                                      ? Icons.check_box_rounded
-                                                      : Icons
-                                                          .check_box_outline_blank_rounded,
-                                                  size: 20,
-                                                  color: liveChecklist[i].isDone
-                                                      ? AppTheme.accentEmerald
-                                                      : Colors.grey.shade500,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    liveChecklist[i].title,
-                                                    style: TextStyle(
-                                                      fontSize: 13.2,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      decoration:
-                                                          liveChecklist[i]
-                                                                  .isDone
-                                                              ? TextDecoration
-                                                                  .lineThrough
-                                                              : null,
-                                                      color: liveChecklist[i]
-                                                              .isDone
-                                                          ? Colors.grey.shade500
-                                                          : null,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: quickStepCtrl,
-                                          maxLength: 160,
-                                          decoration: const InputDecoration(
-                                            isDense: true,
-                                            counterText: '',
-                                            hintText: 'Thêm nhanh 1 mục mới...',
-                                            contentPadding:
-                                                EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 8,
-                                            ),
-                                          ),
-                                          onSubmitted: (_) async {
-                                            final t = quickStepCtrl.text.trim();
-                                            if (t.isEmpty) return;
-                                            final next = [
-                                              ...liveChecklist,
-                                              NoteChecklistItem(
-                                                id: 'chk_${DateTime.now().microsecondsSinceEpoch}',
-                                                title: t,
-                                              ),
-                                            ];
-                                            quickStepCtrl.clear();
-                                            await _handleUpdateNoteChecklist(
-                                              note,
-                                              next,
-                                            );
-                                            setSheetState(() {});
-                                          },
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      FilledButton(
-                                        onPressed: () async {
-                                          final t = quickStepCtrl.text.trim();
-                                          if (t.isEmpty) return;
-                                          final next = [
-                                            ...liveChecklist,
-                                            NoteChecklistItem(
-                                              id: 'chk_${DateTime.now().microsecondsSinceEpoch}',
-                                              title: t,
-                                            ),
-                                          ];
-                                          quickStepCtrl.clear();
-                                          await _handleUpdateNoteChecklist(
-                                            note,
-                                            next,
-                                          );
-                                          setSheetState(() {});
-                                        },
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFF0284C7),
-                                          foregroundColor: Colors.white,
-                                          minimumSize: const Size(38, 38),
-                                          padding: EdgeInsets.zero,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.add_rounded,
-                                          size: 19,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
                               ),
                             ),
                           ],
@@ -4244,8 +3281,7 @@ class _JournalTabState extends State<JournalTab> {
               ),
             ],
           ),
-            ),
-          );
+        );
       },
       ),
     );
@@ -6078,19 +5114,14 @@ class _JournalTabState extends State<JournalTab> {
       ..sort((a, b) => a.deliverDate.compareTo(b.deliverDate));
     final visibleLetters = [...receivedLetters, ...sealedLetters];
 
-    // 3. Ghi chú Vĩnh viễn — hỗ trợ kéo thả sắp xếp mọi phần (cả mặc định lẫn tùy chỉnh), ẩn/hiện phần trong Mọi phần, đa kiểu (Thường/Danh sách/Bản nháp/Tài liệu) & dấu tick Done
+    // 3. Ghi chú Vĩnh viễn — kéo thả sắp xếp mọi phần (cả mặc định lẫn tùy chỉnh), ẩn/hiện phần trong Mọi phần (con mắt trên tiêu đề) & dấu tick Done tùy chọn trong Chi tiết
     final orderedPermTabIds = _orderedPermanentNoteTabIds();
     final permSectionById = <String, PermanentNoteSectionModel>{
       for (final s in widget.permanentNoteSections) s.id: s,
     };
     final activeSection = _findSectionById(_selectedSectionId);
     final activeSectionKey = activeSection?.id ?? '';
-    final activeNoteSectionTabId =
-        activeSection?.id ?? PermanentNoteSectionModel.kGeneralTabId;
-    final activeNoteStyle = _effectiveSectionStyle(activeSection);
     final hiddenNoteIds = _effectiveHiddenNoteSectionIds;
-    final isActiveNoteSectionHidden =
-        hiddenNoteIds.contains(activeNoteSectionTabId);
     final generalNotesCount = widget.permanentNotes
         .where((n) => n.normalizedSectionId.isEmpty)
         .length;
@@ -6111,18 +5142,11 @@ class _JournalTabState extends State<JournalTab> {
     final rawNoteQuery = _permNoteSearchCtrl.text.trim();
 
     final visiblePermanentNotes = sectionScopedNotes.where((n) {
-      final liveChecklist = _effectiveNoteChecklist(n);
       switch (_permNoteFilter) {
         case _PermNoteFilter.all:
           break;
         case _PermNoteFilter.starred:
           if (!_isNoteStarred(n)) return false;
-          break;
-        case _PermNoteFilter.checklist:
-          if (n.noteStyle != PermanentNoteStyle.checklist &&
-              liveChecklist.isEmpty) {
-            return false;
-          }
           break;
         case _PermNoteFilter.hasDoneTick:
           if (!n.hasDoneCheckbox) return false;
@@ -6142,8 +5166,6 @@ class _JournalTabState extends State<JournalTab> {
           RichTextFormatter.stripFormatting(n.content),
           RichTextFormatter.stripFormatting(n.trimmedExtraContent),
           secName,
-          n.noteStyle.label,
-          ...liveChecklist.map((c) => c.title),
         ],
         rawNoteQuery,
       );
@@ -6181,7 +5203,7 @@ class _JournalTabState extends State<JournalTab> {
         break;
     }
 
-    // 4. Mục tiêu Cuộc đời — kéo thả mọi phần (cả mặc định lẫn tùy chỉnh), ẩn/hiện phần khỏi "Tất cả", tìm kiếm chính xác, đánh dấu sao, lọc & sắp xếp
+    // 4. Mục tiêu Cuộc đời — kéo thả mọi phần (cả mặc định lẫn tùy chỉnh), tìm kiếm chính xác, đánh dấu sao, lọc & sắp xếp
     final orderedLifeTabIds = _orderedLifeGoalTabIds();
     final lifeSectionById = <String, LifeGoalSectionModel>{
       for (final s in widget.lifeGoalSections) s.id: s,
@@ -6192,28 +5214,12 @@ class _JournalTabState extends State<JournalTab> {
         widget.lifeGoals.where((g) => g.isArchived).toList();
     final activeLifeSection =
         _findLifeGoalSectionById(_selectedLifeGoalSectionId);
-    final hiddenLifeIds = _effectiveHiddenLifeSectionIds;
-    final String? activeLifeTabId = activeLifeSection != null
-        ? activeLifeSection.id
-        : (_selectedLifeGoalCategory != null
-            ? LifeGoalSectionModel.categoryTabId(_selectedLifeGoalCategory!)
-            : null);
-    final isActiveLifeSectionHidden =
-        activeLifeTabId != null && hiddenLifeIds.contains(activeLifeTabId);
-    final visibleInAllLifeGoals = activeLifeGoals
-        .where((g) => !hiddenLifeIds.contains(_lifeGoalTabIdForGoal(g)))
-        .toList();
-    final hiddenLifeGoalsInAllCount =
-        activeLifeGoals.length - visibleInAllLifeGoals.length;
-    final hiddenLifeSectionsActiveCount = orderedLifeTabIds
-        .where((id) => id != LifeGoalSectionModel.kAllTabId && hiddenLifeIds.contains(id))
-        .length;
     final sectionScopedLifeGoals = activeLifeSection != null
         ? activeLifeGoals
             .where((g) => g.normalizedSectionId == activeLifeSection.id)
             .toList()
         : (_selectedLifeGoalCategory == null
-            ? visibleInAllLifeGoals
+            ? activeLifeGoals
             : activeLifeGoals
                 .where(
                   (g) =>
@@ -7207,7 +6213,7 @@ class _JournalTabState extends State<JournalTab> {
                                 ? _SectionTabChip(
                                     title: 'Ghi chú chung',
                                     count: generalNotesCount,
-                                    icon: _effectiveSectionStyle(null).icon,
+                                    icon: Icons.push_pin_rounded,
                                     color: AppTheme.accentTeal,
                                     active: activeSection == null,
                                     isHiddenFromAll: hiddenNoteIds.contains(
@@ -7269,216 +6275,6 @@ class _JournalTabState extends State<JournalTab> {
                       ),
                     ),
                   ),
-                const SizedBox(height: 8),
-
-                // Thanh tùy chỉnh nhanh của Phần đang chọn: Kiểu ghi chú mặc định + Ẩn khỏi Mọi phần + Bật nhanh dấu tick Done
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      PopupMenuButton<PermanentNoteStyle>(
-                        tooltip: 'Đổi kiểu mặc định cho phần này',
-                        initialValue: activeNoteStyle,
-                        onSelected: (nextStyle) =>
-                            _handleChangeActiveSectionStyle(
-                          activeSection,
-                          nextStyle,
-                        ),
-                        itemBuilder: (_) => [
-                          for (final st in PermanentNoteStyle.values)
-                            PopupMenuItem<PermanentNoteStyle>(
-                              value: st,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    st.icon,
-                                    size: 16,
-                                    color: st.color,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      st.label,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: st == activeNoteStyle
-                                            ? FontWeight.w900
-                                            : FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  if (st == activeNoteStyle)
-                                    Icon(
-                                      Icons.check_rounded,
-                                      size: 16,
-                                      color: st.color,
-                                    ),
-                                ],
-                              ),
-                            ),
-                        ],
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: activeNoteStyle.color
-                                .withValues(alpha: isDark ? 0.22 : 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: activeNoteStyle.color
-                                  .withValues(alpha: 0.42),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                activeNoteStyle.icon,
-                                size: 13.5,
-                                color: activeNoteStyle.color,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Kiểu: ${activeNoteStyle.label}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: isDark
-                                      ? Colors.white
-                                      : activeNoteStyle.color,
-                                ),
-                              ),
-                              Icon(
-                                Icons.arrow_drop_down_rounded,
-                                size: 16,
-                                color: activeNoteStyle.color,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () =>
-                            _toggleHiddenNoteSection(activeNoteSectionTabId),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 5.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isActiveNoteSectionHidden
-                                ? AppTheme.accentAmber
-                                    .withValues(alpha: isDark ? 0.24 : 0.14)
-                                : (isDark
-                                    ? AppTheme.darkSubtleSurface
-                                    : AppTheme.lightSubtleSurface),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isActiveNoteSectionHidden
-                                  ? AppTheme.accentAmber
-                                  : (isDark
-                                      ? AppTheme.darkBorder
-                                      : AppTheme.lightBorder),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isActiveNoteSectionHidden
-                                    ? Icons.visibility_off_rounded
-                                    : Icons.visibility_outlined,
-                                size: 13.5,
-                                color: isActiveNoteSectionHidden
-                                    ? AppTheme.accentAmber
-                                    : Colors.grey.shade600,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                isActiveNoteSectionHidden
-                                    ? 'Đang ẩn khỏi Mọi phần'
-                                    : 'Ẩn khỏi Mọi phần',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: isActiveNoteSectionHidden
-                                      ? AppTheme.accentAmber
-                                      : (isDark
-                                          ? Colors.grey.shade300
-                                          : Colors.grey.shade700),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _quickNoteHasDoneCheckbox =
-                                !_quickNoteHasDoneCheckbox,
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 5.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _quickNoteHasDoneCheckbox
-                                ? AppTheme.accentEmerald
-                                    .withValues(alpha: isDark ? 0.22 : 0.13)
-                                : (isDark
-                                    ? AppTheme.darkSubtleSurface
-                                    : AppTheme.lightSubtleSurface),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: _quickNoteHasDoneCheckbox
-                                  ? AppTheme.accentEmerald
-                                  : (isDark
-                                      ? AppTheme.darkBorder
-                                      : AppTheme.lightBorder),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _quickNoteHasDoneCheckbox
-                                    ? Icons.check_circle_rounded
-                                    : Icons.check_circle_outline_rounded,
-                                size: 13.5,
-                                color: _quickNoteHasDoneCheckbox
-                                    ? AppTheme.accentEmerald
-                                    : Colors.grey.shade600,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Kèm tick Done',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: _quickNoteHasDoneCheckbox
-                                      ? AppTheme.accentEmerald
-                                      : (isDark
-                                          ? Colors.grey.shade300
-                                          : Colors.grey.shade700),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 9),
 
                 // Thanh định dạng kiểu Word cho ô ghi chú nhanh
@@ -7490,7 +6286,7 @@ class _JournalTabState extends State<JournalTab> {
                 ),
                 const SizedBox(height: 7),
 
-                // Nhập nhanh ghi chú vào Phần đang chọn (thích ứng theo kiểu phần)
+                // Nhập nhanh ghi chú vào Phần đang chọn
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -7503,14 +6299,9 @@ class _JournalTabState extends State<JournalTab> {
                         keyboardType: TextInputType.multiline,
                         textInputAction: TextInputAction.newline,
                         decoration: InputDecoration(
-                          hintText: activeNoteStyle ==
-                                  PermanentNoteStyle.checklist
-                              ? 'Nhập danh sách vào "${activeSection?.title ?? 'Ghi chú chung'}" (mỗi dòng 1 mục)...'
-                              : (activeNoteStyle == PermanentNoteStyle.draft
-                                  ? 'Viết nhanh bản nháp vào "${activeSection?.title ?? 'Ghi chú chung'}"...'
-                                  : (activeSection != null
-                                      ? 'Ghi chú nhanh vào "${activeSection.title}"...'
-                                      : 'Ghim nhanh vào Ghi chú chung...')),
+                          hintText: activeSection != null
+                              ? 'Ghi chú nhanh vào "${activeSection.title}"...'
+                              : 'Ghim nhanh vào Ghi chú chung...',
                           hintMaxLines: 1,
                           counterText: '',
                           contentPadding: const EdgeInsets.symmetric(
@@ -7728,17 +6519,6 @@ class _JournalTabState extends State<JournalTab> {
                       ],
                       const SizedBox(width: 6),
                       _MiniFilterPill(
-                        label: 'Danh sách',
-                        active: _permNoteFilter == _PermNoteFilter.checklist,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _permNoteFilter = _PermNoteFilter.checklist,
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      _MiniFilterPill(
                         label: 'Tick Done',
                         active: _permNoteFilter == _PermNoteFilter.hasDoneTick,
                         onTap: () {
@@ -7887,9 +6667,6 @@ class _JournalTabState extends State<JournalTab> {
                         final accent = colorFromHex(note.colorHex);
                         final starred = _isNoteStarred(note);
                         final done = _isNoteDone(note);
-                        final liveChecklist = _effectiveNoteChecklist(note);
-                        final doneCheckCount =
-                            liveChecklist.where((c) => c.isDone).length;
                         final noteSec = _findSectionById(note.sectionId);
                         final iconPreset = VisualIcons.resolve(
                           iconKey: note.iconKey,
@@ -8032,107 +6809,7 @@ class _JournalTabState extends State<JournalTab> {
                                               note.title.isNotEmpty ? 2 : 3,
                                           overflow: TextOverflow.ellipsis,
                                         ),
-                                      if (liveChecklist.isNotEmpty) ...[
-                                        const SizedBox(height: 5),
-                                        ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(99),
-                                          child: LinearProgressIndicator(
-                                            value: doneCheckCount /
-                                                liveChecklist.length,
-                                            minHeight: 4,
-                                            backgroundColor:
-                                                const Color(0xFF0284C7)
-                                                    .withValues(alpha: 0.16),
-                                            valueColor:
-                                                const AlwaysStoppedAnimation(
-                                              Color(0xFF0284C7),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        for (int ci = 0;
-                                            ci <
-                                                (liveChecklist.length > 3
-                                                    ? 3
-                                                    : liveChecklist.length);
-                                            ci++)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 2,
-                                            ),
-                                            child: GestureDetector(
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: () {
-                                                final next = List<
-                                                    NoteChecklistItem>.from(
-                                                  liveChecklist,
-                                                );
-                                                next[ci] = next[ci].copyWith(
-                                                  isDone: !next[ci].isDone,
-                                                );
-                                                _handleUpdateNoteChecklist(
-                                                  note,
-                                                  next,
-                                                );
-                                              },
-                                              child: Row(
-                                                children: [
-                                                  Icon(
-                                                    liveChecklist[ci].isDone
-                                                        ? Icons
-                                                            .check_box_rounded
-                                                        : Icons
-                                                            .check_box_outline_blank_rounded,
-                                                    size: 16,
-                                                    color: liveChecklist[ci]
-                                                            .isDone
-                                                        ? AppTheme.accentEmerald
-                                                        : Colors.grey.shade500,
-                                                  ),
-                                                  const SizedBox(width: 5),
-                                                  Expanded(
-                                                    child: Text(
-                                                      liveChecklist[ci].title,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        decoration:
-                                                            liveChecklist[ci]
-                                                                    .isDone
-                                                                ? TextDecoration
-                                                                    .lineThrough
-                                                                : null,
-                                                        color: liveChecklist[ci]
-                                                                .isDone
-                                                            ? Colors
-                                                                .grey.shade500
-                                                            : null,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        if (liveChecklist.length > 3)
-                                          Text(
-                                            '+${liveChecklist.length - 3} mục khác...',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.grey.shade500,
-                                            ),
-                                          ),
-                                      ],
-                                      if (note.noteStyle !=
-                                              PermanentNoteStyle.normal ||
-                                          (note.hasDoneCheckbox && done) ||
-                                          liveChecklist.isNotEmpty ||
+                                      if ((note.hasDoneCheckbox && done) ||
                                           note.hasMedia ||
                                           note.hasExtraContent ||
                                           _searchAllNoteSections) ...[
@@ -8146,22 +6823,6 @@ class _JournalTabState extends State<JournalTab> {
                                                 icon: Icons.check_circle_rounded,
                                                 label: 'Done',
                                                 color: AppTheme.accentEmerald,
-                                              ),
-                                            if (note.noteStyle !=
-                                                PermanentNoteStyle.normal)
-                                              _LifeGoalChip(
-                                                icon: note.noteStyle.icon,
-                                                label: liveChecklist.isNotEmpty
-                                                    ? '${note.noteStyle.label} $doneCheckCount/${liveChecklist.length}'
-                                                    : note.noteStyle.label,
-                                                color: note.noteStyle.color,
-                                              )
-                                            else if (liveChecklist.isNotEmpty)
-                                              _LifeGoalChip(
-                                                icon: Icons.checklist_rounded,
-                                                label:
-                                                    '$doneCheckCount/${liveChecklist.length}',
-                                                color: const Color(0xFF0284C7),
                                               ),
                                             if (_searchAllNoteSections)
                                               _LifeGoalChip(
@@ -8300,23 +6961,6 @@ class _JournalTabState extends State<JournalTab> {
                                 fontWeight: FontWeight.w800,
                                 color: Colors.white,
                                 letterSpacing: -0.2,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _openLifeGoalSectionVisibilitySheet,
-                            tooltip: 'Ẩn / hiện phần trong Tất cả',
-                            visualDensity: VisualDensity.compact,
-                            icon: Badge(
-                              isLabelVisible: hiddenLifeSectionsActiveCount > 0,
-                              label: Text('$hiddenLifeSectionsActiveCount'),
-                              backgroundColor: const Color(0xFFF59E0B),
-                              child: Icon(
-                                hiddenLifeSectionsActiveCount > 0
-                                    ? Icons.visibility_off_rounded
-                                    : Icons.visibility_outlined,
-                                size: 20,
-                                color: Colors.white,
                               ),
                             ),
                           ),
@@ -8492,7 +7136,7 @@ class _JournalTabState extends State<JournalTab> {
                       if (tabId == LifeGoalSectionModel.kAllTabId) {
                         chip = _SectionTabChip(
                           title: 'Tất cả',
-                          count: visibleInAllLifeGoals.length,
+                          count: activeLifeGoals.length,
                           icon: Icons.stars_rounded,
                           color: AppTheme.primaryDeep,
                           active: activeLifeSection == null &&
@@ -8522,7 +7166,6 @@ class _JournalTabState extends State<JournalTab> {
                             color: cat.color,
                             active: activeLifeSection == null &&
                                 _selectedLifeGoalCategory == cat,
-                            isHiddenFromAll: hiddenLifeIds.contains(tabId),
                             onTap: () {
                               HapticFeedback.selectionClick();
                               setState(() {
@@ -8549,8 +7192,6 @@ class _JournalTabState extends State<JournalTab> {
                                   ).icon,
                                   color: colorFromHex(sec.colorHex),
                                   active: activeLifeSection?.id == sec.id,
-                                  isHiddenFromAll:
-                                      hiddenLifeIds.contains(sec.id),
                                   onTap: () {
                                     HapticFeedback.selectionClick();
                                     setState(() {
@@ -8590,115 +7231,6 @@ class _JournalTabState extends State<JournalTab> {
                     ),
                   ),
                 ),
-                if (activeLifeTabId != null) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(11),
-                      onTap: () => _toggleHiddenLifeSection(activeLifeTabId),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isActiveLifeSectionHidden
-                              ? AppTheme.accentAmber
-                                  .withValues(alpha: isDark ? 0.22 : 0.14)
-                              : (isDark
-                                  ? AppTheme.darkSubtleSurface
-                                  : AppTheme.lightSubtleSurface),
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(
-                            color: isActiveLifeSectionHidden
-                                ? AppTheme.accentAmber
-                                : (isDark
-                                    ? AppTheme.darkBorder
-                                    : AppTheme.lightBorder),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isActiveLifeSectionHidden
-                                  ? Icons.visibility_off_rounded
-                                  : Icons.visibility_outlined,
-                              size: 14.5,
-                              color: isActiveLifeSectionHidden
-                                  ? AppTheme.accentAmber
-                                  : Colors.grey.shade600,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                isActiveLifeSectionHidden
-                                    ? 'Đang ẩn khỏi "Tất cả" · Chạm để hiện lại'
-                                    : 'Ẩn phần này khỏi "Tất cả"',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.2,
-                                  fontWeight: FontWeight.w800,
-                                  color: isActiveLifeSectionHidden
-                                      ? AppTheme.accentAmber
-                                      : (isDark
-                                          ? Colors.grey.shade300
-                                          : Colors.grey.shade700),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ] else if (hiddenLifeGoalsInAllCount > 0) ...[
-                  const SizedBox(height: 8),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: _openLifeGoalSectionVisibilitySheet,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accentAmber
-                            .withValues(alpha: isDark ? 0.14 : 0.10),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppTheme.accentAmber.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.visibility_off_rounded,
-                            size: 15,
-                            color: AppTheme.accentAmber,
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              'Đang ẩn $hiddenLifeSectionsActiveCount phần ($hiddenLifeGoalsInAllCount mục tiêu) khỏi "Tất cả" · Chạm phần để xem hoặc quản lý',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: isDark
-                                    ? Colors.amber.shade200
-                                    : const Color(0xFF92400E),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 11),
 
                 // Nhập nhanh 1 mục tiêu lớn

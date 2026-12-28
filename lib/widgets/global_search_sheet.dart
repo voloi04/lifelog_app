@@ -14,6 +14,7 @@ import '../models/life_goal_model.dart';
 import '../models/metric_model.dart';
 import '../models/moment_model.dart';
 import '../models/permanent_note_model.dart';
+import '../models/study_model.dart';
 import '../models/vault_model.dart';
 import 'premium_ui.dart';
 import 'rich_text_editor.dart';
@@ -22,6 +23,7 @@ enum SearchResultCategory {
   all('Tất cả', Icons.search_rounded, AppTheme.aquaSplashDeep),
   journal('Nhật ký', Icons.menu_book_rounded, AppTheme.accentLavender),
   notes('Ghi chú', Icons.push_pin_rounded, AppTheme.accentAmber),
+  study('Học tập', Icons.school_rounded, Color(0xFF475569)),
   moments('Khoảnh khắc', Icons.photo_library_rounded, AppTheme.cutePinkDeep),
   vault('Kho lưu trữ', Icons.folder_special_rounded, Color(0xFFD97706)),
   goals('Mục tiêu', Icons.flag_rounded, AppTheme.accentCoral),
@@ -53,6 +55,7 @@ class GlobalSearchHit {
     this.targetIsoDate,
     this.isFutureLetter = false,
     this.targetVaultFolderId,
+    this.targetStudyDeckId,
   });
 
   final String id;
@@ -67,6 +70,7 @@ class GlobalSearchHit {
   final String? targetIsoDate;
   final bool isFutureLetter;
   final String? targetVaultFolderId;
+  final String? targetStudyDeckId;
 }
 
 /// Chuẩn hóa chuỗi tiếng Việt không dấu để tìm kiếm linh hoạt ("nhat ky" vẫn khớp "Nhật ký").
@@ -140,6 +144,8 @@ List<GlobalSearchHit> runGlobalAppSearch({
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
   VaultCatalogSnapshot vaultCatalog = VaultCatalogSnapshot.empty,
+  List<StudyDeckModel> studyDecks = const <StudyDeckModel>[],
+  List<StudyCardModel> studyCards = const <StudyCardModel>[],
 }) {
   if (_normalizeSearchPhrase(query).isEmpty) return const <GlobalSearchHit>[];
 
@@ -183,33 +189,20 @@ List<GlobalSearchHit> runGlobalAppSearch({
     final plainTitle = RichTextFormatter.stripFormatting(n.title);
     final plainContent = RichTextFormatter.stripFormatting(n.content);
     final plainExtra = RichTextFormatter.stripFormatting(n.trimmedExtraContent);
-    final checklistTitles = n.checklistItems.map((c) => c.title).toList();
-    if (matchesPhrase([
-      plainTitle,
-      plainContent,
-      plainExtra,
-      secName,
-      n.noteStyle.label,
-      ...checklistTitles,
-    ])) {
-      final combinedFull = [
-        if (n.content.trim().isNotEmpty) n.content.trim(),
-        if (n.hasChecklist)
-          n.checklistItems
-              .map((c) => '${c.isDone ? "[x]" : "[ ]"} ${c.title}')
-              .join('\n'),
-        if (n.hasExtraContent) '## Nội dung bổ sung\n${n.trimmedExtraContent}',
-      ].join('\n\n');
+    if (matchesPhrase([plainTitle, plainContent, plainExtra, secName])) {
+      final combinedFull = n.hasExtraContent
+          ? '${n.content}\n\n## Nội dung bổ sung\n${n.trimmedExtraContent}'
+          : n.content;
       hits.add(
         GlobalSearchHit(
           id: 'note_${n.id}',
           category: SearchResultCategory.notes,
           title:
               plainTitle.isNotEmpty ? plainTitle : 'Ghi chú không tiêu đề',
-          subtitle: 'Ghi chú Vĩnh viễn · $secName · ${n.noteStyle.label}',
-          fullText: combinedFull.isNotEmpty ? combinedFull : n.title,
+          subtitle: 'Ghi chú Vĩnh viễn · $secName',
+          fullText: combinedFull,
           dateLabel: secName,
-          icon: n.noteStyle.icon,
+          icon: Icons.push_pin_rounded,
           accent: AppTheme.accentAmber,
           targetTabIndex: 2,
         ),
@@ -236,7 +229,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: vnDate,
           icon: Icons.photo_library_rounded,
           accent: AppTheme.cutePinkDeep,
-          targetTabIndex: 4,
+          targetTabIndex: 5,
           targetIsoDate: m.momentDate,
         ),
       );
@@ -407,13 +400,13 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: 'Chỉ số',
           icon: Icons.monitor_weight_rounded,
           accent: AppTheme.accentEmerald,
-          targetTabIndex: 3,
+          targetTabIndex: 4,
         ),
       );
     }
   }
 
-  // 9. Sự kiện Lịch (Tab 6)
+  // 9. Sự kiện Lịch (Tab 7)
   for (final ev in calendarEvents) {
     final vnDate = AppDateUtils.formatVn(ev.eventDate);
     if (matchesPhrase([ev.title, ev.note ?? '', vnDate, ev.eventDate])) {
@@ -427,14 +420,14 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: vnDate,
           icon: Icons.calendar_month_rounded,
           accent: AppTheme.accentOrange,
-          targetTabIndex: 6,
+          targetTabIndex: 7,
           targetIsoDate: ev.eventDate,
         ),
       );
     }
   }
 
-  // 10. Kho Lưu Trữ Cá Nhân — Phần / Mục nhỏ & Tệp đa định dạng lưu trên máy (Tab 5)
+  // 10. Kho Lưu Trữ Cá Nhân — Phần / Mục nhỏ & Tệp đa định dạng lưu trên máy (Tab 6)
   for (final vf in vaultCatalog.folders) {
     final pathLabel = vaultCatalog.folderPathLabel(vf.id);
     if (matchesPhrase([vf.name, vf.description ?? '', pathLabel])) {
@@ -452,7 +445,7 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: '${stats.totalItems} tệp',
           icon: Icons.folder_special_rounded,
           accent: const Color(0xFFD97706),
-          targetTabIndex: 5,
+          targetTabIndex: 6,
           targetVaultFolderId: vf.id,
         ),
       );
@@ -485,8 +478,87 @@ List<GlobalSearchHit> runGlobalAppSearch({
           dateLabel: vnDate,
           icon: vi.kind.icon,
           accent: vi.kind.color,
-          targetTabIndex: 5,
+          targetTabIndex: 6,
           targetVaultFolderId: vi.folderId,
+        ),
+      );
+    }
+  }
+
+  // 11. Học tập & Album Từ vựng (Tab 3 — ngay sau Nhật ký)
+  final studyDeckById = <String, StudyDeckModel>{
+    for (final d in studyDecks) d.id: d,
+  };
+  for (final d in studyDecks) {
+    if (matchesPhrase([
+      d.title,
+      d.description ?? '',
+      d.normalizedGroupName,
+      d.deckType.label,
+    ])) {
+      final count = studyCards.where((c) => c.deckId == d.id).length;
+      hits.add(
+        GlobalSearchHit(
+          id: 'study_deck_${d.id}',
+          category: SearchResultCategory.study,
+          title: d.title,
+          subtitle: 'Album Học tập · ${d.deckType.shortLabel} · $count thẻ',
+          fullText: [
+            'Loại: ${d.deckType.label}',
+            if (d.normalizedGroupName.isNotEmpty)
+              'Nhóm: ${d.normalizedGroupName}',
+            if ((d.description ?? '').trim().isNotEmpty) d.description!.trim(),
+            'Số thẻ: $count',
+          ].join('\n'),
+          dateLabel: d.deckType.shortLabel,
+          icon: d.deckType.colorIcon,
+          accent: d.deckType.color,
+          targetTabIndex: 3,
+          targetStudyDeckId: d.id,
+        ),
+      );
+    }
+  }
+  for (final sc in studyCards) {
+    final deck = studyDeckById[sc.deckId];
+    final deckTitle = deck?.title ?? 'Học tập';
+    if (matchesPhrase([
+      sc.displayFront,
+      sc.front,
+      sc.meaningVi,
+      sc.trimmedMeaningEn,
+      sc.trimmedPartOfSpeech,
+      sc.trimmedExtraForms,
+      sc.trimmedExample,
+      sc.trimmedExampleVi,
+      sc.trimmedNote,
+      deckTitle,
+    ])) {
+      hits.add(
+        GlobalSearchHit(
+          id: 'study_card_${sc.id}',
+          category: SearchResultCategory.study,
+          title: '${sc.displayFront} — ${sc.meaningVi}',
+          subtitle:
+              'Học tập · $deckTitle${sc.hasMeaningEn ? ' · EN: ${sc.trimmedMeaningEn}' : ''}',
+          fullText: [
+            'Từ / Mặt trước: ${sc.displayFront}',
+            'Nghĩa Việt: ${sc.meaningVi}',
+            if (sc.hasMeaningEn) 'Tiếng Anh: ${sc.trimmedMeaningEn}',
+            if (sc.trimmedPartOfSpeech.isNotEmpty)
+              'Từ loại: ${sc.trimmedPartOfSpeech}',
+            if (sc.trimmedExtraForms.isNotEmpty)
+              'Bổ sung: ${sc.trimmedExtraForms}',
+            if (sc.trimmedExample.isNotEmpty) 'Ví dụ: ${sc.trimmedExample}',
+            if (sc.trimmedExampleVi.isNotEmpty)
+              'Nghĩa ví dụ: ${sc.trimmedExampleVi}',
+            if (sc.trimmedNote.isNotEmpty) 'Mẹo nhớ: ${sc.trimmedNote}',
+          ].join('\n'),
+          dateLabel: sc.statusBadge.label,
+          icon: Icons.school_rounded,
+          accent: sc.germanArticle?.color ?? const Color(0xFF475569),
+          targetTabIndex: 3,
+          targetStudyDeckId: sc.deckId,
         ),
       );
     }
@@ -511,11 +583,14 @@ Future<void> showGlobalSearchSheet({
   required List<MetricModel> metrics,
   required List<CalendarEventModel> calendarEvents,
   VaultCatalogSnapshot vaultCatalog = VaultCatalogSnapshot.empty,
+  List<StudyDeckModel> studyDecks = const <StudyDeckModel>[],
+  List<StudyCardModel> studyCards = const <StudyCardModel>[],
   required void Function(
     int tabIndex, {
     String? isoDate,
     bool openMailbox,
     String? vaultFolderId,
+    String? studyDeckId,
   }) onNavigateToHit,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
@@ -539,6 +614,8 @@ Future<void> showGlobalSearchSheet({
       metrics: metrics,
       calendarEvents: calendarEvents,
       vaultCatalog: vaultCatalog,
+      studyDecks: studyDecks,
+      studyCards: studyCards,
       onNavigateToHit: onNavigateToHit,
     ),
   );
@@ -559,6 +636,8 @@ class _GlobalSearchSheet extends StatefulWidget {
     required this.metrics,
     required this.calendarEvents,
     required this.vaultCatalog,
+    required this.studyDecks,
+    required this.studyCards,
     required this.onNavigateToHit,
   });
 
@@ -575,11 +654,14 @@ class _GlobalSearchSheet extends StatefulWidget {
   final List<MetricModel> metrics;
   final List<CalendarEventModel> calendarEvents;
   final VaultCatalogSnapshot vaultCatalog;
+  final List<StudyDeckModel> studyDecks;
+  final List<StudyCardModel> studyCards;
   final void Function(
     int tabIndex, {
     String? isoDate,
     bool openMailbox,
     String? vaultFolderId,
+    String? studyDeckId,
   }) onNavigateToHit;
 
   @override
@@ -620,6 +702,7 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
               isoDate: hit.targetIsoDate,
               openMailbox: hit.isFutureLetter,
               vaultFolderId: hit.targetVaultFolderId,
+              studyDeckId: hit.targetStudyDeckId,
             );
           },
           style: FilledButton.styleFrom(
@@ -668,6 +751,8 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
       metrics: widget.metrics,
       calendarEvents: widget.calendarEvents,
       vaultCatalog: widget.vaultCatalog,
+      studyDecks: widget.studyDecks,
+      studyCards: widget.studyCards,
     );
 
     final filteredHits = _selectedCat == SearchResultCategory.all
@@ -724,7 +809,7 @@ class _GlobalSearchSheetState extends State<_GlobalSearchSheet> {
                       ),
                     ),
                     Text(
-                      'Tìm Nhật ký, Ghi chú, Khoảnh khắc, Kho lưu trữ, Mục tiêu, Việc & Lịch (gõ không dấu)',
+                      'Tìm Nhật ký, Ghi chú, Học tập, Khoảnh khắc, Kho lưu trữ, Mục tiêu, Việc & Lịch',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11.5, color: Colors.grey),

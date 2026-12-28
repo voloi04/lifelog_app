@@ -20,6 +20,7 @@ import '../models/permanent_note_model.dart';
 import '../models/personal_bio_model.dart';
 import '../models/quote_model.dart';
 import '../models/social_model.dart';
+import '../models/study_model.dart';
 import 'auth_service.dart';
 import 'device_bridge_service.dart';
 import 'local_media_store.dart';
@@ -93,6 +94,12 @@ class LifeLogRepository {
 
   CollectionReference<Map<String, dynamic>> get _momentsCol =>
       _userDoc.collection('moments');
+
+  CollectionReference<Map<String, dynamic>> get _studyDecksCol =>
+      _userDoc.collection('study_decks');
+
+  CollectionReference<Map<String, dynamic>> get _studyCardsCol =>
+      _userDoc.collection('study_cards');
 
   // Lưu Quy tắc Hệ thống toàn app (XP, Khiên băng, Sao lưu, Liên hệ Admin) trên doc path sẵn có
   // để tương thích 100% Firestore Rules đã triển khai (`study_system_config/app_rules`).
@@ -2104,7 +2111,6 @@ class LifeLogRepository {
     required String title,
     required String colorHex,
     String? iconKey,
-    PermanentNoteStyle defaultStyle = PermanentNoteStyle.normal,
     int? sortOrder,
   }) async {
     final now = FieldValue.serverTimestamp();
@@ -2115,7 +2121,6 @@ class LifeLogRepository {
       'title': title.trim(),
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
-      'defaultStyle': defaultStyle.firestoreValue,
       'sortOrder': effectiveOrder,
       'createdAt': now,
       'updatedAt': now,
@@ -2145,24 +2150,11 @@ class LifeLogRepository {
     required String title,
     required String colorHex,
     String? iconKey,
-    PermanentNoteStyle? defaultStyle,
   }) async {
     await _permanentNoteSectionsCol.doc(sectionId).update({
       'title': title.trim(),
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
-      if (defaultStyle != null) 'defaultStyle': defaultStyle.firestoreValue,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-  }
-
-  /// Đổi nhanh kiểu ghi chú mặc định cho 1 Phần Ghi chú tùy chỉnh.
-  Future<void> setPermanentNoteSectionStyle({
-    required String sectionId,
-    required PermanentNoteStyle defaultStyle,
-  }) async {
-    await _permanentNoteSectionsCol.doc(sectionId).update({
-      'defaultStyle': defaultStyle.firestoreValue,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -2220,8 +2212,6 @@ class LifeLogRepository {
     required String colorHex,
     String? iconKey,
     String? sectionId,
-    PermanentNoteStyle noteStyle = PermanentNoteStyle.normal,
-    List<NoteChecklistItem> checklistItems = const <NoteChecklistItem>[],
     bool hasDoneCheckbox = false,
     bool isDone = false,
     List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
@@ -2238,8 +2228,6 @@ class LifeLogRepository {
 
     final cleanSection = (sectionId ?? '').trim();
     final cleanExtra = (extraContent ?? '').trim();
-    final cleanChecklist =
-        checklistItems.where((c) => c.title.trim().isNotEmpty).toList();
     final now = FieldValue.serverTimestamp();
     await _permanentNotesCol.add({
       'title': (title ?? '').trim(),
@@ -2248,8 +2236,6 @@ class LifeLogRepository {
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
       'sectionId': cleanSection.isEmpty ? null : cleanSection,
-      'noteStyle': noteStyle.firestoreValue,
-      'checklistItems': cleanChecklist.map((c) => c.toMap()).toList(),
       'hasDoneCheckbox': hasDoneCheckbox,
       'isDone': hasDoneCheckbox ? isDone : false,
       'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
@@ -2266,8 +2252,6 @@ class LifeLogRepository {
     required String colorHex,
     String? iconKey,
     String? sectionId,
-    PermanentNoteStyle? noteStyle,
-    List<NoteChecklistItem>? checklistItems,
     bool? hasDoneCheckbox,
     bool? isDone,
     List<NoteMediaAttachment>? mediaItems,
@@ -2293,10 +2277,6 @@ class LifeLogRepository {
 
     final cleanSection = (sectionId ?? '').trim();
     final cleanExtra = extraContent?.trim();
-    final cleanChecklist = checklistItems
-        ?.where((c) => c.title.trim().isNotEmpty)
-        .map((c) => c.toMap())
-        .toList();
     await _permanentNotesCol.doc(noteId).update({
       'title': (title ?? '').trim(),
       'content': content.trim(),
@@ -2306,8 +2286,6 @@ class LifeLogRepository {
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
       'sectionId': cleanSection.isEmpty ? null : cleanSection,
-      if (noteStyle != null) 'noteStyle': noteStyle.firestoreValue,
-      'checklistItems': ?cleanChecklist,
       'hasDoneCheckbox': ?hasDoneCheckbox,
       'isDone': ?isDone,
       if (mediaItems != null)
@@ -2323,21 +2301,6 @@ class LifeLogRepository {
   }) async {
     await _permanentNotesCol.doc(noteId).update({
       'isDone': isDone,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-  }
-
-  /// Cập nhật danh sách mục checklist bên trong 1 Ghi chú Vĩnh viễn (tick/bỏ tick, thêm hoặc xóa dòng).
-  Future<void> updatePermanentNoteChecklist({
-    required String noteId,
-    required List<NoteChecklistItem> checklistItems,
-  }) async {
-    final clean = checklistItems
-        .where((c) => c.title.trim().isNotEmpty)
-        .map((c) => c.toMap())
-        .toList();
-    await _permanentNotesCol.doc(noteId).update({
-      'checklistItems': clean,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -2549,6 +2512,329 @@ class LifeLogRepository {
   }
 
   // ===========================================================================
+  // PHẦN 9B: HỌC TẬP & ALBUM TỪ VỰNG (TIẾNG ĐỨC + ĐA CHỦ ĐỀ, SRS NHẸ)
+  // ===========================================================================
+
+  Stream<List<StudyDeckModel>> watchAllStudyDecks() {
+    return _studyDecksCol
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map(
+          (snap) => StudyDeckModel.sortDecks(
+            snap.docs.map(StudyDeckModel.fromDoc).toList(),
+          ),
+        );
+  }
+
+  Future<String> createStudyDeck({
+    required String title,
+    String? description,
+    StudyDeckType deckType = StudyDeckType.german,
+    String? groupName,
+    String colorHex = '#475569',
+    String? iconKey,
+    String? ttsLanguageTag,
+    int? sortOrder,
+  }) async {
+    final now = FieldValue.serverTimestamp();
+    final ref = _studyDecksCol.doc();
+    final effectiveOrder = sortOrder ?? -DateTime.now().millisecondsSinceEpoch;
+    final cleanDesc = (description ?? '').trim();
+    final cleanGroup = (groupName ?? '').trim();
+    final cleanTts = (ttsLanguageTag ?? '').trim();
+    await ref.set({
+      'title': title.trim(),
+      'description': cleanDesc.isEmpty ? null : cleanDesc,
+      'deckType': deckType.firestoreValue,
+      'groupName': cleanGroup.isEmpty ? null : cleanGroup,
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'ttsLanguageTag': cleanTts.isEmpty ? deckType.defaultTtsLocale : cleanTts,
+      'sortOrder': effectiveOrder,
+      'createdAt': now,
+      'updatedAt': now,
+    });
+    return ref.id;
+  }
+
+  Future<void> updateStudyDeck({
+    required String deckId,
+    required String title,
+    String? description,
+    required StudyDeckType deckType,
+    String? groupName,
+    required String colorHex,
+    String? iconKey,
+    String? ttsLanguageTag,
+  }) async {
+    final cleanDesc = (description ?? '').trim();
+    final cleanGroup = (groupName ?? '').trim();
+    final cleanTts = (ttsLanguageTag ?? '').trim();
+    await _studyDecksCol.doc(deckId).update({
+      'title': title.trim(),
+      'description': cleanDesc.isEmpty ? null : cleanDesc,
+      'deckType': deckType.firestoreValue,
+      'groupName': cleanGroup.isEmpty ? null : cleanGroup,
+      'color': colorHex,
+      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'ttsLanguageTag': cleanTts.isEmpty ? deckType.defaultTtsLocale : cleanTts,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Lưu thứ tự kéo-thả mới của các cuốn Album học tập (`sortOrder = 0..n-1`).
+  Future<void> reorderStudyDecks(List<String> orderedIds) async {
+    if (orderedIds.isEmpty) return;
+    final batch = _db.batch();
+    final now = FieldValue.serverTimestamp();
+    for (int i = 0; i < orderedIds.length; i++) {
+      final id = orderedIds[i].trim();
+      if (id.isEmpty) continue;
+      batch.set(
+        _studyDecksCol.doc(id),
+        {'sortOrder': i, 'updatedAt': now},
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+  }
+
+  /// Xóa trọn vẹn 1 cuốn Album và toàn bộ thẻ từ vựng bên trong (chia lô 400 doc an toàn).
+  Future<void> deleteStudyDeck(String deckId) async {
+    final cardsSnap =
+        await _studyCardsCol.where('deckId', isEqualTo: deckId).get();
+    final refs = <DocumentReference<Map<String, dynamic>>>[
+      for (final doc in cardsSnap.docs) doc.reference,
+      _studyDecksCol.doc(deckId),
+    ];
+    await _deleteRefsInBatches(refs);
+  }
+
+  Stream<List<StudyCardModel>> watchAllStudyCards() {
+    return _studyCardsCol
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snap) => snap.docs.map(StudyCardModel.fromDoc).toList());
+  }
+
+  Map<String, dynamic> _buildStudyCardFields({
+    required String deckId,
+    required String front,
+    required String meaningVi,
+    String? meaningEn,
+    String? article,
+    String? partOfSpeech,
+    String? extraForms,
+    String? example,
+    String? exampleVi,
+    String? note,
+    List<String>? customDistractors,
+  }) {
+    String? cleanOpt(String? raw) {
+      final t = (raw ?? '').trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final cleanDistractors = customDistractors
+        ?.map((d) => d.trim())
+        .where((d) => d.isNotEmpty)
+        .toSet()
+        .take(3)
+        .toList();
+
+    return <String, dynamic>{
+      'deckId': deckId.trim(),
+      'front': front.trim(),
+      'meaningVi': meaningVi.trim(),
+      'meaningEn': cleanOpt(meaningEn),
+      'article': cleanOpt(article),
+      'partOfSpeech': cleanOpt(partOfSpeech),
+      'extraForms': cleanOpt(extraForms),
+      'example': cleanOpt(example),
+      'exampleVi': cleanOpt(exampleVi),
+      'note': cleanOpt(note),
+      'customDistractors': ?cleanDistractors,
+    };
+  }
+
+  Future<String> createStudyCard({
+    required String deckId,
+    required String front,
+    required String meaningVi,
+    String? meaningEn,
+    String? article,
+    String? partOfSpeech,
+    String? extraForms,
+    String? example,
+    String? exampleVi,
+    String? note,
+    List<String> customDistractors = const <String>[],
+  }) async {
+    final now = FieldValue.serverTimestamp();
+    final ref = _studyCardsCol.doc();
+    await ref.set({
+      ..._buildStudyCardFields(
+        deckId: deckId,
+        front: front,
+        meaningVi: meaningVi,
+        meaningEn: meaningEn,
+        article: article,
+        partOfSpeech: partOfSpeech,
+        extraForms: extraForms,
+        example: example,
+        exampleVi: exampleVi,
+        note: note,
+        customDistractors: customDistractors,
+      ),
+      'masteryLevel': 0,
+      'correctStreak': 0,
+      'wrongCount': 0,
+      'reviewCount': 0,
+      'lastRating': null,
+      'nextReviewAt': null,
+      'lastReviewedAt': null,
+      'isStarred': false,
+      'createdAt': now,
+      'updatedAt': now,
+    });
+    return ref.id;
+  }
+
+  /// Thêm nhanh hàng loạt thẻ từ dán văn bản (chia lô 400 doc).
+  Future<int> createStudyCardsBatch({
+    required String deckId,
+    required List<StudyBulkCardDraft> drafts,
+  }) async {
+    if (drafts.isEmpty) return 0;
+    int added = 0;
+    for (int start = 0; start < drafts.length; start += 400) {
+      final end = (start + 400 > drafts.length) ? drafts.length : start + 400;
+      final batch = _db.batch();
+      final now = FieldValue.serverTimestamp();
+      for (int i = start; i < end; i++) {
+        final d = drafts[i];
+        final ref = _studyCardsCol.doc();
+        batch.set(ref, {
+          ..._buildStudyCardFields(
+            deckId: deckId,
+            front: d.front,
+            meaningVi: d.meaningVi,
+            meaningEn: d.meaningEn,
+            article: d.article,
+            partOfSpeech: d.partOfSpeech,
+            extraForms: d.extraForms,
+            example: d.example,
+            exampleVi: d.exampleVi,
+            customDistractors: const <String>[],
+          ),
+          'masteryLevel': 0,
+          'correctStreak': 0,
+          'wrongCount': 0,
+          'reviewCount': 0,
+          'lastRating': null,
+          'nextReviewAt': null,
+          'lastReviewedAt': null,
+          'isStarred': false,
+          'createdAt': now,
+          'updatedAt': now,
+        });
+        added++;
+      }
+      await batch.commit();
+    }
+    return added;
+  }
+
+  Future<void> updateStudyCard({
+    required String cardId,
+    required String deckId,
+    required String front,
+    required String meaningVi,
+    String? meaningEn,
+    String? article,
+    String? partOfSpeech,
+    String? extraForms,
+    String? example,
+    String? exampleVi,
+    String? note,
+    List<String>? customDistractors,
+  }) async {
+    await _studyCardsCol.doc(cardId).update({
+      ..._buildStudyCardFields(
+        deckId: deckId,
+        front: front,
+        meaningVi: meaningVi,
+        meaningEn: meaningEn,
+        article: article,
+        partOfSpeech: partOfSpeech,
+        extraForms: extraForms,
+        example: example,
+        exampleVi: exampleVi,
+        note: note,
+        customDistractors: customDistractors,
+      ),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> toggleStudyCardStarred({
+    required String cardId,
+    required bool starred,
+  }) async {
+    await _studyCardsCol.doc(cardId).update({'isStarred': starred});
+  }
+
+  Future<void> recordStudyCardReview({
+    required StudyCardModel card,
+    required StudyReviewRating rating,
+  }) async {
+    final updated = card.applyReviewOutcome(rating);
+    await _studyCardsCol.doc(card.id).update({
+      'masteryLevel': updated.masteryLevel,
+      'correctStreak': updated.correctStreak,
+      'wrongCount': updated.wrongCount,
+      'reviewCount': updated.reviewCount,
+      'lastRating': updated.lastRating?.firestoreValue,
+      'nextReviewAt': updated.nextReviewAt != null
+          ? Timestamp.fromDate(updated.nextReviewAt!)
+          : null,
+      'lastReviewedAt': updated.lastReviewedAt != null
+          ? Timestamp.fromDate(updated.lastReviewedAt!)
+          : FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Đặt lại toàn bộ tiến độ ghi nhớ của 1 Album về trạng thái "Mới".
+  Future<void> resetStudyDeckProgress(String deckId) async {
+    final cardsSnap =
+        await _studyCardsCol.where('deckId', isEqualTo: deckId).get();
+    final docs = cardsSnap.docs;
+    for (int start = 0; start < docs.length; start += 400) {
+      final end = (start + 400 > docs.length) ? docs.length : start + 400;
+      final batch = _db.batch();
+      final now = FieldValue.serverTimestamp();
+      for (int i = start; i < end; i++) {
+        batch.update(docs[i].reference, {
+          'masteryLevel': 0,
+          'correctStreak': 0,
+          'wrongCount': 0,
+          'reviewCount': 0,
+          'lastRating': null,
+          'nextReviewAt': null,
+          'lastReviewedAt': null,
+          'updatedAt': now,
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  Future<void> deleteStudyCard(String cardId) async {
+    await _studyCardsCol.doc(cardId).delete();
+  }
+
+  // ===========================================================================
   // PHẦN 10: XUẤT / NHẬP SAO LƯU TOÀN BỘ DỮ LIỆU & ẢNH LOCAL
   // ===========================================================================
 
@@ -2575,6 +2861,8 @@ class LifeLogRepository {
     'life_goal_sections',
     'life_goals',
     'moments',
+    'study_decks',
+    'study_cards',
   ];
 
   /// Chuyển đổi Firestore value (`Timestamp`, `Map`, `List`) thành JSON an toàn.
@@ -2958,57 +3246,12 @@ class LifeLogRepository {
     );
   }
 
-  /// Danh sách ID các Phần Mục tiêu đang ẩn khỏi tab "Tất cả"
-  /// (VD: ẩn `1–3 năm` khỏi "Tất cả", chỉ hiện khi bấm thẳng vào tab `1–3 năm`).
-  Stream<Set<String>> watchHiddenLifeGoalSectionIds() {
-    return _userDoc.snapshots().map((snap) {
-      final raw = snap.data()?['hiddenLifeGoalSectionIds'];
-      if (raw is List) {
-        return raw
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toSet();
-      }
-      return const <String>{};
-    });
-  }
-
-  Future<void> saveHiddenLifeGoalSectionIds(Set<String> hiddenIds) async {
-    await _userDoc.set(
-      {
-        'hiddenLifeGoalSectionIds': hiddenIds.toList(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-  }
-
-  /// Kiểu ghi chú mặc định của phần mặc định "Ghi chú chung".
-  Stream<PermanentNoteStyle> watchGeneralNoteDefaultStyle() {
-    return _userDoc.snapshots().map((snap) {
-      return PermanentNoteStyle.fromFirestore(
-        snap.data()?['generalNoteDefaultStyle'] as String?,
-      );
-    });
-  }
-
-  Future<void> saveGeneralNoteDefaultStyle(PermanentNoteStyle style) async {
-    await _userDoc.set(
-      {
-        'generalNoteDefaultStyle': style.firestoreValue,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-  }
-
-  Future<({Set<String> hiddenNoteSections, Set<String> hiddenLifeSections, String generalNoteStyle})>
+  Future<({Set<String> hiddenNoteSections})>
       getSectionPreferencesForBackup() async {
     try {
       final snap = await _userDoc.get();
       final data = snap.data() ?? const <String, dynamic>{};
       final rawNotes = data['hiddenPermanentNoteSectionIds'];
-      final rawLife = data['hiddenLifeGoalSectionIds'];
       return (
         hiddenNoteSections: rawNotes is List
             ? rawNotes
@@ -3016,45 +3259,23 @@ class LifeLogRepository {
                 .where((e) => e.isNotEmpty)
                 .toSet()
             : const <String>{},
-        hiddenLifeSections: rawLife is List
-            ? rawLife
-                .map((e) => e.toString().trim())
-                .where((e) => e.isNotEmpty)
-                .toSet()
-            : const <String>{},
-        generalNoteStyle:
-            PermanentNoteStyle.fromFirestore(
-              data['generalNoteDefaultStyle'] as String?,
-            ).firestoreValue,
       );
     } catch (_) {
-      return (
-        hiddenNoteSections: const <String>{},
-        hiddenLifeSections: const <String>{},
-        generalNoteStyle: PermanentNoteStyle.normal.firestoreValue,
-      );
+      return (hiddenNoteSections: const <String>{});
     }
   }
 
   Future<void> restoreSectionPreferencesFromBackup({
     required Set<String> hiddenNoteSections,
-    required Set<String> hiddenLifeSections,
-    required String? generalNoteStyle,
   }) async {
-    final payload = <String, dynamic>{};
-    if (hiddenNoteSections.isNotEmpty) {
-      payload['hiddenPermanentNoteSectionIds'] = hiddenNoteSections.toList();
-    }
-    if (hiddenLifeSections.isNotEmpty) {
-      payload['hiddenLifeGoalSectionIds'] = hiddenLifeSections.toList();
-    }
-    if (generalNoteStyle != null && generalNoteStyle.trim().isNotEmpty) {
-      payload['generalNoteDefaultStyle'] =
-          PermanentNoteStyle.fromFirestore(generalNoteStyle).firestoreValue;
-    }
-    if (payload.isEmpty) return;
-    payload['updatedAt'] = FieldValue.serverTimestamp();
-    await _userDoc.set(payload, SetOptions(merge: true));
+    if (hiddenNoteSections.isEmpty) return;
+    await _userDoc.set(
+      {
+        'hiddenPermanentNoteSectionIds': hiddenNoteSections.toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
   }
 
   /// Theo dõi Quy tắc Hệ thống toàn app (XP 7 nguồn, Khiên băng, Nhắc sao lưu, Liên hệ Admin).

@@ -83,9 +83,9 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     summary: 'Lưu giữ nội tâm, kho kiến thức dài hạn và ước mơ cuộc đời.',
     howToUse: [
       'Nhật ký mỗi ngày & Chỉnh sửa: Chọn 1 trong 10 biểu tượng cảm xúc, định dạng văn bản WYSIWYG trực tiếp kiểu Word (thấy ngay kết quả không hiện ký tự lạ: H1/H2, In đậm, In nghiêng, Gạch chân, Gạch ngang, 20 Màu chữ chọn nhanh + bộ chọn 16 triệu màu, 3 kiểu danh sách • / ◦ / 1., Trích dẫn) rồi viết tới 15.000 ký tự/dòng. Chạm dòng nhật ký để xem đồng bộ màu tím Nhật ký và bấm "Chỉnh sửa" bất cứ lúc nào.',
-      'Ghi chú Vĩnh viễn đa năng: Chia theo từng Phần/Thư mục riêng (tạo mới hiện đầu, giữ & kéo đổi vị trí cả Phần mặc định lẫn Phần tùy chỉnh). Mỗi Phần có thể chọn riêng 1 trong 4 kiểu mặc định (Bình thường / Danh sách có ô tick & thanh % giống Mục tiêu / Bản nháp có đếm từ / Tài liệu) và đổi tự do trên từng ghi chú. Có nút bật tự do dấu tick hoàn thành (Done) ngay khi viết nhanh hoặc trong trình Chi tiết, nút con mắt Ẩn/Hiện phần khỏi chế độ "Mọi phần" (chỉ thấy khi ấn trực tiếp vào phần), tìm kiếm cụm chính xác, sắp xếp, đánh dấu sao, lọc (Tất cả / Đánh sao / Danh sách / Tick Done / Ảnh-Video / Có bổ sung / Mọi phần), trình định dạng WYSIWYG (20.000 ký tự + ô Bổ sung 10.000 ký tự) và ảnh/video gốc 100% HD lưu trên máy.',
+      'Ghi chú Vĩnh viễn: Chia theo từng Phần/Thư mục riêng (tạo mới hiện đầu, giữ & kéo đổi vị trí cả Phần mặc định lẫn Phần tùy chỉnh). Dùng biểu tượng con mắt trên thanh tiêu đề để Ẩn/Hiện từng phần khỏi chế độ "Mọi phần" (chỉ thấy khi ấn trực tiếp vào phần), hỗ trợ bật tự do dấu tick hoàn thành (Done) trong cửa sổ Chi tiết khi cần, tìm kiếm cụm chính xác, sắp xếp, đánh dấu sao, lọc (Tất cả / Đánh sao / Mọi phần / Tick Done / Ảnh-Video / Có bổ sung), trình định dạng WYSIWYG (20.000 ký tự + ô Bổ sung 10.000 ký tự) và ảnh/video gốc 100% HD lưu trên máy.',
       'Thư gửi Tương lai: Trình soạn thảo WYSIWYG trực tiếp cho cả Tiêu đề & Nội dung bức thư (tới 20.000 ký tự), chọn ngày mở để niêm phong kín đáo; ảnh & video đính kèm gốc 100% HD lưu riêng tư trên Cloud Firestore (binary Blob tối ưu kèm cache trên máy) để đổi máy vẫn giữ trọn. Tới đúng 08:00 ngày hẹn app báo mở thư trong Hộp thư trên thanh tiêu đề; khi xóa ảnh/xóa thư sẽ tự xóa hẳn cả trên Cloud.',
-      'Mục tiêu: Chia thành Trong năm, 1–3 năm, Cả đời hoặc các Phần tùy chỉnh (phần mới tạo hiện đầu, giữ & kéo đổi vị trí cả 4 phần mặc định lẫn phần tùy chỉnh, tên dài tự rút gọn "..."). Có nút con mắt Ẩn/Hiện từng phần khỏi tab "Tất cả" (VD: ẩn toàn bộ mục tiêu trong "1–3 năm" khỏi "Tất cả" để gọn gàng, chỉ khi ấn thẳng vào "1–3 năm" mới hiện). Hỗ trợ Tìm kiếm cụm chính xác, Sắp xếp (Mặc định: chưa xong viết trước hiện trước, mục đã xong ưu tiên xuống dưới cùng / Mới nhất / Sao ưu tiên / Tiến độ cao / Tên A → Z), Đánh dấu sao, Lọc và Checklist chặng tự tính % tiến độ.',
+      'Mục tiêu: Chia thành Trong năm, 1–3 năm, Cả đời hoặc các Phần tùy chỉnh (phần mới tạo hiện đầu, giữ & kéo đổi vị trí cả 4 phần mặc định lẫn phần tùy chỉnh, tên dài tự rút gọn "..."). Hỗ trợ Tìm kiếm cụm chính xác, Sắp xếp (Mặc định: chưa xong viết trước hiện trước, mục đã xong ưu tiên xuống dưới cùng / Mới nhất / Sao ưu tiên / Tiến độ cao / Tên A → Z), Đánh dấu sao, Lọc và Checklist chặng tự tính % tiến độ.',
     ],
     dailyExamples: [
       'Nhật ký: "Hôm nay chốt được hợp đồng mới, hơi mệt nhưng cực kỳ tự hào. Tối ăn cơm nhà rất ấm áp." (chọn cảm xúc Tự hào hoặc Biết ơn).',
@@ -94,9 +94,24 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     ],
   ),
   _GuideSectionSpec(
+    icon: Icons.school_rounded,
+    color: AppTheme.primaryDeep,
+    title: '5. Học tập & Album Từ vựng (Tiếng Đức + Đa chủ đề)',
+    summary: 'Tự tạo cuốn Album từ vựng tiếng Đức, ngoại ngữ khác hoặc mọi chủ đề — ôn bằng Flashcard, Trắc nghiệm 4 đáp án & Nối từ.',
+    howToUse: [
+      'Tạo Album linh hoạt theo 3 loại: Tiếng Đức (mặc định — hỗ trợ màu mạo từ der/die/das, phím tắt ä ö ü ß, số nhiều/chia động từ, nghĩa Việt + nghĩa Anh), Ngoại ngữ khác (Anh, Nhật, Hàn, Pháp...) và Đa chủ đề (IT, Lịch sử, Công thức, Q&A). Hỗ trợ kéo-thả sắp xếp Album và Ôn gộp nhiều Album cùng lúc.',
+      'Thêm thẻ siêu tốc: Nhập chi tiết từng từ (có nút Lưu & thêm tiếp) hoặc bấm "Dán loạt" dán nhiều dòng dạng "der Apfel | Quả táo | Apple | Danh từ | die Äpfel" để tự tách mạo từ & thêm hàng chục từ trong vài giây.',
+      'Flashcard 3D + Giọng đọc TTS: Chạm lật thẻ, nghe phát âm bản xứ (Đức, Anh, Nhật, Hàn, Pháp, Việt...), đánh giá Chưa nhớ / Hơi quên / Đã nhớ theo lịch ôn SRS nhẹ (1 → 3 → 7 → 14 → 30 ngày).',
+      'Trắc nghiệm 4 đáp án thông minh & Nối từ: Tự động ưu tiên chọn đáp án nhiễu cùng từ loại, tự mượn từ album khác cùng chủ đề khi album có ít hơn 4 từ, kèm chế độ đặc sản đố mạo từ der/die/das cho danh từ tiếng Đức và trò chơi Nối từ chia vòng gọn gàng.',
+    ],
+    dailyExamples: [
+      'Tạo Album "Tiếng Đức A1 · Đồ ăn", dán nhanh 20 từ vựng kèm nghĩa Việt & Anh, sau đó ôn 5 phút Flashcard + 1 lượt Trắc nghiệm Mạo từ der/die/das mỗi tối.',
+    ],
+  ),
+  _GuideSectionSpec(
     icon: Icons.photo_library_rounded,
     color: AppTheme.cutePinkDeep,
-    title: '5. Khoảnh khắc (Nhật ký Ảnh & Video HD)',
+    title: '6. Khoảnh khắc (Nhật ký Ảnh & Video HD)',
     summary: 'Album kỷ niệm riêng tư lưu 100% HD ngay trên thiết bị.',
     howToUse: [
       'Bấm "Đăng mới" để chọn tối đa 10 ảnh/video cho một kỷ niệm kèm ngày giờ và câu chuyện ngắn.',
@@ -110,7 +125,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.folder_special_rounded,
     color: Color(0xFFD97706),
-    title: '6. Kho Lưu Trữ Cá Nhân (Video, Ghi âm, Ảnh & Đa định dạng HD)',
+    title: '7. Kho Lưu Trữ Cá Nhân (Video, Ghi âm, Ảnh & Đa định dạng HD)',
     summary: 'Hiển thị trực tiếp kiểu Khoảnh khắc, thanh Phần & Mục nhỏ kéo thả trên đầu, 100% gốc HD trên máy.',
     howToUse: [
       'Thanh Phần & Mục nhỏ dạng Header/Taskbar kéo thả: Chạm để chuyển nhanh từng Phần (VD: Tất cả, Meme, Mẹo vặt, Ghi âm, Tài liệu) hoặc chọn Mục nhỏ bên trong (VD: Meme › Meme Mèo) ngay trên thanh đầu trang; nhấn giữ & kéo ngang để tự do sắp xếp thứ tự các Phần và Mục nhỏ.',
@@ -125,7 +140,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.monitor_weight_rounded,
     color: AppTheme.accentTeal,
-    title: '7. Hồ sơ Chỉ số & Lịch LifeLog',
+    title: '8. Hồ sơ Chỉ số & Lịch LifeLog',
     summary: 'Theo dõi đường cong Sức khỏe / Tài chính & Lịch Âm–Dương VN.',
     howToUse: [
       'Hồ sơ Chỉ số: Tạo chỉ số như Cân nặng (kg), Chiều cao (cm hoặc m -> tự tính BMI), Quỹ tiết kiệm (VND), Thời gian ngủ (giờ)... rồi cập nhật định kỳ để xem biểu đồ biến thiên.',
@@ -138,7 +153,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.people_rounded,
     color: Color(0xFF6366F1),
-    title: '8. Bạn bè & Nhóm Thử thách Kỷ luật',
+    title: '9. Bạn bè & Nhóm Thử thách Kỷ luật',
     summary: 'Đồng hành cùng bạn bè, gửi thư hẹn ngày & check-in nhóm.',
     howToUse: [
       'Tìm kết bạn bằng @username hoặc kết nối nhanh ở mục Đề xuất kết bạn. Danh sách bạn bè hiển thị trực tiếp Level, khung bậc danh hiệu, chuỗi Streak và ảnh đại diện mới nhất.',
@@ -152,7 +167,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.bar_chart_rounded,
     color: AppTheme.accentEmerald,
-    title: '9. Thống kê All, Lịch nhiệt Cảm xúc & LifeLog Wrapped',
+    title: '10. Thống kê All, Lịch nhiệt Cảm xúc & LifeLog Wrapped',
     summary: 'Nhìn lại bức tranh tổng thể theo tháng, năm, nhịp điệu tuần & xuất thẻ khoe đẹp.',
     howToUse: [
       'Biểu đồ 12 tháng đa nguồn & Nhịp điệu Tuần (T2–CN): Chuyển đổi giữa "Hoạt động (+1)" và "Toàn app (7 nguồn)" kèm chi tiết từng tháng khi chạm vào cột, xem tỷ lệ hoàn thành & ngày chăm chỉ nhất trong tuần.',
@@ -166,7 +181,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.settings_rounded,
     color: AppTheme.primaryDeep,
-    title: '10. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
+    title: '11. Tìm kiếm nhanh, Giờ nhắc, Khóa PIN & Sao lưu JSON',
     summary: 'Tìm mọi dữ liệu trong 1 giây & bảo vệ trọn vẹn ký ức khi đổi máy.',
     howToUse: [
       'Kính lúp trên thanh tiêu đề & toàn bộ ô tìm kiếm: Tìm kiếm chính xác theo đúng cụm từ liên tiếp người dùng nhập (có dấu khớp đúng có dấu, không dấu khớp đúng cụm không dấu) xuyên suốt Nhật ký, Ghi chú, Kho Lưu Trữ Cá Nhân, Kho câu nói, Khoảnh khắc, Việc làm, Ma trận, Mục tiêu, Chỉ số & Lịch.',
@@ -183,7 +198,7 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
   _GuideSectionSpec(
     icon: Icons.admin_panel_settings_rounded,
     color: Color(0xFFDC2626),
-    title: '11. Quản trị Quy tắc Hệ thống Toàn App (Admin)',
+    title: '12. Quản trị Quy tắc Hệ thống Toàn App (Admin)',
     summary: 'Admin tự chỉnh XP 7 nguồn, Khiên băng, Nhắc sao lưu, Thông báo đỏ & Phân quyền.',
     howToUse: [
       'Quy tắc Hệ thống Toàn App: Admin tự chỉnh điểm XP của cả 7 nguồn kỷ luật (Việc làm, Hoạt động, Ma trận, Nhật ký, Khoảnh khắc, Chỉ số, Mục tiêu lớn), nhịp tặng Khiên băng, số Khiên tối đa, chu kỳ nhắc sao lưu JSON, email liên hệ & khẩu hiệu ngay trong trang Admin.',
