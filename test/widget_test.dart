@@ -3483,7 +3483,7 @@ void main() {
       );
       await tester.tap(find.text('Mở hướng dẫn'));
       await tester.pumpAndSettle();
-      expect(find.text('Hướng dẫn dùng LifeLog v1.5.0'), findsOneWidget);
+      expect(find.text('Hướng dẫn dùng LifeLog v1.6.0'), findsOneWidget);
       expect(
         find.text('1. Cấp độ RPG, Huy hiệu Ẩn, Streak & Khiên băng'),
         findsOneWidget,
@@ -7740,18 +7740,199 @@ void main() {
       await tester.tap(find.byTooltip('Đóng phiên ôn tập'));
       await tester.pumpAndSettle();
 
-      // 5. Mở Dán loạt -> nhập 2 dòng -> thêm hàng loạt
+      // 5. Mở Dán loạt -> nhập 2 dòng (1 mới + 1 trùng "der Apfel") -> phát hiện từ trùng & chỉ thêm thẻ mới mặc định
       await tester.tap(find.text('Dán loạt'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField).last,
-        'der Hund | Con chó | Dog | Danh từ | die Hunde | Der Hund bellt. | Con chó đang sủa.\ndie Katze | Con mèo | Cat',
+        'der Hund | Con chó | Dog | Danh từ | die Hunde | Der Hund bellt. | Con chó đang sủa.\nder Apfel | Quả táo | Apple',
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Nhận diện 2 thẻ hợp lệ'), findsOneWidget);
-      await tester.tap(find.textContaining('Thêm 2 thẻ'));
+      expect(find.textContaining('Nhận diện 1 thẻ mới'), findsOneWidget);
+      expect(find.textContaining('1 từ trùng đã có'), findsOneWidget);
+      await tester.ensureVisible(find.textContaining('Thêm 1 thẻ mới'));
       await tester.pumpAndSettle();
-      expect(batchAdded, 2);
+      await tester.tap(find.textContaining('Thêm 1 thẻ mới'));
+      await tester.pumpAndSettle();
+      expect(batchAdded, 1);
+
+      // 6. Chọn giới hạn 10 thẻ/phiên -> mở Gõ từ -> hiện Thẻ 1/10 & chọn mạo từ + gõ từ
+      await tester.scrollUntilVisible(
+        find.text('10 thẻ'),
+        -400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('10 thẻ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gõ từ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Thẻ 1/10'), findsOneWidget);
+      expect(find.text('Kiểm tra'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng phiên ôn tập'));
+      await tester.pumpAndSettle();
+
+      // 7. Mở chế độ Nghe rảnh tay -> hiển thị trình phát 10 thẻ
+      await tester.tap(find.text('Nghe'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nghe rảnh tay'), findsOneWidget);
+      expect(find.text('Thẻ 1/10'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  test(
+    'Study v1.6.0 engines: SessionSampler, DuplicateFinder, PipeExporter, TypingEvaluator & StudyJsonCodec',
+    () {
+      final deck = const StudyDeckModel(
+        id: 'd1',
+        title: 'Tiếng Đức A1',
+        deckType: StudyDeckType.german,
+        ttsLanguageTag: 'de-DE',
+      );
+      final futureDate = DateTime.now().add(const Duration(days: 10));
+      final cards = <StudyCardModel>[
+        StudyCardModel(
+          id: 'known1',
+          deckId: 'd1',
+          front: 'Apfel',
+          meaningVi: 'Quả táo',
+          meaningEn: 'Apple',
+          article: 'der',
+          partOfSpeech: 'Danh từ',
+          extraForms: 'die Äpfel',
+          example: 'Ich esse einen Apfel.',
+          exampleVi: 'Tôi ăn một quả táo.',
+          masteryLevel: 3,
+          correctStreak: 4,
+          reviewCount: 4,
+          lastRating: StudyReviewRating.good,
+          nextReviewAt: futureDate,
+        ),
+        const StudyCardModel(
+          id: 'forgot1',
+          deckId: 'd1',
+          front: 'See',
+          meaningVi: 'Cái hồ',
+          article: 'der',
+          partOfSpeech: 'Danh từ',
+          lastRating: StudyReviewRating.forgot,
+        ),
+        const StudyCardModel(
+          id: 'hard1',
+          deckId: 'd1',
+          front: 'Schule',
+          meaningVi: 'Trường học',
+          article: 'die',
+          partOfSpeech: 'Danh từ',
+          lastRating: StudyReviewRating.hard,
+        ),
+        const StudyCardModel(
+          id: 'fresh1',
+          deckId: 'd1',
+          front: 'Haus',
+          meaningVi: 'Ngôi nhà',
+          article: 'das',
+          partOfSpeech: 'Danh từ',
+        ),
+      ];
+
+      // 1. SessionSampler ưu tiên Chưa nhớ -> Hơi quên -> Mới trước Đã thuộc khi giới hạn 2 thẻ
+      final picked2 = StudySessionSampler.pickCards(
+        cards: cards,
+        limit: 2,
+        random: math.Random(7),
+      );
+      expect(picked2.length, 2);
+      expect(
+        picked2.map((c) => c.id).toSet(),
+        equals({'forgot1', 'hard1'}),
+      );
+
+      // 2. DuplicateFinder phân biệt đúng cặp khác giống tiếng Đức (der See != die See) và bắt trùng chính xác
+      expect(
+        StudyDuplicateFinder.findDuplicateInDeck(
+          front: 'der Apfel',
+          deckType: StudyDeckType.german,
+          deckCards: cards,
+        )?.id,
+        'known1',
+      );
+      expect(
+        StudyDuplicateFinder.findDuplicateInDeck(
+          front: 'die See',
+          deckType: StudyDeckType.german,
+          deckCards: cards,
+        ),
+        isNull,
+      );
+
+      final parsed = StudyBulkImportParser.parse(
+        'der Apfel | Quả táo đỏ\ndas Buch | Quyển sách\ndas Buch | Quyển sách lặp',
+        deckType: StudyDeckType.german,
+      );
+      final part = StudyDuplicateFinder.partitionBulkDrafts(
+        drafts: parsed.drafts,
+        deckType: StudyDeckType.german,
+        existingDeckCards: cards,
+      );
+      expect(part.uniqueDrafts.length, 1);
+      expect(part.uniqueDrafts.first.front, 'Buch');
+      expect(part.duplicatesWithExisting.length, 1);
+      expect(part.internalDuplicateCount, 1);
+
+      // 3. PipeExporter -> BulkImportParser khứ hồi nguyên vẹn 7 cột kể cả exampleVi
+      final pipeText = StudyBulkExporter.exportDeckToPipeText([cards.first]);
+      expect(pipeText, contains('der Apfel | Quả táo | Apple | Danh từ'));
+      expect(pipeText, contains('Tôi ăn một quả táo.'));
+      final reparsed = StudyBulkImportParser.parse(
+        pipeText,
+        deckType: StudyDeckType.german,
+      );
+      expect(reparsed.drafts.length, 1);
+      expect(reparsed.drafts.first.article, 'der');
+      expect(reparsed.drafts.first.front, 'Apfel');
+      expect(reparsed.drafts.first.exampleVi, 'Tôi ăn một quả táo.');
+
+      // 4. TypingEvaluator chấm chính xác mạo từ, viết hoa & lỗi sai
+      final exact = StudyTypingEvaluator.evaluate(
+        card: cards.first,
+        typedWord: 'Apfel',
+        pickedArticle: 'der',
+        requireArticle: true,
+      );
+      expect(exact.isCorrect, isTrue);
+      expect(exact.isExactMatch, isTrue);
+      expect(exact.capitalizationNotice, isFalse);
+
+      final lowercaseNoun = StudyTypingEvaluator.evaluate(
+        card: cards.first,
+        typedWord: 'apfel',
+        pickedArticle: 'der',
+        requireArticle: true,
+      );
+      expect(lowercaseNoun.isCorrect, isTrue);
+      expect(lowercaseNoun.capitalizationNotice, isTrue);
+
+      final wrongArticle = StudyTypingEvaluator.evaluate(
+        card: cards.first,
+        typedWord: 'Apfel',
+        pickedArticle: 'die',
+        requireArticle: true,
+      );
+      expect(wrongArticle.isCorrect, isFalse);
+      expect(wrongArticle.articleMismatch, isTrue);
+      expect(wrongArticle.wordMismatch, isFalse);
+
+      // 5. StudyJsonCodec mã hóa & giải mã khứ hồi sạch
+      final jsonStr = StudyJsonCodec.encode(decks: [deck], cards: cards);
+      final decoded = StudyJsonCodec.decode(jsonStr);
+      expect(decoded.decks.length, 1);
+      expect(decoded.decks.first.title, 'Tiếng Đức A1');
+      expect(decoded.cards.length, 4);
+      expect(decoded.cards.first.exampleVi, 'Tôi ăn một quả táo.');
+      expect(decoded.cards.first.lastRating, StudyReviewRating.good);
     },
   );
 }

@@ -67,11 +67,14 @@ class StudyTab extends StatefulWidget {
     required this.onDeleteDeck,
     required this.onCreateCard,
     required this.onCreateCardsBatch,
+    this.onMergeDuplicateCardsBatch,
     required this.onUpdateCard,
     required this.onToggleCardStarred,
     required this.onRecordCardReview,
     required this.onResetDeckProgress,
     required this.onDeleteCard,
+    this.onExportStudyJson,
+    this.onImportStudyJson,
     this.onSpeak,
   });
 
@@ -123,6 +126,10 @@ class StudyTab extends StatefulWidget {
     required List<StudyBulkCardDraft> drafts,
   }) onCreateCardsBatch;
 
+  final Future<int> Function({
+    required List<({StudyCardModel existing, StudyBulkCardDraft draft})> pairs,
+  })? onMergeDuplicateCardsBatch;
+
   final Future<void> Function({
     required String cardId,
     required String deckId,
@@ -143,6 +150,12 @@ class StudyTab extends StatefulWidget {
       onRecordCardReview;
   final Future<void> Function(String deckId) onResetDeckProgress;
   final Future<void> Function(StudyCardModel card) onDeleteCard;
+  final Future<void> Function({
+    required List<StudyDeckModel> decks,
+    required List<StudyCardModel> cards,
+    String? label,
+  })? onExportStudyJson;
+  final Future<void> Function()? onImportStudyJson;
   final Future<bool> Function(String text, String languageTag)? onSpeak;
 
   @override
@@ -161,6 +174,7 @@ class _StudyTabState extends State<StudyTab> {
   final Set<String> _mergedDeckIds = <String>{}; // Ôn gộp nhiều Album tùy chọn
 
   _StudySessionScope _sessionScope = _StudySessionScope.all;
+  int? _sessionSizeLimit; // null = Tất cả, hoặc 10 / 20 / 30 thẻ mỗi phiên
   _StudyCardFilter _cardFilter = _StudyCardFilter.all;
   _StudyCardSort _cardSort = _StudyCardSort.random;
   int _randomSeed = DateTime.now().millisecondsSinceEpoch;
@@ -264,12 +278,17 @@ class _StudyTabState extends State<StudyTab> {
       return;
     }
 
+    final pickedCards = StudySessionSampler.pickCards(
+      cards: scopeCards,
+      limit: _sessionSizeLimit,
+    );
+
     final primaryType = activeDeck?.deckType ??
         _typeFilter ??
-        _findDeckById(scopeCards.first.deckId)?.deckType ??
+        _findDeckById(pickedCards.first.deckId)?.deckType ??
         StudyDeckType.german;
     final ttsLocale = activeDeck?.effectiveTtsLocale ??
-        _findDeckById(scopeCards.first.deckId)?.effectiveTtsLocale ??
+        _findDeckById(pickedCards.first.deckId)?.effectiveTtsLocale ??
         primaryType.defaultTtsLocale;
     final accent = activeDeck != null
         ? colorFromHex(activeDeck.colorHex)
@@ -299,12 +318,73 @@ class _StudyTabState extends State<StudyTab> {
       accent: accent,
       primaryDeckType: primaryType,
       ttsLanguageTag: ttsLocale,
-      targetCards: scopeCards,
+      targetCards: pickedCards,
       deckPoolCards: deckPoolCards,
       sameTypePoolCards: sameTypePool,
       onRecordReview: widget.onRecordCardReview,
       onToggleStarred: (card, starred) => _handleToggleStar(card, starred),
       onSpeak: widget.onSpeak,
+    );
+  }
+
+  void _launchHandsFree({
+    required List<StudyCardModel> scopeCards,
+    required StudyDeckModel? activeDeck,
+  }) {
+    if (scopeCards.isEmpty) {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Chưa có thẻ phù hợp để phát Nghe rảnh tay.',
+        accent: AppTheme.accentWarm,
+      );
+      return;
+    }
+    final pickedCards = StudySessionSampler.pickCards(
+      cards: scopeCards,
+      limit: _sessionSizeLimit,
+    );
+    final primaryType = activeDeck?.deckType ??
+        _typeFilter ??
+        _findDeckById(pickedCards.first.deckId)?.deckType ??
+        StudyDeckType.german;
+    final ttsLocale = activeDeck?.effectiveTtsLocale ??
+        _findDeckById(pickedCards.first.deckId)?.effectiveTtsLocale ??
+        primaryType.defaultTtsLocale;
+    final title = activeDeck != null
+        ? activeDeck.title
+        : (_mergedDeckIds.isNotEmpty
+            ? 'Ôn gộp ${_mergedDeckIds.length} Album'
+            : 'Tất cả Album');
+
+    showStudyHandsFreeListeningSheet(
+      context: context,
+      sessionTitle: title,
+      ttsLanguageTag: ttsLocale,
+      cards: pickedCards,
+      onSpeak: widget.onSpeak,
+    );
+  }
+
+  Future<void> _copyCardsAsPipeText(
+    List<StudyCardModel> cards,
+    String label,
+  ) async {
+    if (cards.isEmpty) {
+      XpCelebrationOverlay.show(
+        context,
+        message: 'Chưa có thẻ nào để xuất văn bản "|".',
+        accent: AppTheme.accentWarm,
+      );
+      return;
+    }
+    final exported = StudyBulkExporter.exportDeckToPipeText(cards);
+    await Clipboard.setData(ClipboardData(text: exported));
+    HapticFeedback.mediumImpact();
+    if (!mounted) return;
+    XpCelebrationOverlay.show(
+      context,
+      message: 'Đã sao chép ${cards.length} thẻ ($label) dạng "|"',
+      accent: _kGermanGreen,
     );
   }
 
@@ -676,6 +756,35 @@ class _StudyTabState extends State<StudyTab> {
                     ),
 
                     if (isEdit) ...[
+                      if (deckCardsCount > 0) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final deckCards = widget.cards
+                                .where((c) => c.deckId == existing.id)
+                                .toList();
+                            Navigator.pop(ctx);
+                            await _copyCardsAsPipeText(
+                              deckCards,
+                              existing.title,
+                            );
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _kGermanGold,
+                            side: BorderSide(
+                              color: _kGermanGold.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          icon: const Icon(Icons.copy_all_rounded, size: 17),
+                          label: Text(
+                            'Sao chép $deckCardsCount thẻ dạng "|"',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -881,6 +990,16 @@ class _StudyTabState extends State<StudyTab> {
                 _findDeckById(targetDeckId) ?? widget.decks.first;
             final deckType = currentDeck.deckType;
             final accent = colorFromHex(currentDeck.colorHex);
+            final targetDeckCards = widget.cards
+                .where((c) => c.deckId == targetDeckId)
+                .toList();
+            final duplicateMatch = StudyDuplicateFinder.findDuplicateInDeck(
+              front: frontCtrl.text,
+              article: deckType.isGerman ? selectedArticle : null,
+              deckType: deckType,
+              deckCards: targetDeckCards,
+              excludeCardId: existing?.id,
+            );
 
             Future<bool> submitCard({required bool keepOpen}) async {
               var rawFront = frontCtrl.text.trim();
@@ -908,11 +1027,59 @@ class _StudyTabState extends State<StudyTab> {
                   .take(3)
                   .toList();
 
+              // Chống thêm trùng: hỏi người dùng cập nhật thẻ cũ hay vẫn thêm mới
+              StudyCardModel? overwriteExisting;
+              if (!isEdit) {
+                final dup = StudyDuplicateFinder.findDuplicateInDeck(
+                  front: rawFront,
+                  article: artToSave,
+                  deckType: deckType,
+                  deckCards: targetDeckCards,
+                );
+                if (dup != null) {
+                  final choice = await showDialog<String>(
+                    context: ctx,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text(
+                        'Từ này đã có trong Album',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      content: Text(
+                        'Thẻ hiện có: "${dup.displayFront}" — ${dup.meaningVi}.\n\nBạn muốn cập nhật đè nội dung mới vào thẻ cũ hay vẫn tạo thêm thẻ mới?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dCtx, 'cancel'),
+                          child: const Text('Hủy'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => Navigator.pop(dCtx, 'add_new'),
+                          child: const Text('Vẫn thêm mới'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _kGermanRed,
+                          ),
+                          onPressed: () => Navigator.pop(dCtx, 'update'),
+                          child: const Text(
+                            'Cập nhật thẻ cũ',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (choice == null || choice == 'cancel') return false;
+                  if (choice == 'update') overwriteExisting = dup;
+                }
+              }
+
               setModalState(() => saving = true);
               try {
-                if (isEdit) {
+                if (isEdit || overwriteExisting != null) {
+                  final targetId = isEdit ? existing.id : overwriteExisting!.id;
                   await widget.onUpdateCard(
-                    cardId: existing.id,
+                    cardId: targetId,
                     deckId: targetDeckId,
                     front: rawFront,
                     meaningVi: rawVi,
@@ -1127,6 +1294,7 @@ class _StudyTabState extends State<StudyTab> {
                     // Ô Từ chính / Mặt trước
                     TextField(
                       controller: frontCtrl,
+                      onChanged: (_) => setModalState(() {}),
                       maxLength: 240,
                       maxLines: deckType == StudyDeckType.general ? 3 : 2,
                       minLines: 1,
@@ -1140,6 +1308,45 @@ class _StudyTabState extends State<StudyTab> {
                         counterText: '',
                       ),
                     ),
+                    if (duplicateMatch != null) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _kGermanGold
+                              .withValues(alpha: isDark ? 0.22 : 0.12),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: _kGermanGold.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: _kGermanGold,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Đã có trong Album: "${duplicateMatch.displayFront}" — ${duplicateMatch.meaningVi}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _kGermanGold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     // Thanh phím tắt ký tự đặc biệt tiếng Đức ä ö ü ß
                     if (deckType.isGerman) ...[
@@ -1463,6 +1670,7 @@ class _StudyTabState extends State<StudyTab> {
       targetDeckId = widget.decks.first.id;
     }
     final bulkCtrl = TextEditingController();
+    bool skipDuplicates = true;
     bool importing = false;
 
     showModalBottomSheet<void>(
@@ -1482,6 +1690,18 @@ class _StudyTabState extends State<StudyTab> {
               bulkCtrl.text,
               deckType: deck.deckType,
             );
+            final deckCards = widget.cards
+                .where((c) => c.deckId == targetDeckId)
+                .toList();
+            final partition = StudyDuplicateFinder.partitionBulkDrafts(
+              drafts: parsed.drafts,
+              deckType: deck.deckType,
+              existingDeckCards: deckCards,
+            );
+            final actionCardCount = skipDuplicates
+                ? partition.uniqueDrafts.length
+                : partition.uniqueDrafts.length +
+                    partition.duplicatesWithExisting.length;
 
             return Container(
               constraints: BoxConstraints(
@@ -1657,7 +1877,10 @@ class _StudyTabState extends State<StudyTab> {
                           child: Text(
                             parsed.drafts.isEmpty
                                 ? 'Chưa nhận diện được dòng hợp lệ nào.'
-                                : 'Nhận diện ${parsed.drafts.length} thẻ hợp lệ${parsed.skippedLines > 0 ? ' (bỏ qua ${parsed.skippedLines} dòng thiếu cột)' : ''}.',
+                                : 'Nhận diện ${partition.uniqueDrafts.length} thẻ mới'
+                                    '${partition.duplicatesWithExisting.isNotEmpty ? ' · ${partition.duplicatesWithExisting.length} từ trùng đã có' : ''}'
+                                    '${partition.internalDuplicateCount > 0 ? ' · bỏ ${partition.internalDuplicateCount} dòng lặp' : ''}'
+                                    '${parsed.skippedLines > 0 ? ' (bỏ qua ${parsed.skippedLines} dòng thiếu cột)' : ''}.',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -1669,6 +1892,66 @@ class _StudyTabState extends State<StudyTab> {
                         ),
                       ],
                     ),
+                    if (partition.duplicatesWithExisting.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: _kGermanGold
+                              .withValues(alpha: isDark ? 0.18 : 0.10),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: _kGermanGold.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Phát hiện ${partition.duplicatesWithExisting.length} từ đã tồn tại trong "${deck.title}":',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: _kGermanGold,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text(
+                                    'Bỏ qua từ trùng',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  selected: skipDuplicates,
+                                  onSelected: (_) =>
+                                      setModalState(() => skipDuplicates = true),
+                                ),
+                                if (widget.onMergeDuplicateCardsBatch != null)
+                                  ChoiceChip(
+                                    label: const Text(
+                                      'Gộp & cập nhật vào từ cũ',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    selected: !skipDuplicates,
+                                    onSelected: (_) => setModalState(
+                                      () => skipDuplicates = false,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (parsed.drafts.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Container(
@@ -1682,7 +1965,10 @@ class _StudyTabState extends State<StudyTab> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final d in parsed.drafts.take(4))
+                            for (final d in (partition.uniqueDrafts.isNotEmpty
+                                    ? partition.uniqueDrafts
+                                    : parsed.drafts)
+                                .take(4))
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 4),
                                 child: Row(
@@ -1730,9 +2016,9 @@ class _StudyTabState extends State<StudyTab> {
                                   ],
                                 ),
                               ),
-                            if (parsed.drafts.length > 4)
+                            if (partition.uniqueDrafts.length > 4)
                               Text(
-                                '+${parsed.drafts.length - 4} thẻ khác...',
+                                '+${partition.uniqueDrafts.length - 4} thẻ mới khác...',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -1745,15 +2031,25 @@ class _StudyTabState extends State<StudyTab> {
                     ],
                     const SizedBox(height: 14),
                     FilledButton(
-                      onPressed: (importing || parsed.drafts.isEmpty)
+                      onPressed: (importing || actionCardCount == 0)
                           ? null
                           : () async {
                               setModalState(() => importing = true);
                               try {
-                                await widget.onCreateCardsBatch(
-                                  deckId: targetDeckId,
-                                  drafts: parsed.drafts,
-                                );
+                                if (partition.uniqueDrafts.isNotEmpty) {
+                                  await widget.onCreateCardsBatch(
+                                    deckId: targetDeckId,
+                                    drafts: partition.uniqueDrafts,
+                                  );
+                                }
+                                if (!skipDuplicates &&
+                                    partition
+                                        .duplicatesWithExisting.isNotEmpty &&
+                                    widget.onMergeDuplicateCardsBatch != null) {
+                                  await widget.onMergeDuplicateCardsBatch!(
+                                    pairs: partition.duplicatesWithExisting,
+                                  );
+                                }
                                 if (ctx.mounted) Navigator.pop(ctx);
                               } finally {
                                 if (ctx.mounted) {
@@ -1770,8 +2066,10 @@ class _StudyTabState extends State<StudyTab> {
                       ),
                       child: Text(
                         importing
-                            ? 'Đang thêm thẻ...'
-                            : 'Thêm ${parsed.drafts.length} thẻ vào "${deck.title}"',
+                            ? 'Đang xử lý thẻ...'
+                            : (skipDuplicates
+                                ? 'Thêm ${partition.uniqueDrafts.length} thẻ mới vào "${deck.title}"'
+                                : 'Thêm ${partition.uniqueDrafts.length} mới & gộp ${partition.duplicatesWithExisting.length} trùng'),
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
@@ -2364,6 +2662,118 @@ class _StudyTabState extends State<StudyTab> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Xuất / Nhập dữ liệu Học tập',
+                      onSelected: (action) async {
+                        HapticFeedback.selectionClick();
+                        if (action == 'copy_pipe') {
+                          await _copyCardsAsPipeText(
+                            scopedAllCards,
+                            activeDeck?.title ?? 'Tất cả Album',
+                          );
+                        } else if (action == 'export_json' &&
+                            widget.onExportStudyJson != null) {
+                          final exportDecks = activeDeck != null
+                              ? <StudyDeckModel>[activeDeck]
+                              : sortedDecks;
+                          final exportCards = activeDeck != null
+                              ? scopedAllCards
+                              : widget.cards;
+                          await widget.onExportStudyJson!(
+                            decks: exportDecks,
+                            cards: exportCards,
+                            label: activeDeck?.title,
+                          );
+                        } else if (action == 'import_json' &&
+                            widget.onImportStudyJson != null) {
+                          await widget.onImportStudyJson!();
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem<String>(
+                          value: 'copy_pipe',
+                          enabled: scopedAllCards.isNotEmpty,
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.copy_all_rounded,
+                                size: 17,
+                                color: _kGermanGold,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Sao chép dạng "|" (${scopedAllCards.length} thẻ)',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (widget.onExportStudyJson != null)
+                          PopupMenuItem<String>(
+                            value: 'export_json',
+                            enabled: sortedDecks.isNotEmpty,
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.file_upload_outlined,
+                                  size: 17,
+                                  color: _kGermanRed,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  activeDeck != null
+                                      ? 'Xuất Album này (.json)'
+                                      : 'Xuất toàn bộ Học tập (.json)',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (widget.onImportStudyJson != null)
+                          const PopupMenuItem<String>(
+                            value: 'import_json',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.file_download_outlined,
+                                  size: 17,
+                                  color: _kGermanGreen,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Nhập sao lưu Học tập (.json)',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: isDark
+                              ? const Color(0xFF27272A)
+                              : const Color(0xFFF4F4F5),
+                          border: Border.all(color: germanCardBorder),
+                        ),
+                        child: const Icon(
+                          Icons.import_export_rounded,
+                          size: 18,
+                          color: _kGermanGold,
+                        ),
                       ),
                     ),
                     BouncyTap(
@@ -2970,27 +3380,161 @@ class _StudyTabState extends State<StudyTab> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 11),
+                  const SizedBox(height: 9),
 
-                  // 3 nút khởi chạy chế độ ôn tập chính (Đen · Đỏ · Vàng kim cờ Đức)
+                  // Chọn số lượng thẻ mỗi phiên (10 / 20 / 30 / Tất cả) + Nghe rảnh tay
                   Row(
                     children: [
-                      for (int i = 0; i < StudySessionMode.values.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 8),
-                        Expanded(
-                          child: _StudyModeLaunchCard(
-                            mode: StudySessionMode.values[i],
-                            enabled: sessionCards.isNotEmpty,
-                            isDark: isDark,
-                            onTap: () => _launchSession(
-                              StudySessionMode.values[i],
-                              scopeCards: sessionCards,
-                              deckPoolCards: scopedAllCards,
-                              activeDeck: activeDeck,
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              Text(
+                                'Phiên:',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              for (final opt
+                                  in StudySessionSampler.kSizeOptions) ...[
+                                _StudyMiniPill(
+                                  label: opt == null ? 'Tất cả' : '$opt thẻ',
+                                  active: _sessionSizeLimit == opt,
+                                  color: opt == null
+                                      ? primaryInk
+                                      : _kGermanGreen,
+                                  isDark: isDark,
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _sessionSizeLimit = opt);
+                                  },
+                                ),
+                                const SizedBox(width: 5),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(11),
+                        onTap: sessionCards.isEmpty
+                            ? null
+                            : () => _launchHandsFree(
+                                  scopeCards: sessionCards,
+                                  activeDeck: activeDeck,
+                                ),
+                        child: Opacity(
+                          opacity: sessionCards.isEmpty ? 0.45 : 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _kGermanBlack,
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color:
+                                    _kGermanGoldBright.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.headphones_rounded,
+                                  size: 14,
+                                  color: _kGermanGoldBright,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Nghe',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // 4 nút khởi chạy chế độ ôn tập theo lưới 2×2 gọn gàng (Flashcard · Trắc nghiệm · Nối từ · Gõ từ)
+                  Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _StudyModeLaunchCard(
+                              mode: StudySessionMode.flashcard,
+                              enabled: sessionCards.isNotEmpty,
+                              isDark: isDark,
+                              onTap: () => _launchSession(
+                                StudySessionMode.flashcard,
+                                scopeCards: sessionCards,
+                                deckPoolCards: scopedAllCards,
+                                activeDeck: activeDeck,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _StudyModeLaunchCard(
+                              mode: StudySessionMode.quiz,
+                              enabled: sessionCards.isNotEmpty,
+                              isDark: isDark,
+                              onTap: () => _launchSession(
+                                StudySessionMode.quiz,
+                                scopeCards: sessionCards,
+                                deckPoolCards: scopedAllCards,
+                                activeDeck: activeDeck,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _StudyModeLaunchCard(
+                              mode: StudySessionMode.matching,
+                              enabled: sessionCards.isNotEmpty,
+                              isDark: isDark,
+                              onTap: () => _launchSession(
+                                StudySessionMode.matching,
+                                scopeCards: sessionCards,
+                                deckPoolCards: scopedAllCards,
+                                activeDeck: activeDeck,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _StudyModeLaunchCard(
+                              mode: StudySessionMode.typing,
+                              enabled: sessionCards.isNotEmpty,
+                              isDark: isDark,
+                              onTap: () => _launchSession(
+                                StudySessionMode.typing,
+                                scopeCards: sessionCards,
+                                deckPoolCards: scopedAllCards,
+                                activeDeck: activeDeck,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ],

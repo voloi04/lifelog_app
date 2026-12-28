@@ -97,15 +97,15 @@ const List<_GuideSectionSpec> _kLifeLogGuideSections = <_GuideSectionSpec>[
     icon: Icons.school_rounded,
     color: AppTheme.primaryDeep,
     title: '5. Học tập & Album Từ vựng (Tiếng Đức + Đa chủ đề)',
-    summary: 'Tự tạo cuốn Album từ vựng tiếng Đức, ngoại ngữ khác hoặc mọi chủ đề — ôn bằng Flashcard, Trắc nghiệm 4 đáp án & Nối từ.',
+    summary: 'Tự tạo cuốn Album từ vựng tiếng Đức, ngoại ngữ khác hoặc mọi chủ đề — ôn bằng Flashcard, Trắc nghiệm 4 đáp án, Nối từ, Gõ từ & Nghe rảnh tay.',
     howToUse: [
-      'Tạo Album linh hoạt theo 3 loại: Tiếng Đức (mặc định — hỗ trợ màu mạo từ der/die/das, phím tắt ä ö ü ß, số nhiều/chia động từ, nghĩa Việt + nghĩa Anh), Ngoại ngữ khác (Anh, Nhật, Hàn, Pháp...) và Đa chủ đề (IT, Lịch sử, Công thức, Q&A). Hỗ trợ kéo-thả sắp xếp Album và Ôn gộp nhiều Album cùng lúc.',
-      'Thêm thẻ siêu tốc: Nhập chi tiết từng từ (có nút Lưu & thêm tiếp) hoặc bấm "Dán loạt" dán nhiều dòng dạng "der Apfel | Quả táo | Apple | Danh từ | die Äpfel" để tự tách mạo từ & thêm hàng chục từ trong vài giây.',
-      'Flashcard 3D + Giọng đọc TTS: Chạm lật thẻ, nghe phát âm bản xứ (Đức, Anh, Nhật, Hàn, Pháp, Việt...), đánh giá Chưa nhớ / Hơi quên / Đã nhớ theo lịch ôn SRS nhẹ (1 → 3 → 7 → 14 → 30 ngày).',
-      'Trắc nghiệm 4 đáp án thông minh & Nối từ: Tự động ưu tiên chọn đáp án nhiễu cùng từ loại, tự mượn từ album khác cùng chủ đề khi album có ít hơn 4 từ, kèm chế độ đặc sản đố mạo từ der/die/das cho danh từ tiếng Đức và trò chơi Nối từ chia vòng gọn gàng.',
+      'Tạo Album linh hoạt theo 3 loại: Tiếng Đức (mặc định — chủ đề lá cờ Đức, màu mạo từ der/die/das, phím tắt ä ö ü ß, số nhiều/chia động từ, nghĩa Việt + Anh, câu ví dụ + nghĩa tiếng Việt câu ví dụ), Ngoại ngữ khác (Anh, Nhật, Hàn, Pháp...) và Đa chủ đề (IT, Lịch sử, Công thức, Q&A). Hỗ trợ kéo-thả sắp xếp Album, hiển thị từ từ theo đợt và Ôn gộp nhiều Album.',
+      'Thêm thẻ siêu tốc & Chống trùng thông minh: Nhập chi tiết từng từ (tự cảnh báo nếu từ đã có trong Album để cập nhật hoặc bỏ qua) hoặc bấm "Dán loạt" dán hàng chục dòng dạng "der Apfel | Quả táo | Apple | Danh từ | die Äpfel | Ví dụ | Nghĩa ví dụ" với tùy chọn bỏ qua hoặc gộp từ trùng.',
+      'Chọn số thẻ mỗi phiên (10 / 20 / 30 / Tất cả — ưu tiên từ Chưa nhớ & Hơi quên) và ôn theo 4 chế độ ngẫu nhiên: Flashcard 3D (có nút Tự đọc TTS), Trắc nghiệm 4 đáp án thông minh (+ đố mạo từ der/die/das), Nối từ theo vòng, và Gõ từ (luyện chính tả + chọn der/die/das + phím nhanh ä ö ü ß).',
+      'Nghe rảnh tay & Xuất/Nhập dữ liệu nhẹ: Bấm "Nghe" để tự động phát âm nối tiếp Từ gốc → Nghĩa Việt → Ví dụ; bấm nút Xuất/Nhập trên đầu trang Học tập để sao chép văn bản dạng "|" hoặc xuất/nhập riêng phần Học tập ra tệp .json siêu nhẹ.',
     ],
     dailyExamples: [
-      'Tạo Album "Tiếng Đức A1 · Đồ ăn", dán nhanh 20 từ vựng kèm nghĩa Việt & Anh, sau đó ôn 5 phút Flashcard + 1 lượt Trắc nghiệm Mạo từ der/die/das mỗi tối.',
+      'Chọn phiên 20 thẻ ở Album "Tiếng Đức A1", ôn nhanh 5 phút Flashcard (bật Tự đọc) + Gõ từ mỗi tối, hoặc bật Nghe rảnh tay khi đang đi bộ.',
     ],
   ),
   _GuideSectionSpec(
@@ -279,7 +279,7 @@ class _AppGuideSheetBodyState extends State<_AppGuideSheetBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Hướng dẫn dùng LifeLog v1.5.0',
+                        'Hướng dẫn dùng LifeLog v1.6.0',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,

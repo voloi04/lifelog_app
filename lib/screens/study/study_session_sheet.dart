@@ -10,7 +10,8 @@ import '../../services/device_bridge_service.dart';
 import '../../services/sound_feedback_service.dart';
 import '../../widgets/premium_ui.dart';
 
-/// 3 chế độ ôn tập cốt lõi mang 3 sắc cờ nước Đức: Đen (Flashcard) · Đỏ (Trắc nghiệm) · Vàng kim (Nối từ).
+/// 4 chế độ ôn tập cốt lõi mang sắc cờ nước Đức + Xanh lục luyện viết:
+/// Đen (Flashcard) · Đỏ (Trắc nghiệm) · Vàng kim (Nối từ) · Xanh lục (Gõ từ).
 enum StudySessionMode {
   flashcard(
     'Flashcard',
@@ -29,6 +30,12 @@ enum StudySessionMode {
     'Ghép cặp phản xạ nhanh',
     Icons.extension_rounded,
     Color(0xFFCA8A04),
+  ),
+  typing(
+    'Gõ từ',
+    'Chính tả & der/die/das',
+    Icons.keyboard_rounded,
+    Color(0xFF15803D),
   );
 
   const StudySessionMode(this.label, this.subtitle, this.icon, this.color);
@@ -122,6 +129,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   int _flashIndex = 0;
   bool _flashFlipped = false;
   bool _flashReverse = false;
+  bool _autoPlayTts = false;
   int _flashGood = 0;
   int _flashHard = 0;
   int _flashForgot = 0;
@@ -159,6 +167,22 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   Timer? _mismatchClearTimer;
   bool _matchFinished = false;
 
+  // --- Typing state ---
+  final TextEditingController _typingCtrl = TextEditingController();
+  final FocusNode _typingFocus = FocusNode();
+  List<StudyCardModel> _typingQueue = const [];
+  int _typingIndex = 0;
+  String? _typingPickedArticle;
+  bool _typingHintShown = false;
+  StudyTypingEvaluation? _typingEvaluation;
+  int _typingCorrect = 0;
+  int _typingWrong = 0;
+  int _typingCombo = 0;
+  int _typingBestCombo = 0;
+  final Set<String> _typingRecordedIds = <String>{};
+  final Set<String> _typingRetriedIds = <String>{};
+  bool _typingFinished = false;
+
   @override
   void initState() {
     super.initState();
@@ -173,6 +197,8 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   void dispose() {
     _matchTimer?.cancel();
     _mismatchClearTimer?.cancel();
+    _typingCtrl.dispose();
+    _typingFocus.dispose();
     DeviceBridgeService.instance.stopSpeaking();
     super.dispose();
   }
@@ -227,8 +253,10 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   void _switchMode(StudySessionMode next) {
     if (_mode == next) return;
     HapticFeedback.selectionClick();
+    FocusManager.instance.primaryFocus?.unfocus();
     _matchTimer?.cancel();
     _mismatchClearTimer?.cancel();
+    DeviceBridgeService.instance.stopSpeaking();
     setState(() {
       _mode = next;
       _initModeState(next);
@@ -246,12 +274,35 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
       case StudySessionMode.matching:
         _startMatching(useEnglish: _matchUseEnglish);
         break;
+      case StudySessionMode.typing:
+        _startTyping(_currentTargets, shuffle: true);
+        break;
     }
   }
 
   // ===========================================================================
-  // 1. LOGIC FLASHCARD (LUÔN XÁO TRỘN NGẪU NHIÊN MỖI PHIÊN)
+  // 1. LOGIC FLASHCARD (LUÔN XÁO TRỘN NGẪU NHIÊN + TỰ ĐỌC TTS)
   // ===========================================================================
+
+  void _triggerAutoSpeakCurrentFlashcard({required bool flipped}) {
+    if (!_autoPlayTts || _flashFinished || _flashIndex >= _flashQueue.length) {
+      return;
+    }
+    final card = _liveCard(_flashQueue[_flashIndex]);
+    if (!flipped) {
+      if (!_flashReverse) {
+        _speak(card.spokenFront);
+      } else {
+        _speak(card.meaningVi, languageTag: 'vi-VN');
+      }
+    } else {
+      if (_flashReverse) {
+        _speak(card.spokenFront);
+      } else if (card.trimmedExample.isNotEmpty) {
+        _speak(card.trimmedExample);
+      }
+    }
+  }
 
   void _startFlashcards(
     List<StudyCardModel> source, {
@@ -269,6 +320,13 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
     _flashForgot = 0;
     _flashForgotIds.clear();
     _flashFinished = list.isEmpty;
+    if (_autoPlayTts && !_flashFinished) {
+      Future<void>.delayed(const Duration(milliseconds: 120), () {
+        if (mounted && _mode == StudySessionMode.flashcard) {
+          _triggerAutoSpeakCurrentFlashcard(flipped: false);
+        }
+      });
+    }
   }
 
   Future<void> _rateFlashcard(StudyReviewRating rating) async {
@@ -312,6 +370,9 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
         _flashIndex++;
       }
     });
+    if (!_flashFinished && _autoPlayTts) {
+      _triggerAutoSpeakCurrentFlashcard(flipped: false);
+    }
   }
 
   // ===========================================================================
@@ -516,6 +577,130 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   }
 
   // ===========================================================================
+  // 4. LOGIC GÕ TỪ (TYPING RECALL + CHỌN MẠO TỪ DER / DIE / DAS)
+  // ===========================================================================
+
+  void _startTyping(List<StudyCardModel> source, {bool shuffle = true}) {
+    final list = List<StudyCardModel>.from(source);
+    if (shuffle && list.length > 1) {
+      list.shuffle(math.Random());
+    }
+    _typingCtrl.clear();
+    _typingQueue = list;
+    _typingIndex = 0;
+    _typingPickedArticle = null;
+    _typingHintShown = false;
+    _typingEvaluation = null;
+    _typingCorrect = 0;
+    _typingWrong = 0;
+    _typingCombo = 0;
+    _typingBestCombo = 0;
+    _typingRecordedIds.clear();
+    _typingRetriedIds.clear();
+    _typingFinished = list.isEmpty;
+  }
+
+  void _insertTypingUmlaut(String ch) {
+    final text = _typingCtrl.text;
+    final sel = _typingCtrl.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final nextText = text.replaceRange(start, end, ch);
+    _typingCtrl.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + ch.length),
+    );
+    _typingFocus.requestFocus();
+  }
+
+  String _buildTypingHintText(StudyCardModel card) {
+    final word = card.germanArticle != null
+        ? card.plainFrontWithoutArticle
+        : card.front.trim();
+    if (word.isEmpty) return '';
+    final words = word.split(RegExp(r'\s+'));
+    return words.map((w) {
+      if (w.length <= 2) return w[0];
+      return '${w[0]}${'_' * math.min(w.length - 1, 5)} (${w.length})';
+    }).join(' ');
+  }
+
+  Future<void> _submitTypingAnswer({bool giveUp = false}) async {
+    if (_typingEvaluation != null || _typingIndex >= _typingQueue.length) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final card = _liveCard(_typingQueue[_typingIndex]);
+    final needsArticle = card.germanArticle != null &&
+        card.germanArticle!.isSingularGender;
+
+    final eval = giveUp
+        ? StudyTypingEvaluation(
+            isCorrect: false,
+            isExactMatch: false,
+            articleMismatch: needsArticle,
+            wordMismatch: true,
+            capitalizationNotice: false,
+            expectedDisplay: card.displayFront,
+          )
+        : StudyTypingEvaluator.evaluate(
+            card: card,
+            typedWord: _typingCtrl.text,
+            pickedArticle: _typingPickedArticle,
+            requireArticle: needsArticle,
+          );
+
+    final firstTime = _typingRecordedIds.add(card.id);
+    setState(() {
+      _typingEvaluation = eval;
+      if (eval.isCorrect) {
+        _typingCorrect++;
+        _typingCombo++;
+        if (_typingCombo > _typingBestCombo) _typingBestCombo = _typingCombo;
+      } else {
+        _typingWrong++;
+        _typingCombo = 0;
+        if (_typingRetriedIds.add(card.id)) {
+          _typingQueue = <StudyCardModel>[..._typingQueue, card];
+        }
+      }
+    });
+
+    if (eval.isCorrect) {
+      SoundFeedbackService.instance.playTing();
+    } else {
+      HapticFeedback.mediumImpact();
+    }
+
+    if (firstTime) {
+      await _recordReview(
+        card,
+        eval.isCorrect
+            ? (_typingHintShown
+                ? StudyReviewRating.hard
+                : StudyReviewRating.good)
+            : StudyReviewRating.forgot,
+      );
+    }
+  }
+
+  void _nextTypingCard() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _typingCtrl.clear();
+      _typingPickedArticle = null;
+      _typingHintShown = false;
+      _typingEvaluation = null;
+      if (_typingIndex + 1 >= _typingQueue.length) {
+        _typingFinished = true;
+        SoundFeedbackService.instance.playLevelUp();
+      } else {
+        _typingIndex++;
+      }
+    });
+  }
+
+  // ===========================================================================
   // UI BUILD
   // ===========================================================================
 
@@ -595,13 +780,13 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
               ],
             ),
           ),
-          // Thanh chuyển đổi tức thì giữa Flashcard / Trắc nghiệm / Nối từ
+          // Thanh chuyển đổi tức thì giữa 4 chế độ: Flashcard / Trắc nghiệm / Nối từ / Gõ từ
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
             child: Row(
               children: [
                 for (int i = 0; i < StudySessionMode.values.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 7),
+                  if (i > 0) const SizedBox(width: 5),
                   Expanded(
                     child: _ModeSwitchPill(
                       mode: StudySessionMode.values[i],
@@ -620,6 +805,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
               StudySessionMode.flashcard => _buildFlashcardBody(isDark),
               StudySessionMode.quiz => _buildQuizBody(isDark),
               StudySessionMode.matching => _buildMatchingBody(isDark),
+              StudySessionMode.typing => _buildTypingBody(isDark),
             },
           ),
         ],
@@ -682,7 +868,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Thanh tiến độ + Đảo chiều + Xáo trộn
+          // Thanh tiến độ + Tự đọc TTS + Đảo chiều + Xáo trộn
           Row(
             children: [
               Text(
@@ -693,7 +879,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                   color: flashColor,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(99),
@@ -706,7 +892,71 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              // Nút bật/tắt Tự đọc TTS khi mở thẻ mới / lật xem ví dụ
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  final next = !_autoPlayTts;
+                  setState(() => _autoPlayTts = next);
+                  if (next) {
+                    _triggerAutoSpeakCurrentFlashcard(flipped: _flashFlipped);
+                  } else {
+                    DeviceBridgeService.instance.stopSpeaking();
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _autoPlayTts
+                        ? const Color(0xFFDC2626)
+                            .withValues(alpha: isDark ? 0.28 : 0.14)
+                        : (isDark
+                            ? const Color(0xFF1F2630)
+                            : const Color(0xFFF1F5F9)),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _autoPlayTts
+                          ? const Color(0xFFDC2626)
+                          : (isDark
+                              ? const Color(0xFF334155)
+                              : const Color(0xFFCBD5E1)),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _autoPlayTts
+                            ? Icons.volume_up_rounded
+                            : Icons.volume_off_rounded,
+                        size: 13.5,
+                        color: _autoPlayTts
+                            ? const Color(0xFFDC2626)
+                            : Colors.grey.shade500,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Tự đọc',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: _autoPlayTts
+                              ? const Color(0xFFDC2626)
+                              : (isDark
+                                  ? Colors.grey.shade300
+                                  : Colors.grey.shade700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
               InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () {
@@ -715,10 +965,13 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                     _flashReverse = !_flashReverse;
                     _flashFlipped = false;
                   });
+                  if (_autoPlayTts) {
+                    _triggerAutoSpeakCurrentFlashcard(flipped: false);
+                  }
                 },
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: 7,
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
@@ -741,14 +994,14 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
                     children: [
                       Icon(
                         Icons.swap_horiz_rounded,
-                        size: 14,
+                        size: 13.5,
                         color: flashColor,
                       ),
-                      const SizedBox(width: 3),
+                      const SizedBox(width: 2),
                       Text(
-                        _flashReverse ? 'Nghĩa → Từ' : 'Từ → Nghĩa',
+                        _flashReverse ? 'Nghĩa→Từ' : 'Từ→Nghĩa',
                         style: const TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 10,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -759,13 +1012,14 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
               IconButton(
                 tooltip: 'Xáo trộn thẻ',
                 visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 onPressed: () {
                   HapticFeedback.selectionClick();
                   setState(
                     () => _startFlashcards(_currentTargets, shuffle: true),
                   );
                 },
-                icon: const Icon(Icons.shuffle_rounded, size: 19),
+                icon: const Icon(Icons.shuffle_rounded, size: 18),
               ),
             ],
           ),
@@ -776,7 +1030,11 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
             child: GestureDetector(
               onTap: () {
                 HapticFeedback.selectionClick();
-                setState(() => _flashFlipped = !_flashFlipped);
+                final nextFlipped = !_flashFlipped;
+                setState(() => _flashFlipped = nextFlipped);
+                if (_autoPlayTts) {
+                  _triggerAutoSpeakCurrentFlashcard(flipped: nextFlipped);
+                }
               },
               child: TweenAnimationBuilder<double>(
                 tween: Tween<double>(begin: 0, end: _flashFlipped ? 1 : 0),
@@ -820,6 +1078,9 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
               onTap: () {
                 HapticFeedback.selectionClick();
                 setState(() => _flashFlipped = true);
+                if (_autoPlayTts) {
+                  _triggerAutoSpeakCurrentFlashcard(flipped: true);
+                }
               },
               child: Container(
                 height: 52,
@@ -2174,6 +2435,587 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   }
 
   // ---------------------------------------------------------------------------
+  // BODY 4: GÕ TỪ (TYPING RECALL + CHỌN MẠO TỪ DER / DIE / DAS)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildTypingBody(bool isDark) {
+    if (_typingQueue.isEmpty) {
+      return _buildEmptyModePlaceholder(
+        icon: Icons.keyboard_rounded,
+        color: StudySessionMode.typing.color,
+        title: 'Chưa có thẻ nào để luyện Gõ từ',
+        message: 'Hãy thêm ít nhất 1 từ vựng vào Album rồi thử thách trí nhớ chủ động.',
+      );
+    }
+
+    if (_typingFinished) {
+      final total = _typingCorrect + _typingWrong;
+      final acc = total > 0 ? ((_typingCorrect / total) * 100).round() : 0;
+      return _buildSummaryView(
+        isDark: isDark,
+        color: StudySessionMode.typing.color,
+        title: 'Hoàn thành luyện Gõ từ!',
+        subtitle:
+            'Chính xác $acc% · Chuỗi đúng dài nhất $_typingBestCombo thẻ.',
+        stats: [
+          _SummaryStat('Đúng', '$_typingCorrect', StudyReviewRating.good.color),
+          _SummaryStat('Sai', '$_typingWrong', StudyReviewRating.forgot.color),
+          _SummaryStat(
+            'Combo Max',
+            'x$_typingBestCombo',
+            StudyReviewRating.hard.color,
+          ),
+        ],
+        primaryActionLabel: 'Gõ lại lượt mới',
+        onPrimaryAction: () =>
+            setState(() => _startTyping(_currentTargets, shuffle: true)),
+      );
+    }
+
+    final card = _liveCard(_typingQueue[_typingIndex]);
+    final eval = _typingEvaluation;
+    final answered = eval != null;
+    final needsArticle =
+        card.germanArticle != null && card.germanArticle!.isSingularGender;
+    final isGermanMode =
+        widget.primaryDeckType == StudyDeckType.german || card.germanArticle != null;
+    final progress = (_typingIndex + 1) / _typingQueue.length;
+    final isRetry = _typingRetriedIds.contains(card.id) &&
+        _typingQueue.take(_typingIndex).any((prev) => prev.id == card.id);
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + bottomInset),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Tiến độ + Combo + Xáo trộn
+          Row(
+            children: [
+              Text(
+                'Thẻ ${_typingIndex + 1}/${_typingQueue.length}',
+                style: AppTheme.monoStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: StudySessionMode.typing.color,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 6,
+                    backgroundColor: StudySessionMode.typing.color
+                        .withValues(alpha: isDark ? 0.22 : 0.14),
+                    valueColor: AlwaysStoppedAnimation(
+                      StudySessionMode.typing.color,
+                    ),
+                  ),
+                ),
+              ),
+              if (_typingCombo >= 2) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.amberGradient,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    'Combo x$_typingCombo',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+              IconButton(
+                tooltip: 'Xáo trộn thẻ',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _startTyping(_currentTargets, shuffle: true));
+                },
+                icon: const Icon(Icons.shuffle_rounded, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Khung đề bài (Nghĩa Việt + gợi ý EN / Từ loại)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              color: isDark
+                  ? const Color(0xFF1D1E24)
+                  : const Color(0xFFF4F4F5),
+              border: Border.all(
+                color: StudySessionMode.typing.color
+                    .withValues(alpha: isDark ? 0.48 : 0.32),
+              ),
+            ),
+            child: Column(
+              children: [
+                if (isRetry)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: StudyReviewRating.forgot.color
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      'Gõ lại từ vừa sai',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: StudyReviewRating.forgot.color,
+                      ),
+                    ),
+                  ),
+                Text(
+                  needsArticle
+                      ? 'Chọn mạo từ (der/die/das) & gõ từ tiếng Đức:'
+                      : 'Gõ lại từ vựng / khái niệm đúng:',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.grey.shade500,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  card.meaningVi,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: card.meaningVi.length > 48 ? 17 : 22,
+                    fontWeight: FontWeight.w900,
+                    height: 1.25,
+                  ),
+                ),
+                if (card.hasMeaningEn || card.trimmedPartOfSpeech.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (card.trimmedPartOfSpeech.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF27272A)
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            card.trimmedPartOfSpeech,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      if (card.hasMeaningEn)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFCA8A04)
+                                .withValues(alpha: isDark ? 0.24 : 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'EN: ${card.trimmedMeaningEn}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFFCA8A04),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (!answered) ...[
+                  const SizedBox(height: 8),
+                  if (_typingHintShown)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCA8A04)
+                            .withValues(alpha: isDark ? 0.24 : 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Gợi ý: ${_buildTypingHintText(card)}',
+                        style: AppTheme.monoStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFFCA8A04),
+                        ),
+                      ),
+                    )
+                  else
+                    TextButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _typingHintShown = true);
+                      },
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.lightbulb_outline_rounded, size: 16),
+                      label: const Text(
+                        'Gợi ý chữ cái đầu',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Chọn mạo từ der / die / das nếu là danh từ tiếng Đức
+          if (needsArticle) ...[
+            Row(
+              children: [
+                for (final art in const [
+                  GermanArticle.der,
+                  GermanArticle.die,
+                  GermanArticle.das,
+                ]) ...[
+                  if (art != GermanArticle.der) const SizedBox(width: 8),
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(13),
+                      onTap: answered
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _typingPickedArticle =
+                                    _typingPickedArticle == art.value
+                                        ? null
+                                        : art.value;
+                              });
+                            },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        decoration: BoxDecoration(
+                          color: _typingPickedArticle == art.value
+                              ? art.color
+                              : art.color.withValues(
+                                  alpha: isDark ? 0.16 : 0.08,
+                                ),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: art.color,
+                            width:
+                                _typingPickedArticle == art.value ? 2 : 1.1,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          art.badgeText,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: _typingPickedArticle == art.value
+                                ? Colors.white
+                                : art.color,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Ô gõ từ
+          TextField(
+            controller: _typingCtrl,
+            focusNode: _typingFocus,
+            enabled: !answered,
+            maxLength: 240,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submitTypingAnswer(),
+            decoration: InputDecoration(
+              labelText: needsArticle
+                  ? 'Gõ danh từ tiếng Đức (không cần gõ lại der/die/das)'
+                  : 'Gõ đáp án của bạn...',
+              hintText: isGermanMode ? 'VD: Apfel, verstehen...' : 'Nhập đáp án...',
+              counterText: '',
+              suffixIcon: !answered && _typingCtrl.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Xóa',
+                      onPressed: () {
+                        _typingCtrl.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    )
+                  : null,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+
+          // Phím nhanh ä ö ü ß Ä Ö Ü cho tiếng Đức
+          if (isGermanMode && !answered) ...[
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final ch in const ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'])
+                  InkWell(
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _insertTypingUmlaut(ch);
+                    },
+                    child: Container(
+                      width: 34,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: StudySessionMode.typing.color
+                            .withValues(alpha: isDark ? 0.22 : 0.11),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: StudySessionMode.typing.color
+                              .withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        ch,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                          color: isDark
+                              ? Colors.white
+                              : StudySessionMode.typing.color,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+
+          if (!answered)
+            Row(
+              children: [
+                OutlinedButton(
+                  onPressed: () => _submitTypingAnswer(giveUp: true),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Xem đáp án',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _typingCtrl.text.trim().isEmpty
+                        ? null
+                        : () => _submitTypingAnswer(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: StudySessionMode.typing.color,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.check_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      'Kiểm tra',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            // Hộp phản hồi sau khi chấm điểm
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                color: (eval.isCorrect
+                        ? StudyReviewRating.good.color
+                        : StudyReviewRating.forgot.color)
+                    .withValues(alpha: isDark ? 0.18 : 0.09),
+                border: Border.all(
+                  color: (eval.isCorrect
+                          ? StudyReviewRating.good.color
+                          : StudyReviewRating.forgot.color)
+                      .withValues(alpha: 0.48),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        eval.isCorrect
+                            ? Icons.check_circle_rounded
+                            : Icons.cancel_rounded,
+                        size: 19,
+                        color: eval.isCorrect
+                            ? StudyReviewRating.good.color
+                            : StudyReviewRating.forgot.color,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          eval.isCorrect
+                              ? (eval.capitalizationNotice
+                                  ? 'Chính xác! (Lưu ý viết hoa danh từ)'
+                                  : 'Chính xác tuyệt đối!')
+                              : (eval.articleMismatch && !eval.wordMismatch
+                                  ? 'Đúng từ nhưng sai mạo từ!'
+                                  : 'Chưa chính xác · Đáp án chuẩn:'),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: eval.isCorrect
+                                ? StudyReviewRating.good.color
+                                : StudyReviewRating.forgot.color,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Nghe phát âm',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _speak(card.spokenFront),
+                        icon: const Icon(Icons.volume_up_rounded, size: 19),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${eval.expectedDisplay} — ${card.meaningVi}',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  if (card.trimmedExtraForms.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        'Bổ sung: ${card.trimmedExtraForms}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade500,
+                        ),
+                      ),
+                    ),
+                  if (card.trimmedExample.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      '“${card.trimmedExample}”',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (card.trimmedExampleVi.isNotEmpty)
+                      Text(
+                        '→ ${card.trimmedExampleVi}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? Colors.grey.shade300
+                              : const Color(0xFF475569),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            BouncyTap(
+              onTap: _nextTypingCard,
+              child: Container(
+                height: 50,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF15803D), Color(0xFF16A34A)],
+                  ),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  _typingIndex + 1 >= _typingQueue.length
+                      ? 'Xem tổng kết'
+                      : 'Thẻ tiếp theo →',
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // SHARED SUMMARY & EMPTY VIEWS
   // ---------------------------------------------------------------------------
 
@@ -2433,14 +3275,14 @@ class _ModeSwitchPill extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
         decoration: BoxDecoration(
           color: active
               ? effectiveAccent.withValues(alpha: isDark ? 0.22 : 0.12)
               : (isDark
                   ? const Color(0xFF1F2026)
                   : const Color(0xFFF4F4F5)),
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: active
                 ? effectiveAccent
@@ -2455,17 +3297,17 @@ class _ModeSwitchPill extends StatelessWidget {
           children: [
             Icon(
               mode.icon,
-              size: 15,
+              size: 13.5,
               color: active ? effectiveAccent : Colors.grey.shade500,
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 3),
             Flexible(
               child: Text(
                 mode.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 10.5,
                   fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                   color: active
                       ? (isDark ? Colors.white : effectiveAccent)
@@ -2646,6 +3488,634 @@ class _MatchTileWidget extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// CHẾ ĐỘ NGHE RẢNH TAY (HANDS-FREE LISTENING PLAYER — ĐỌC TỪ → NGHĨA → VÍ DỤ)
+// =============================================================================
+
+/// Mở trình phát Nghe rảnh tay: tự động đọc nối tiếp Từ gốc → Nghĩa Việt → Câu ví dụ
+/// cho danh sách thẻ đã chọn (rất hợp khi đi bộ, rửa chén hoặc trước khi ngủ).
+Future<void> showStudyHandsFreeListeningSheet({
+  required BuildContext context,
+  required String sessionTitle,
+  required String ttsLanguageTag,
+  required List<StudyCardModel> cards,
+  Future<bool> Function(String text, String languageTag)? onSpeak,
+}) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  HapticFeedback.selectionClick();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => _StudyHandsFreeSheet(
+      sessionTitle: sessionTitle,
+      ttsLanguageTag: ttsLanguageTag,
+      cards: cards,
+      onSpeak: onSpeak,
+    ),
+  );
+}
+
+class _StudyHandsFreeSheet extends StatefulWidget {
+  const _StudyHandsFreeSheet({
+    required this.sessionTitle,
+    required this.ttsLanguageTag,
+    required this.cards,
+    this.onSpeak,
+  });
+
+  final String sessionTitle;
+  final String ttsLanguageTag;
+  final List<StudyCardModel> cards;
+  final Future<bool> Function(String text, String languageTag)? onSpeak;
+
+  @override
+  State<_StudyHandsFreeSheet> createState() => _StudyHandsFreeSheetState();
+}
+
+class _StudyHandsFreeSheetState extends State<_StudyHandsFreeSheet> {
+  late List<StudyCardModel> _queue;
+  int _index = 0;
+  bool _isPlaying = false;
+  bool _repeatAll = true;
+  bool _speakMeaningVi = true;
+  bool _speakExample = true;
+  int _pauseMs = 2400; // 1600 (Nhanh), 2400 (Vừa), 3800 (Chậm)
+  String _stageLabel = 'Sẵn sàng phát âm tự động';
+  int _generation = 0;
+  Timer? _stepTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _queue = List<StudyCardModel>.from(widget.cards)..shuffle(math.Random());
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _stepTimer?.cancel();
+    DeviceBridgeService.instance.stopSpeaking();
+    super.dispose();
+  }
+
+  Future<void> _speakChunk(String text, String tag) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    if (widget.onSpeak != null) {
+      await widget.onSpeak!(clean, tag);
+      return;
+    }
+    await DeviceBridgeService.instance.speakText(
+      clean,
+      speechRate: tag.startsWith('de') ? 0.86 : 0.92,
+      languageTag: tag,
+    );
+  }
+
+  int _estimateSpeakMs(String text) {
+    // Ước lượng thời lượng đọc dựa theo độ dài chuỗi + khoảng nghỉ cho người nghe nhẩm theo
+    final base = (text.trim().length * 72).clamp(1100, 6200);
+    return base + _pauseMs;
+  }
+
+  void _stopPlayback({String? status}) {
+    _generation++;
+    _stepTimer?.cancel();
+    DeviceBridgeService.instance.stopSpeaking();
+    if (mounted) {
+      setState(() {
+        _isPlaying = false;
+        _stageLabel = status ?? 'Đã tạm dừng';
+      });
+    }
+  }
+
+  void _startOrResume() {
+    if (_queue.isEmpty) return;
+    _generation++;
+    _stepTimer?.cancel();
+    setState(() => _isPlaying = true);
+    _playCardSequence(_generation);
+  }
+
+  void _playCardSequence(int gen) {
+    if (!mounted || !_isPlaying || gen != _generation || _queue.isEmpty) return;
+    final card = _queue[_index];
+
+    // Bước 1: Đọc từ gốc theo ngôn ngữ Album (VD: de-DE)
+    final langCode = widget.ttsLanguageTag.split('-').first.toUpperCase();
+    setState(() => _stageLabel = 'Đang đọc từ gốc ($langCode)...');
+    _speakChunk(card.spokenFront, widget.ttsLanguageTag);
+
+    _stepTimer = Timer(
+      Duration(milliseconds: _estimateSpeakMs(card.spokenFront)),
+      () {
+        if (!mounted || !_isPlaying || gen != _generation) return;
+        _playMeaningStep(gen, card);
+      },
+    );
+  }
+
+  void _playMeaningStep(int gen, StudyCardModel card) {
+    if (_speakMeaningVi && card.meaningVi.trim().isNotEmpty) {
+      setState(() => _stageLabel = 'Đang đọc nghĩa tiếng Việt...');
+      _speakChunk(card.meaningVi, 'vi-VN');
+      _stepTimer = Timer(
+        Duration(milliseconds: _estimateSpeakMs(card.meaningVi)),
+        () {
+          if (!mounted || !_isPlaying || gen != _generation) return;
+          _playExampleStep(gen, card);
+        },
+      );
+    } else {
+      _playExampleStep(gen, card);
+    }
+  }
+
+  void _playExampleStep(int gen, StudyCardModel card) {
+    if (_speakExample && card.trimmedExample.isNotEmpty) {
+      setState(() => _stageLabel = 'Đang đọc câu ví dụ...');
+      _speakChunk(card.trimmedExample, widget.ttsLanguageTag);
+      _stepTimer = Timer(
+        Duration(milliseconds: _estimateSpeakMs(card.trimmedExample)),
+        () {
+          if (!mounted || !_isPlaying || gen != _generation) return;
+          _advanceToNextCard(gen);
+        },
+      );
+    } else {
+      _advanceToNextCard(gen);
+    }
+  }
+
+  void _advanceToNextCard(int gen) {
+    if (!mounted || !_isPlaying || gen != _generation) return;
+    if (_index + 1 < _queue.length) {
+      setState(() => _index++);
+      _playCardSequence(gen);
+    } else if (_repeatAll) {
+      setState(() {
+        _queue = List<StudyCardModel>.from(_queue)..shuffle(math.Random());
+        _index = 0;
+      });
+      _playCardSequence(gen);
+    } else {
+      _stopPlayback(status: 'Đã phát hết ${_queue.length} thẻ');
+    }
+  }
+
+  void _jumpBy(int delta) {
+    if (_queue.isEmpty) return;
+    HapticFeedback.selectionClick();
+    final nextIdx = (_index + delta) % _queue.length;
+    final resolved = nextIdx < 0 ? _queue.length - 1 : nextIdx;
+    _generation++;
+    _stepTimer?.cancel();
+    DeviceBridgeService.instance.stopSpeaking();
+    setState(() => _index = resolved);
+    if (_isPlaying) {
+      _playCardSequence(_generation);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final card = _queue.isNotEmpty ? _queue[_index] : null;
+    final art = card?.germanArticle;
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.88,
+      ),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 42,
+            height: 4.5,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade400.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+          // Tiêu đề
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF18181B),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: const Color(0xFFFACC15).withValues(alpha: 0.65),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.headphones_rounded,
+                    color: Color(0xFFFACC15),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Nghe rảnh tay',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      Text(
+                        '${widget.sessionTitle} · ${_queue.length} thẻ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Đóng',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (card != null) ...[
+                    Row(
+                      children: [
+                        Text(
+                          'Thẻ ${_index + 1}/${_queue.length}',
+                          style: AppTheme.monoStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFFDC2626),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: (_index + 1) / _queue.length,
+                              minHeight: 5,
+                              backgroundColor: const Color(0xFFDC2626)
+                                  .withValues(alpha: 0.14),
+                              valueColor: const AlwaysStoppedAnimation(
+                                Color(0xFFDC2626),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Thẻ đang phát âm
+                    Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        color: isDark
+                            ? const Color(0xFF1A1A1F)
+                            : const Color(0xFFFAFAFA),
+                        border: Border.all(
+                          color: _isPlaying
+                              ? const Color(0xFFDC2626).withValues(alpha: 0.6)
+                              : (isDark
+                                  ? const Color(0xFF3F3F46)
+                                  : const Color(0xFFD4D4D8)),
+                          width: _isPlaying ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          const Row(
+                            children: [
+                              Expanded(
+                                child: SizedBox(
+                                  height: 3.5,
+                                  child: ColoredBox(color: Color(0xFF18181B)),
+                                ),
+                              ),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 3.5,
+                                  child: ColoredBox(color: Color(0xFFDC2626)),
+                                ),
+                              ),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 3.5,
+                                  child: ColoredBox(color: Color(0xFFEAB308)),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (_isPlaying
+                                            ? const Color(0xFFDC2626)
+                                            : const Color(0xFF52525B))
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    _stageLabel,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: _isPlaying
+                                          ? const Color(0xFFDC2626)
+                                          : Colors.grey.shade500,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                if (art != null) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: art.color.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: Text(
+                                      '${art.badgeText} · ${art.meaningLabel}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: art.color,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                Text(
+                                  art != null
+                                      ? card.plainFrontWithoutArticle
+                                      : card.displayFront,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  card.meaningVi,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? Colors.grey.shade200
+                                        : const Color(0xFF27272A),
+                                  ),
+                                ),
+                                if (card.hasMeaningEn) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'EN: ${card.trimmedMeaningEn}',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFCA8A04),
+                                    ),
+                                  ),
+                                ],
+                                if (card.trimmedExample.isNotEmpty) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    '“${card.trimmedExample}”',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontStyle: FontStyle.italic,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (card.trimmedExampleVi.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Text(
+                                        '→ ${card.trimmedExampleVi}',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: Colors.grey.shade500,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Hàng điều khiển phát nhạc: Lặp · Lùi · Phát/Tạm dừng · Tiếp · Trộn
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: _repeatAll
+                              ? 'Đang bật lặp lại danh sách'
+                              : 'Bật lặp lại danh sách',
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _repeatAll = !_repeatAll);
+                          },
+                          icon: Icon(
+                            Icons.repeat_rounded,
+                            color: _repeatAll
+                                ? const Color(0xFFCA8A04)
+                                : Colors.grey.shade500,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton.filledTonal(
+                          tooltip: 'Thẻ trước',
+                          onPressed: () => _jumpBy(-1),
+                          icon: const Icon(Icons.skip_previous_rounded),
+                        ),
+                        const SizedBox(width: 12),
+                        BouncyTap(
+                          onTap: () {
+                            HapticFeedback.mediumImpact();
+                            if (_isPlaying) {
+                              _stopPlayback();
+                            } else {
+                              _startOrResume();
+                            }
+                          },
+                          child: Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFDC2626)
+                                      .withValues(alpha: 0.35),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              _isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 34,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        IconButton.filledTonal(
+                          tooltip: 'Thẻ tiếp theo',
+                          onPressed: () => _jumpBy(1),
+                          icon: const Icon(Icons.skip_next_rounded),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Xáo trộn thứ tự',
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            final wasPlaying = _isPlaying;
+                            _stopPlayback(status: 'Đã xáo trộn lại danh sách');
+                            setState(() {
+                              _queue = List<StudyCardModel>.from(_queue)
+                                ..shuffle(math.Random());
+                              _index = 0;
+                            });
+                            if (wasPlaying) _startOrResume();
+                          },
+                          icon: const Icon(Icons.shuffle_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Tùy chọn nhịp nghỉ & nội dung đọc
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        FilterChip(
+                          label: const Text(
+                            'Đọc nghĩa Việt',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          selected: _speakMeaningVi,
+                          onSelected: (v) =>
+                              setState(() => _speakMeaningVi = v),
+                        ),
+                        FilterChip(
+                          label: const Text(
+                            'Đọc câu ví dụ',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          selected: _speakExample,
+                          onSelected: (v) => setState(() => _speakExample = v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'Nhịp nghỉ:',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        for (final opt in const [
+                          (ms: 1600, label: 'Nhanh'),
+                          (ms: 2400, label: 'Vừa'),
+                          (ms: 3800, label: 'Chậm'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(
+                                opt.label,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              selected: _pauseMs == opt.ms,
+                              onSelected: (_) =>
+                                  setState(() => _pauseMs = opt.ms),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

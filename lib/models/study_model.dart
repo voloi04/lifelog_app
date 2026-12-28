@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -1109,5 +1110,524 @@ class StudyBulkImportParser {
     }
 
     return StudyBulkParseResult(drafts: drafts, skippedLines: skipped);
+  }
+}
+
+// =============================================================================
+// BỘ CHỌN MẪU PHIÊN HỌC THÔNG MINH (10 / 20 / 30 / TẤT CẢ — ƯU TIÊN TỪ CHƯA THUỘC)
+// =============================================================================
+
+class StudySessionSampler {
+  StudySessionSampler._();
+
+  /// Các mốc số thẻ mỗi phiên học (`null` = Tất cả thẻ trong phạm vi).
+  static const List<int?> kSizeOptions = <int?>[10, 20, 30, null];
+
+  /// Chọn ngẫu nhiên [limit] thẻ từ [cards] nhưng ưu tiên mạnh thẻ còn yếu:
+  /// `Chưa nhớ → Hơi quên → Mới / Đến hạn → Đã thuộc`, sau đó xáo trộn hoàn toàn thứ tự phiên.
+  static List<StudyCardModel> pickCards({
+    required List<StudyCardModel> cards,
+    required int? limit,
+    DateTime? now,
+    Random? random,
+  }) {
+    if (cards.isEmpty) return const <StudyCardModel>[];
+    final rng = random ?? Random();
+    if (limit == null || limit <= 0 || limit >= cards.length) {
+      return List<StudyCardModel>.from(cards)..shuffle(rng);
+    }
+
+    final ref = now ?? DateTime.now();
+    final forgot = <StudyCardModel>[];
+    final hard = <StudyCardModel>[];
+    final dueOrFresh = <StudyCardModel>[];
+    final known = <StudyCardModel>[];
+
+    for (final c in cards) {
+      if (c.isForgot) {
+        forgot.add(c);
+      } else if (c.isHard) {
+        hard.add(c);
+      } else if (!c.isKnown || c.reviewCount == 0 || c.isDueForReview(ref)) {
+        dueOrFresh.add(c);
+      } else {
+        known.add(c);
+      }
+    }
+
+    forgot.shuffle(rng);
+    hard.shuffle(rng);
+    dueOrFresh.shuffle(rng);
+    known.shuffle(rng);
+
+    final orderedPool = <StudyCardModel>[
+      ...forgot,
+      ...hard,
+      ...dueOrFresh,
+      ...known,
+    ];
+    final picked = orderedPool.take(limit).toList()..shuffle(rng);
+    return picked;
+  }
+}
+
+// =============================================================================
+// BỘ PHÁT HIỆN TỪ TRÙNG TRONG ALBUM (SINGLE + BULK PASTE)
+// =============================================================================
+
+class StudyBulkDuplicatePartition {
+  const StudyBulkDuplicatePartition({
+    required this.uniqueDrafts,
+    required this.duplicatesWithExisting,
+    required this.internalDuplicateCount,
+  });
+
+  final List<StudyBulkCardDraft> uniqueDrafts;
+  final List<({StudyBulkCardDraft draft, StudyCardModel existing})>
+      duplicatesWithExisting;
+  final int internalDuplicateCount;
+
+  int get totalDuplicateCount =>
+      duplicatesWithExisting.length + internalDuplicateCount;
+}
+
+class StudyDuplicateFinder {
+  StudyDuplicateFinder._();
+
+  static String _normSpace(String raw) =>
+      raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+  static ({String plainWord, String? article}) _extractNormalized({
+    required String front,
+    String? article,
+    required StudyDeckType deckType,
+  }) {
+    var cleanFront = front.trim();
+    var art = GermanArticle.tryParse(article)?.value;
+    if (deckType == StudyDeckType.german) {
+      final extracted = GermanArticle.extractLeading(cleanFront);
+      if (extracted.article != null) {
+        art ??= extracted.article!.value;
+        cleanFront = extracted.word;
+      }
+    }
+    return (plainWord: _normSpace(cleanFront), article: art);
+  }
+
+  static bool _sameEntry(
+    ({String plainWord, String? article}) a,
+    ({String plainWord, String? article}) b,
+  ) {
+    if (a.plainWord.isEmpty || b.plainWord.isEmpty) return false;
+    if (a.plainWord != b.plainWord) return false;
+    // Tiếng Đức có cặp danh từ khác giống khác nghĩa (VD: der See = hồ vs die See = biển)
+    if (a.article != null && b.article != null && a.article != b.article) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Tìm thẻ đã tồn tại trong cùng Album khớp với [front] (+ [article]).
+  static StudyCardModel? findDuplicateInDeck({
+    required String front,
+    String? article,
+    required StudyDeckType deckType,
+    required List<StudyCardModel> deckCards,
+    String? excludeCardId,
+  }) {
+    final target = _extractNormalized(
+      front: front,
+      article: article,
+      deckType: deckType,
+    );
+    if (target.plainWord.isEmpty) return null;
+
+    for (final existing in deckCards) {
+      if (excludeCardId != null && existing.id == excludeCardId) continue;
+      final candidate = _extractNormalized(
+        front: existing.front,
+        article: existing.article,
+        deckType: deckType,
+      );
+      if (_sameEntry(target, candidate)) {
+        return existing;
+      }
+    }
+    return null;
+  }
+
+  /// Phân tách danh sách dán hàng loạt thành: thẻ hoàn toàn mới, thẻ trùng với thẻ đã có trong Album,
+  /// và số dòng trùng lặp nội bộ ngay trong đoạn văn bản vừa dán.
+  static StudyBulkDuplicatePartition partitionBulkDrafts({
+    required List<StudyBulkCardDraft> drafts,
+    required StudyDeckType deckType,
+    required List<StudyCardModel> existingDeckCards,
+  }) {
+    final unique = <StudyBulkCardDraft>[];
+    final dupWithExisting =
+        <({StudyBulkCardDraft draft, StudyCardModel existing})>[];
+    final seenInBatch = <({String plainWord, String? article})>[];
+    int internalDups = 0;
+
+    for (final draft in drafts) {
+      final norm = _extractNormalized(
+        front: draft.front,
+        article: draft.article,
+        deckType: deckType,
+      );
+      if (norm.plainWord.isEmpty) continue;
+
+      final alreadySeen = seenInBatch.any((s) => _sameEntry(s, norm));
+      if (alreadySeen) {
+        internalDups++;
+        continue;
+      }
+      seenInBatch.add(norm);
+
+      final existing = findDuplicateInDeck(
+        front: draft.front,
+        article: draft.article,
+        deckType: deckType,
+        deckCards: existingDeckCards,
+      );
+      if (existing != null) {
+        dupWithExisting.add((draft: draft, existing: existing));
+      } else {
+        unique.add(draft);
+      }
+    }
+
+    return StudyBulkDuplicatePartition(
+      uniqueDrafts: unique,
+      duplicatesWithExisting: dupWithExisting,
+      internalDuplicateCount: internalDups,
+    );
+  }
+}
+
+// =============================================================================
+// BỘ XUẤT ALBUM SANG VĂN BẢN DẠNG `|` (TƯƠNG THÍCH 100% BULK PASTE)
+// =============================================================================
+
+class StudyBulkExporter {
+  StudyBulkExporter._();
+
+  static String _sanitizeCell(String raw) => raw
+      .replaceAll('|', '/')
+      .replaceAll(RegExp(r'[\r\n]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  /// Xuất danh sách thẻ thành chuỗi chuẩn 7 cột phân tách bằng `|`,
+  /// tự cắt bỏ các cột trống ở cuối dòng để dễ chỉnh sửa trên Excel / AI và dán lại 100% không lỗi.
+  static String exportDeckToPipeText(List<StudyCardModel> cards) {
+    final lines = <String>[];
+    for (final c in cards) {
+      final cols = <String>[
+        _sanitizeCell(c.displayFront),
+        _sanitizeCell(c.meaningVi),
+        _sanitizeCell(c.trimmedMeaningEn),
+        _sanitizeCell(c.trimmedPartOfSpeech),
+        _sanitizeCell(c.trimmedExtraForms),
+        _sanitizeCell(c.trimmedExample),
+        _sanitizeCell(c.trimmedExampleVi),
+      ];
+      while (cols.length > 2 && cols.last.isEmpty) {
+        cols.removeLast();
+      }
+      if (cols[0].isEmpty || cols[1].isEmpty) continue;
+      lines.add(cols.join(' | '));
+    }
+    return lines.join('\n');
+  }
+}
+
+// =============================================================================
+// BỘ CHẤM ĐIỂM CHẾ ĐỘ GÕ TỪ (TYPING RECALL + MẠO TỪ DER / DIE / DAS)
+// =============================================================================
+
+class StudyTypingEvaluation {
+  const StudyTypingEvaluation({
+    required this.isCorrect,
+    required this.isExactMatch,
+    required this.articleMismatch,
+    required this.wordMismatch,
+    required this.capitalizationNotice,
+    required this.expectedDisplay,
+  });
+
+  final bool isCorrect;
+  final bool isExactMatch;
+  final bool articleMismatch;
+  final bool wordMismatch;
+  final bool capitalizationNotice;
+  final String expectedDisplay;
+}
+
+class StudyTypingEvaluator {
+  StudyTypingEvaluator._();
+
+  static String _collapseSpaces(String raw) =>
+      raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  static StudyTypingEvaluation evaluate({
+    required StudyCardModel card,
+    required String typedWord,
+    String? pickedArticle,
+    required bool requireArticle,
+  }) {
+    final expectedArt = card.germanArticle;
+    final needsArticle =
+        requireArticle && expectedArt != null && expectedArt.isSingularGender;
+    final expectedWord = _collapseSpaces(
+      expectedArt != null ? card.plainFrontWithoutArticle : card.front,
+    );
+
+    var cleanInput = _collapseSpaces(typedWord);
+    var effectivePickedArt = GermanArticle.tryParse(pickedArticle)?.value;
+
+    // Nếu người dùng gõ thẳng "der Apfel" vào ô nhập từ, tự tách thông minh
+    if (expectedArt != null) {
+      final extracted = GermanArticle.extractLeading(cleanInput);
+      if (extracted.article != null) {
+        effectivePickedArt ??= extracted.article!.value;
+        cleanInput = _collapseSpaces(extracted.word);
+      }
+    }
+
+    final articleOk =
+        !needsArticle || effectivePickedArt == expectedArt.value;
+    final wordExact = cleanInput == expectedWord;
+    final wordCaseInsensitive =
+        cleanInput.toLowerCase() == expectedWord.toLowerCase();
+    final isGermanNoun = expectedArt != null ||
+        card.trimmedPartOfSpeech.toLowerCase().contains('danh từ');
+
+    final isCorrect = articleOk && wordCaseInsensitive && cleanInput.isNotEmpty;
+    final capitalizationNotice =
+        isCorrect && !wordExact && isGermanNoun && expectedWord.isNotEmpty;
+
+    return StudyTypingEvaluation(
+      isCorrect: isCorrect,
+      isExactMatch: articleOk && wordExact,
+      articleMismatch: !articleOk,
+      wordMismatch: !wordCaseInsensitive || cleanInput.isEmpty,
+      capitalizationNotice: capitalizationNotice,
+      expectedDisplay: card.displayFront,
+    );
+  }
+}
+
+// =============================================================================
+// BỘ MÃ HÓA / GIẢI MÃ SAO LƯU RIÊNG HỌC TẬP (.JSON NHẸ, ĐỘC LẬP)
+// =============================================================================
+
+class StudyJsonBackupPayload {
+  const StudyJsonBackupPayload({
+    required this.exportedAtIso,
+    required this.decks,
+    required this.cards,
+  });
+
+  final String exportedAtIso;
+  final List<StudyDeckModel> decks;
+  final List<StudyCardModel> cards;
+}
+
+class StudyJsonCodec {
+  StudyJsonCodec._();
+
+  static const String kFormat = 'lifelog_study_v1';
+
+  static String encode({
+    required List<StudyDeckModel> decks,
+    required List<StudyCardModel> cards,
+    DateTime? exportedAt,
+  }) {
+    final stamp = (exportedAt ?? DateTime.now()).toIso8601String();
+    final deckList = <Map<String, dynamic>>[
+      for (final d in decks)
+        <String, dynamic>{
+          'id': d.id,
+          'title': d.title,
+          if (d.description != null && d.description!.trim().isNotEmpty)
+            'description': d.description!.trim(),
+          'deckType': d.deckType.firestoreValue,
+          if (d.normalizedGroupName.isNotEmpty)
+            'groupName': d.normalizedGroupName,
+          'color': d.colorHex,
+          if (d.iconKey != null && d.iconKey!.trim().isNotEmpty)
+            'icon': d.iconKey!.trim(),
+          'ttsLanguageTag': d.effectiveTtsLocale,
+          if (d.sortOrder != null) 'sortOrder': d.sortOrder,
+        },
+    ];
+
+    final cardList = <Map<String, dynamic>>[
+      for (final c in cards)
+        <String, dynamic>{
+          'id': c.id,
+          'deckId': c.deckId,
+          'front': c.front,
+          'meaningVi': c.meaningVi,
+          if (c.hasMeaningEn) 'meaningEn': c.trimmedMeaningEn,
+          if (c.article != null && c.article!.trim().isNotEmpty)
+            'article': c.article!.trim(),
+          if (c.trimmedPartOfSpeech.isNotEmpty)
+            'partOfSpeech': c.trimmedPartOfSpeech,
+          if (c.trimmedExtraForms.isNotEmpty) 'extraForms': c.trimmedExtraForms,
+          if (c.trimmedExample.isNotEmpty) 'example': c.trimmedExample,
+          if (c.trimmedExampleVi.isNotEmpty) 'exampleVi': c.trimmedExampleVi,
+          if (c.trimmedNote.isNotEmpty) 'note': c.trimmedNote,
+          if (c.customDistractors.isNotEmpty)
+            'customDistractors': c.customDistractors,
+          if (c.masteryLevel > 0) 'masteryLevel': c.masteryLevel,
+          if (c.correctStreak > 0) 'correctStreak': c.correctStreak,
+          if (c.wrongCount > 0) 'wrongCount': c.wrongCount,
+          if (c.reviewCount > 0) 'reviewCount': c.reviewCount,
+          if (c.lastRating != null) 'lastRating': c.lastRating!.firestoreValue,
+          if (c.isStarred) 'isStarred': true,
+        },
+    ];
+
+    return const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+      'format': kFormat,
+      'exportedAt': stamp,
+      'decks': deckList,
+      'cards': cardList,
+    });
+  }
+
+  static StudyDeckModel? _deckFromMap(String id, Map<String, dynamic> m) {
+    final title = (m['title'] as String? ?? '').trim();
+    if (title.isEmpty) return null;
+    String? opt(String k) {
+      final s = (m[k] as String? ?? '').trim();
+      return s.isEmpty ? null : s;
+    }
+
+    return StudyDeckModel(
+      id: id,
+      title: title,
+      description: opt('description'),
+      deckType: StudyDeckType.fromFirestore(m['deckType'] as String?),
+      groupName: opt('groupName'),
+      colorHex: (m['color'] as String? ?? '#18181B').trim(),
+      iconKey: opt('icon'),
+      ttsLanguageTag: opt('ttsLanguageTag'),
+      sortOrder: (m['sortOrder'] as num?)?.toInt(),
+    );
+  }
+
+  static StudyCardModel? _cardFromMap(String id, Map<String, dynamic> m) {
+    final deckId = (m['deckId'] as String? ?? '').trim();
+    final front = (m['front'] as String? ?? '').trim();
+    final meaningVi = (m['meaningVi'] as String? ?? '').trim();
+    if (deckId.isEmpty || front.isEmpty || meaningVi.isEmpty) return null;
+
+    String? opt(String k) {
+      final s = (m[k] as String? ?? '').trim();
+      return s.isEmpty ? null : s;
+    }
+
+    final rawDistractors = m['customDistractors'];
+    final distractors = <String>[];
+    if (rawDistractors is List) {
+      for (final item in rawDistractors) {
+        final s = item.toString().trim();
+        if (s.isNotEmpty && !distractors.contains(s)) distractors.add(s);
+      }
+    }
+
+    return StudyCardModel(
+      id: id,
+      deckId: deckId,
+      front: front,
+      meaningVi: meaningVi,
+      meaningEn: opt('meaningEn'),
+      article: opt('article'),
+      partOfSpeech: opt('partOfSpeech'),
+      extraForms: opt('extraForms'),
+      example: opt('example'),
+      exampleVi: opt('exampleVi'),
+      note: opt('note'),
+      customDistractors: distractors,
+      masteryLevel: ((m['masteryLevel'] as num?)?.toInt() ?? 0).clamp(0, 3),
+      correctStreak: ((m['correctStreak'] as num?)?.toInt() ?? 0).clamp(0, 9999),
+      wrongCount: ((m['wrongCount'] as num?)?.toInt() ?? 0).clamp(0, 9999),
+      reviewCount: ((m['reviewCount'] as num?)?.toInt() ?? 0).clamp(0, 9999),
+      lastRating: StudyReviewRating.tryFromFirestore(m['lastRating'] as String?),
+      isStarred: m['isStarred'] == true,
+    );
+  }
+
+  /// Giải mã tệp sao lưu Học tập (`lifelog_study_v1`), đồng thời linh hoạt đọc luôn
+  /// `study_decks` & `study_cards` nếu người dùng chọn nhầm file sao lưu tổng `lifelog_backup_v1`.
+  static StudyJsonBackupPayload decode(String jsonText) {
+    final raw = jsonDecode(jsonText);
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('Tệp không đúng định dạng JSON.');
+    }
+
+    final format = raw['format']?.toString() ?? '';
+    final decks = <StudyDeckModel>[];
+    final cards = <StudyCardModel>[];
+
+    if (format == kFormat) {
+      final rawDecks = raw['decks'];
+      if (rawDecks is List) {
+        int idx = 0;
+        for (final item in rawDecks.whereType<Map>()) {
+          final m = Map<String, dynamic>.from(item);
+          final id = (m['id']?.toString() ?? '').trim();
+          final d = _deckFromMap(id.isEmpty ? 'deck_${idx++}' : id, m);
+          if (d != null) decks.add(d);
+        }
+      }
+      final rawCards = raw['cards'];
+      if (rawCards is List) {
+        int idx = 0;
+        for (final item in rawCards.whereType<Map>()) {
+          final m = Map<String, dynamic>.from(item);
+          final id = (m['id']?.toString() ?? '').trim();
+          final c = _cardFromMap(id.isEmpty ? 'card_${idx++}' : id, m);
+          if (c != null) cards.add(c);
+        }
+      }
+    } else if (format == 'lifelog_backup_v1' && raw['collections'] is Map) {
+      final cols = raw['collections'] as Map;
+      final rawDecks = cols['study_decks'];
+      if (rawDecks is List) {
+        for (final item in rawDecks.whereType<Map>()) {
+          final id = (item['id']?.toString() ?? '').trim();
+          final data = item['data'];
+          if (id.isNotEmpty && data is Map) {
+            final d = _deckFromMap(id, Map<String, dynamic>.from(data));
+            if (d != null) decks.add(d);
+          }
+        }
+      }
+      final rawCards = cols['study_cards'];
+      if (rawCards is List) {
+        for (final item in rawCards.whereType<Map>()) {
+          final id = (item['id']?.toString() ?? '').trim();
+          final data = item['data'];
+          if (id.isNotEmpty && data is Map) {
+            final c = _cardFromMap(id, Map<String, dynamic>.from(data));
+            if (c != null) cards.add(c);
+          }
+        }
+      }
+    } else {
+      throw const FormatException(
+        'Tệp này không phải gói sao lưu Học tập hợp lệ của LifeLog.',
+      );
+    }
+
+    return StudyJsonBackupPayload(
+      exportedAtIso: raw['exportedAt']?.toString() ?? '',
+      decks: decks,
+      cards: cards,
+    );
   }
 }

@@ -6,9 +6,50 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/utils/date_utils.dart';
+import '../models/study_model.dart';
 import 'device_bridge_service.dart';
 import 'lifelog_repository.dart';
 import 'local_media_store.dart';
+
+/// Kết quả Xuất sao lưu riêng phần Học tập (`.json` siêu nhẹ).
+class StudyBackupExportSummary {
+  const StudyBackupExportSummary({
+    required this.fileName,
+    required this.deckCount,
+    required this.cardCount,
+    required this.byteLength,
+    this.savedLocation,
+  });
+
+  final String fileName;
+  final int deckCount;
+  final int cardCount;
+  final int byteLength;
+  final String? savedLocation;
+
+  String get formattedSize {
+    if (byteLength < 1024) return '$byteLength B';
+    if (byteLength < 1024 * 1024) {
+      return '${(byteLength / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(byteLength / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+}
+
+/// Kết quả Nhập khôi phục riêng phần Học tập từ file `.json`.
+class StudyBackupImportSummary {
+  const StudyBackupImportSummary({
+    required this.addedDecks,
+    required this.addedCards,
+    required this.skippedDuplicates,
+    required this.exportedAtIso,
+  });
+
+  final int addedDecks;
+  final int addedCards;
+  final int skippedDuplicates;
+  final String exportedAtIso;
+}
 
 /// Kết quả Xuất sao lưu dữ liệu LifeLog.
 class BackupExportSummary {
@@ -426,6 +467,110 @@ class BackupService {
       importedMomentPhotos: importedMoments,
       importedNotePhotos: importedNotes,
       importedFutureLetterPhotos: importedLetters,
+      exportedAtIso: decoded.exportedAtIso,
+    );
+  }
+
+  /// Xuất riêng các cuốn Album & thẻ từ vựng Học tập ra tệp `.json` siêu nhẹ
+  /// (lưu thẳng vào `Downloads/LifeLog/` trên Android + mở Share Sheet / tải trực tiếp trên Web).
+  static Future<StudyBackupExportSummary> exportStudyJsonAndShare({
+    required List<StudyDeckModel> decks,
+    required List<StudyCardModel> cards,
+    String? customLabel,
+  }) async {
+    final now = DateTime.now();
+    final stamp =
+        '${AppDateUtils.toIsoDate(now)}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+    final fileName = 'lifelog_study_$stamp.json';
+    final jsonText = StudyJsonCodec.encode(
+      decks: decks,
+      cards: cards,
+      exportedAt: now,
+    );
+    final bytes = Uint8List.fromList(utf8.encode(jsonText));
+
+    final savedDownloadsPath =
+        await DeviceBridgeService.instance.saveFileToDownloads(
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: 'application/json',
+    );
+
+    XFile shareFile;
+    if (!kIsWeb) {
+      final tempPath =
+          await LocalMediaStore.instance.writeTempFile(fileName, bytes);
+      if (tempPath != null) {
+        shareFile = XFile(
+          tempPath,
+          mimeType: 'application/json',
+          name: fileName,
+        );
+      } else {
+        shareFile = XFile.fromData(
+          bytes,
+          mimeType: 'application/json',
+          name: fileName,
+        );
+      }
+    } else {
+      shareFile = XFile.fromData(
+        bytes,
+        mimeType: 'application/json',
+        name: fileName,
+      );
+    }
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [shareFile],
+        fileNameOverrides: [fileName],
+        subject: customLabel != null && customLabel.trim().isNotEmpty
+            ? 'Sao lưu Học tập LifeLog · $customLabel ($stamp)'
+            : 'Sao lưu Học tập LifeLog ($stamp)',
+        downloadFallbackEnabled: true,
+      ),
+    );
+
+    return StudyBackupExportSummary(
+      fileName: fileName,
+      deckCount: decks.length,
+      cardCount: cards.length,
+      byteLength: bytes.length,
+      savedLocation: savedDownloadsPath ??
+          (kIsWeb ? 'Thư mục Tải xuống (Downloads)/$fileName' : null),
+    );
+  }
+
+  /// Chọn file `.json` sao lưu Học tập (hoặc gói sao lưu tổng LifeLog) để khôi phục Album & thẻ mới (tự bỏ qua từ trùng).
+  static Future<StudyBackupImportSummary?> pickAndImportStudyJson({
+    required LifeLogRepository repo,
+    required List<StudyDeckModel> existingDecks,
+    required List<StudyCardModel> existingCards,
+  }) async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (file == null) return null;
+
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) {
+      throw const FormatException('Không thể đọc nội dung tệp sao lưu đã chọn.');
+    }
+
+    final jsonText = utf8.decode(bytes);
+    final decoded = StudyJsonCodec.decode(jsonText);
+    final result = await repo.importStudyBackupPayload(
+      payload: decoded,
+      existingDecks: existingDecks,
+      existingCards: existingCards,
+    );
+
+    return StudyBackupImportSummary(
+      addedDecks: result.addedDecks,
+      addedCards: result.addedCards,
+      skippedDuplicates: result.skippedDuplicates,
       exportedAtIso: decoded.exportedAtIso,
     );
   }

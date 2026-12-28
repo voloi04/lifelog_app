@@ -2541,14 +2541,15 @@ class LifeLogRepository {
     final effectiveOrder = sortOrder ?? -DateTime.now().millisecondsSinceEpoch;
     final cleanDesc = (description ?? '').trim();
     final cleanGroup = (groupName ?? '').trim();
+    final cleanIcon = (iconKey ?? '').trim();
     final cleanTts = (ttsLanguageTag ?? '').trim();
     await ref.set({
       'title': title.trim(),
-      'description': cleanDesc.isEmpty ? null : cleanDesc,
+      if (cleanDesc.isNotEmpty) 'description': cleanDesc,
       'deckType': deckType.firestoreValue,
-      'groupName': cleanGroup.isEmpty ? null : cleanGroup,
+      if (cleanGroup.isNotEmpty) 'groupName': cleanGroup,
       'color': colorHex,
-      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      if (cleanIcon.isNotEmpty) 'icon': cleanIcon,
       'ttsLanguageTag': cleanTts.isEmpty ? deckType.defaultTtsLocale : cleanTts,
       'sortOrder': effectiveOrder,
       'createdAt': now,
@@ -2569,14 +2570,15 @@ class LifeLogRepository {
   }) async {
     final cleanDesc = (description ?? '').trim();
     final cleanGroup = (groupName ?? '').trim();
+    final cleanIcon = (iconKey ?? '').trim();
     final cleanTts = (ttsLanguageTag ?? '').trim();
     await _studyDecksCol.doc(deckId).update({
       'title': title.trim(),
-      'description': cleanDesc.isEmpty ? null : cleanDesc,
+      'description': cleanDesc.isEmpty ? FieldValue.delete() : cleanDesc,
       'deckType': deckType.firestoreValue,
-      'groupName': cleanGroup.isEmpty ? null : cleanGroup,
+      'groupName': cleanGroup.isEmpty ? FieldValue.delete() : cleanGroup,
       'color': colorHex,
-      if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      if (cleanIcon.isNotEmpty) 'icon': cleanIcon,
       'ttsLanguageTag': cleanTts.isEmpty ? deckType.defaultTtsLocale : cleanTts,
       'updatedAt': FieldValue.serverTimestamp(),
     });
@@ -2599,12 +2601,21 @@ class LifeLogRepository {
     await batch.commit();
   }
 
-  /// Xóa trọn vẹn 1 cuốn Album và toàn bộ thẻ từ vựng bên trong (chia lô 400 doc an toàn).
-  Future<void> deleteStudyDeck(String deckId) async {
+  /// Xóa trọn vẹn 1 cuốn Album và toàn bộ thẻ từ vựng bên trong trên Firestore (chia lô 400 doc an toàn).
+  /// Hợp nhất cả truy vấn trực tiếp trên Firestore lẫn `knownCardIds` hiện có để đảm bảo không sót thẻ mồ côi.
+  Future<void> deleteStudyDeck(
+    String deckId, {
+    Iterable<String> knownCardIds = const <String>[],
+  }) async {
     final cardsSnap =
         await _studyCardsCol.where('deckId', isEqualTo: deckId).get();
+    final uniqueCardIds = <String>{
+      for (final doc in cardsSnap.docs) doc.id,
+      for (final id in knownCardIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
     final refs = <DocumentReference<Map<String, dynamic>>>[
-      for (final doc in cardsSnap.docs) doc.reference,
+      for (final id in uniqueCardIds) _studyCardsCol.doc(id),
       _studyDecksCol.doc(deckId),
     ];
     await _deleteRefsInBatches(refs);
@@ -2617,10 +2628,14 @@ class LifeLogRepository {
         .map((snap) => snap.docs.map(StudyCardModel.fromDoc).toList());
   }
 
+  /// Xây dựng payload thẻ tối ưu dung lượng Firestore:
+  /// - Khi tạo mới (`forUpdate: false`): bỏ hoàn toàn các trường tùy chọn rỗng để tiết kiệm ~50% dung lượng doc.
+  /// - Khi cập nhật (`forUpdate: true`): dùng `FieldValue.delete()` khi người dùng xóa trắng trường tùy chọn.
   Map<String, dynamic> _buildStudyCardFields({
     required String deckId,
     required String front,
     required String meaningVi,
+    required bool forUpdate,
     String? meaningEn,
     String? article,
     String? partOfSpeech,
@@ -2630,31 +2645,44 @@ class LifeLogRepository {
     String? note,
     List<String>? customDistractors,
   }) {
-    String? cleanOpt(String? raw) {
-      final t = (raw ?? '').trim();
-      return t.isEmpty ? null : t;
-    }
-
-    final cleanDistractors = customDistractors
-        ?.map((d) => d.trim())
-        .where((d) => d.isNotEmpty)
-        .toSet()
-        .take(3)
-        .toList();
-
-    return <String, dynamic>{
+    final map = <String, dynamic>{
       'deckId': deckId.trim(),
       'front': front.trim(),
       'meaningVi': meaningVi.trim(),
-      'meaningEn': cleanOpt(meaningEn),
-      'article': cleanOpt(article),
-      'partOfSpeech': cleanOpt(partOfSpeech),
-      'extraForms': cleanOpt(extraForms),
-      'example': cleanOpt(example),
-      'exampleVi': cleanOpt(exampleVi),
-      'note': cleanOpt(note),
-      'customDistractors': ?cleanDistractors,
     };
+
+    void putOpt(String key, String? raw) {
+      final cleaned = (raw ?? '').trim();
+      if (cleaned.isNotEmpty) {
+        map[key] = cleaned;
+      } else if (forUpdate) {
+        map[key] = FieldValue.delete();
+      }
+    }
+
+    putOpt('meaningEn', meaningEn);
+    putOpt('article', article);
+    putOpt('partOfSpeech', partOfSpeech);
+    putOpt('extraForms', extraForms);
+    putOpt('example', example);
+    putOpt('exampleVi', exampleVi);
+    putOpt('note', note);
+
+    if (customDistractors != null) {
+      final cleanDistractors = customDistractors
+          .map((d) => d.trim())
+          .where((d) => d.isNotEmpty)
+          .toSet()
+          .take(3)
+          .toList();
+      if (cleanDistractors.isNotEmpty) {
+        map['customDistractors'] = cleanDistractors;
+      } else if (forUpdate) {
+        map['customDistractors'] = FieldValue.delete();
+      }
+    }
+
+    return map;
   }
 
   Future<String> createStudyCard({
@@ -2677,6 +2705,7 @@ class LifeLogRepository {
         deckId: deckId,
         front: front,
         meaningVi: meaningVi,
+        forUpdate: false,
         meaningEn: meaningEn,
         article: article,
         partOfSpeech: partOfSpeech,
@@ -2686,21 +2715,13 @@ class LifeLogRepository {
         note: note,
         customDistractors: customDistractors,
       ),
-      'masteryLevel': 0,
-      'correctStreak': 0,
-      'wrongCount': 0,
-      'reviewCount': 0,
-      'lastRating': null,
-      'nextReviewAt': null,
-      'lastReviewedAt': null,
-      'isStarred': false,
       'createdAt': now,
       'updatedAt': now,
     });
     return ref.id;
   }
 
-  /// Thêm nhanh hàng loạt thẻ từ dán văn bản (chia lô 400 doc).
+  /// Thêm nhanh hàng loạt thẻ từ dán văn bản (chia lô 400 doc, chỉ ghi trường có dữ liệu).
   Future<int> createStudyCardsBatch({
     required String deckId,
     required List<StudyBulkCardDraft> drafts,
@@ -2719,22 +2740,14 @@ class LifeLogRepository {
             deckId: deckId,
             front: d.front,
             meaningVi: d.meaningVi,
+            forUpdate: false,
             meaningEn: d.meaningEn,
             article: d.article,
             partOfSpeech: d.partOfSpeech,
             extraForms: d.extraForms,
             example: d.example,
             exampleVi: d.exampleVi,
-            customDistractors: const <String>[],
           ),
-          'masteryLevel': 0,
-          'correctStreak': 0,
-          'wrongCount': 0,
-          'reviewCount': 0,
-          'lastRating': null,
-          'nextReviewAt': null,
-          'lastReviewedAt': null,
-          'isStarred': false,
           'createdAt': now,
           'updatedAt': now,
         });
@@ -2743,6 +2756,50 @@ class LifeLogRepository {
       await batch.commit();
     }
     return added;
+  }
+
+  /// Cập nhật gộp các thẻ trùng khi dán hàng loạt (giữ lại thông tin cũ ở những cột bản dán để trống).
+  Future<int> updateStudyCardsMergeBatch({
+    required List<({StudyCardModel existing, StudyBulkCardDraft draft})> pairs,
+  }) async {
+    if (pairs.isEmpty) return 0;
+    int updated = 0;
+    for (int start = 0; start < pairs.length; start += 400) {
+      final end = (start + 400 > pairs.length) ? pairs.length : start + 400;
+      final batch = _db.batch();
+      final now = FieldValue.serverTimestamp();
+      for (int i = start; i < end; i++) {
+        final existing = pairs[i].existing;
+        final draft = pairs[i].draft;
+        String? pick(String? next, String? prev) {
+          final t = (next ?? '').trim();
+          if (t.isNotEmpty) return t;
+          final p = (prev ?? '').trim();
+          return p.isEmpty ? null : p;
+        }
+
+        batch.update(_studyCardsCol.doc(existing.id), {
+          ..._buildStudyCardFields(
+            deckId: existing.deckId,
+            front: draft.front,
+            meaningVi: draft.meaningVi,
+            forUpdate: true,
+            meaningEn: pick(draft.meaningEn, existing.meaningEn),
+            article: pick(draft.article, existing.article),
+            partOfSpeech: pick(draft.partOfSpeech, existing.partOfSpeech),
+            extraForms: pick(draft.extraForms, existing.extraForms),
+            example: pick(draft.example, existing.example),
+            exampleVi: pick(draft.exampleVi, existing.exampleVi),
+            note: existing.note,
+            customDistractors: existing.customDistractors,
+          ),
+          'updatedAt': now,
+        });
+        updated++;
+      }
+      await batch.commit();
+    }
+    return updated;
   }
 
   Future<void> updateStudyCard({
@@ -2764,6 +2821,7 @@ class LifeLogRepository {
         deckId: deckId,
         front: front,
         meaningVi: meaningVi,
+        forUpdate: true,
         meaningEn: meaningEn,
         article: article,
         partOfSpeech: partOfSpeech,
@@ -2781,7 +2839,9 @@ class LifeLogRepository {
     required String cardId,
     required bool starred,
   }) async {
-    await _studyCardsCol.doc(cardId).update({'isStarred': starred});
+    await _studyCardsCol.doc(cardId).update({
+      'isStarred': starred ? true : FieldValue.delete(),
+    });
   }
 
   Future<void> recordStudyCardReview({
@@ -2794,10 +2854,12 @@ class LifeLogRepository {
       'correctStreak': updated.correctStreak,
       'wrongCount': updated.wrongCount,
       'reviewCount': updated.reviewCount,
-      'lastRating': updated.lastRating?.firestoreValue,
+      'lastRating': updated.lastRating != null
+          ? updated.lastRating!.firestoreValue
+          : FieldValue.delete(),
       'nextReviewAt': updated.nextReviewAt != null
           ? Timestamp.fromDate(updated.nextReviewAt!)
-          : null,
+          : FieldValue.delete(),
       'lastReviewedAt': updated.lastReviewedAt != null
           ? Timestamp.fromDate(updated.lastReviewedAt!)
           : FieldValue.serverTimestamp(),
@@ -2805,7 +2867,7 @@ class LifeLogRepository {
     });
   }
 
-  /// Đặt lại toàn bộ tiến độ ghi nhớ của 1 Album về trạng thái "Mới".
+  /// Đặt lại toàn bộ tiến độ ghi nhớ của 1 Album về trạng thái "Mới" (dọn gọn các trường SRS khỏi Firestore).
   Future<void> resetStudyDeckProgress(String deckId) async {
     final cardsSnap =
         await _studyCardsCol.where('deckId', isEqualTo: deckId).get();
@@ -2816,18 +2878,136 @@ class LifeLogRepository {
       final now = FieldValue.serverTimestamp();
       for (int i = start; i < end; i++) {
         batch.update(docs[i].reference, {
-          'masteryLevel': 0,
-          'correctStreak': 0,
-          'wrongCount': 0,
-          'reviewCount': 0,
-          'lastRating': null,
-          'nextReviewAt': null,
-          'lastReviewedAt': null,
+          'masteryLevel': FieldValue.delete(),
+          'correctStreak': FieldValue.delete(),
+          'wrongCount': FieldValue.delete(),
+          'reviewCount': FieldValue.delete(),
+          'lastRating': FieldValue.delete(),
+          'nextReviewAt': FieldValue.delete(),
+          'lastReviewedAt': FieldValue.delete(),
           'updatedAt': now,
         });
       }
       await batch.commit();
     }
+  }
+
+  /// Nhập gói sao lưu riêng phần Học tập (`.json`), tự khớp Album trùng tên & bỏ qua từ trùng.
+  Future<({int addedDecks, int addedCards, int skippedDuplicates})>
+      importStudyBackupPayload({
+    required StudyJsonBackupPayload payload,
+    required List<StudyDeckModel> existingDecks,
+    required List<StudyCardModel> existingCards,
+  }) async {
+    final deckIdMap = <String, String>{};
+    final deckTypeByTargetId = <String, StudyDeckType>{
+      for (final d in existingDecks) d.id: d.deckType,
+    };
+    int addedDecks = 0;
+
+    String normTitle(String s) =>
+        s.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+    for (final incoming in payload.decks) {
+      StudyDeckModel? match;
+      for (final ex in existingDecks) {
+        if (ex.id == incoming.id ||
+            (normTitle(ex.title) == normTitle(incoming.title) &&
+                ex.deckType == incoming.deckType)) {
+          match = ex;
+          break;
+        }
+      }
+      if (match != null) {
+        deckIdMap[incoming.id] = match.id;
+      } else {
+        final newId = await createStudyDeck(
+          title: incoming.title,
+          description: incoming.description,
+          deckType: incoming.deckType,
+          groupName: incoming.groupName,
+          colorHex: incoming.colorHex,
+          iconKey: incoming.iconKey,
+          ttsLanguageTag: incoming.ttsLanguageTag,
+          sortOrder: incoming.sortOrder,
+        );
+        deckIdMap[incoming.id] = newId;
+        deckTypeByTargetId[newId] = incoming.deckType;
+        addedDecks++;
+      }
+    }
+
+    // Gom danh sách thẻ hiện có theo từng Album đích để lọc trùng chính xác
+    final cardsByDeck = <String, List<StudyCardModel>>{};
+    for (final c in existingCards) {
+      cardsByDeck.putIfAbsent(c.deckId, () => <StudyCardModel>[]).add(c);
+    }
+
+    final toInsert = <({String targetDeckId, StudyCardModel card})>[];
+    int skippedDups = 0;
+
+    for (final card in payload.cards) {
+      final targetDeckId = deckIdMap[card.deckId];
+      if (targetDeckId == null) continue;
+      final dType = deckTypeByTargetId[targetDeckId] ?? StudyDeckType.german;
+      final pool = cardsByDeck.putIfAbsent(targetDeckId, () => <StudyCardModel>[]);
+      final dup = StudyDuplicateFinder.findDuplicateInDeck(
+        front: card.front,
+        article: card.article,
+        deckType: dType,
+        deckCards: pool,
+      );
+      if (dup != null) {
+        skippedDups++;
+        continue;
+      }
+      pool.add(card.copyWith(deckId: targetDeckId));
+      toInsert.add((targetDeckId: targetDeckId, card: card));
+    }
+
+    for (int start = 0; start < toInsert.length; start += 400) {
+      final end =
+          (start + 400 > toInsert.length) ? toInsert.length : start + 400;
+      final batch = _db.batch();
+      final now = FieldValue.serverTimestamp();
+      for (int i = start; i < end; i++) {
+        final entry = toInsert[i];
+        final c = entry.card;
+        final ref = _studyCardsCol.doc();
+        final data = <String, dynamic>{
+          ..._buildStudyCardFields(
+            deckId: entry.targetDeckId,
+            front: c.front,
+            meaningVi: c.meaningVi,
+            forUpdate: false,
+            meaningEn: c.meaningEn,
+            article: c.article,
+            partOfSpeech: c.partOfSpeech,
+            extraForms: c.extraForms,
+            example: c.example,
+            exampleVi: c.exampleVi,
+            note: c.note,
+            customDistractors: c.customDistractors,
+          ),
+          if (c.masteryLevel > 0) 'masteryLevel': c.masteryLevel,
+          if (c.correctStreak > 0) 'correctStreak': c.correctStreak,
+          if (c.wrongCount > 0) 'wrongCount': c.wrongCount,
+          if (c.reviewCount > 0) 'reviewCount': c.reviewCount,
+          if (c.lastRating != null) 'lastRating': c.lastRating!.firestoreValue,
+          if (c.isStarred) 'isStarred': true,
+          'createdAt': now,
+          'updatedAt': now,
+        };
+        batch.set(ref, data);
+      }
+      await batch.commit();
+    }
+
+    return (
+      addedDecks: addedDecks,
+      addedCards: toInsert.length,
+      skippedDuplicates: skippedDups,
+    );
   }
 
   Future<void> deleteStudyCard(String cardId) async {

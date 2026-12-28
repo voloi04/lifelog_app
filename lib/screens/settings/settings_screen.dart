@@ -4335,7 +4335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       borderRadius: BorderRadius.circular(99),
                                     ),
                                     child: Text(
-                                      'v1.5.0',
+                                      'v1.6.0',
                                       style: AppTheme.monoStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,

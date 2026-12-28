@@ -94,6 +94,7 @@ class _HomeShellState extends State<HomeShell>
   late final Animation<double> _tabFade;
 
   int _tabIndex = 0;
+  final Set<int> _activatedTabIndices = <int>{0};
   String _lastObservedToday = AppDateUtils.todayIso();
   String _selectedDate = AppDateUtils.todayIso();
   bool _initFailed = false;
@@ -655,9 +656,17 @@ class _HomeShellState extends State<HomeShell>
 
   void _switchTab(int index) {
     FocusManager.instance.primaryFocus?.unfocus();
-    if (_tabIndex == index) return;
+    if (_tabIndex == index) {
+      if (!_activatedTabIndices.contains(index)) {
+        setState(() => _activatedTabIndices.add(index));
+      }
+      return;
+    }
     HapticFeedback.selectionClick();
-    setState(() => _tabIndex = index);
+    setState(() {
+      _tabIndex = index;
+      _activatedTabIndices.add(index);
+    });
     _tabAnimCtrl.forward(from: 0.0);
   }
 
@@ -1485,11 +1494,12 @@ class _HomeShellState extends State<HomeShell>
     );
     final modules = _visibleModules;
     final safeTabIndex = _tabIndex.clamp(0, modules.length - 1);
+    _activatedTabIndices.add(safeTabIndex);
 
-    // Thứ tự chuẩn theo yêu cầu:
-    // 0: Tổng quan, 1: Ma trận, 2: Nhật ký, 3: Chỉ số, 4: Khoảnh khắc, 5: Lịch, 6: Bạn bè, [7: Admin (chỉ Admin)], Cuối: Thống kê
-    final screens = <Widget>[
-      DashboardTab(
+    // Thứ tự chuẩn theo yêu cầu (lazy-build từng tab khi người dùng mở lần đầu để tiết kiệm RAM/CPU):
+    // 0: Tổng quan, 1: Ma trận, 2: Nhật ký, 3: Học tập, 4: Chỉ số, 5: Khoảnh khắc, 6: Kho, 7: Lịch, 8: Bạn bè, [9: Admin], Cuối: Thống kê
+    final screenBuilders = <Widget Function()>[
+      () => DashboardTab(
         selectedDate: _selectedDate,
         gamification: gamification,
         xpPerJournal: _appSystemRules.xpPerJournal,
@@ -1972,7 +1982,7 @@ class _HomeShellState extends State<HomeShell>
         },
         onDeleteCounter: _repo.deleteCounterPermanent,
       ),
-      EisenhowerTab(
+      () => EisenhowerTab(
         goals: _goals,
         onCreateGoal: ({
           required title,
@@ -2033,7 +2043,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.deleteGoal(goalId);
         },
       ),
-      JournalTab(
+      () => JournalTab(
         selectedDate: _selectedDate,
         journalEntries: _journalEntries,
         futureLetters: _futureLetters,
@@ -2507,7 +2517,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.deleteLifeGoal(goalId);
         },
       ),
-      StudyTab(
+      () => StudyTab(
         decks: _studyDecks,
         cards: _studyCards,
         focusDeckId: _studyFocusDeckId,
@@ -2578,9 +2588,13 @@ class _HomeShellState extends State<HomeShell>
           await _repo.reorderStudyDecks(orderedIds);
         },
         onDeleteDeck: (deck) async {
-          await _repo.deleteStudyDeck(deck.id);
+          final deckCardIds = _studyCards
+              .where((c) => c.deckId == deck.id)
+              .map((c) => c.id)
+              .toList();
+          await _repo.deleteStudyDeck(deck.id, knownCardIds: deckCardIds);
           _showNotice(
-            'Đã xóa Album "${deck.title}"',
+            'Đã xóa Album "${deck.title}" cùng ${deckCardIds.length} thẻ trên Firestore',
             color: AppTheme.accentWarm,
           );
         },
@@ -2625,6 +2639,14 @@ class _HomeShellState extends State<HomeShell>
           _showNotice(
             'Đã thêm nhanh $count thẻ vào Album!',
             color: const Color(0xFF3B7A57),
+          );
+          return count;
+        },
+        onMergeDuplicateCardsBatch: ({required pairs}) async {
+          final count = await _repo.updateStudyCardsMergeBatch(pairs: pairs);
+          _showNotice(
+            'Đã gộp & cập nhật $count thẻ trùng!',
+            color: const Color(0xFFCA8A04),
           );
           return count;
         },
@@ -2686,8 +2708,50 @@ class _HomeShellState extends State<HomeShell>
           await _repo.deleteStudyCard(card.id);
           _showNotice('Đã xóa thẻ khỏi Album', color: AppTheme.accentWarm);
         },
+        onExportStudyJson: ({
+          required decks,
+          required cards,
+          label,
+        }) async {
+          try {
+            final summary = await BackupService.exportStudyJsonAndShare(
+              decks: decks,
+              cards: cards,
+              customLabel: label,
+            );
+            _showNotice(
+              'Đã xuất ${summary.deckCount} Album (${summary.cardCount} thẻ · ${summary.formattedSize})',
+              color: const Color(0xFF15803D),
+            );
+          } catch (e) {
+            _showNotice(
+              'Không thể xuất Học tập (.json): $e',
+              color: AppTheme.accentCoral,
+            );
+          }
+        },
+        onImportStudyJson: () async {
+          try {
+            final summary = await BackupService.pickAndImportStudyJson(
+              repo: _repo,
+              existingDecks: _studyDecks,
+              existingCards: _studyCards,
+            );
+            if (summary == null) return;
+            SoundFeedbackService.instance.playChime();
+            _showNotice(
+              'Đã nhập +${summary.addedDecks} Album, +${summary.addedCards} thẻ mới${summary.skippedDuplicates > 0 ? ' (bỏ qua ${summary.skippedDuplicates} từ trùng)' : ''}!',
+              color: const Color(0xFF15803D),
+            );
+          } catch (e) {
+            _showNotice(
+              'Không thể nhập Học tập (.json): $e',
+              color: AppTheme.accentCoral,
+            );
+          }
+        },
       ),
-      MetricsTab(
+      () => MetricsTab(
         selectedDate: _selectedDate,
         metrics: _metrics,
         allMetricLogs: _metricLogs,
@@ -2745,7 +2809,7 @@ class _HomeShellState extends State<HomeShell>
           await _repo.deleteMetricPermanent(metricId);
         },
       ),
-      MomentsTab(
+      () => MomentsTab(
         moments: _moments,
         loadPhotoBytes: _repo.loadMomentPhotoBytes,
         onCreateMoment: ({
@@ -2799,13 +2863,13 @@ class _HomeShellState extends State<HomeShell>
           );
         },
       ),
-      VaultTab(
+      () => VaultTab(
         service: _vaultService,
         onNotify: (msg, {color = kVaultGold}) => _showNotice(msg, color: color),
         focusFolderId: _vaultFocusFolderId,
         focusRequestVersion: _vaultFocusVersion,
       ),
-      CalendarTab(
+      () => CalendarTab(
         initialDate: _selectedDate,
         isAdmin: _isAdmin,
         systemHolidayOverrides: _systemHolidayOverrides,
@@ -2917,7 +2981,7 @@ class _HomeShellState extends State<HomeShell>
           }
         },
       ),
-      FriendsTab(
+      () => FriendsTab(
         currentUid: widget.user.uid,
         currentDisplayName: currentDisplayName,
         currentUsername: _username,
@@ -3120,7 +3184,7 @@ class _HomeShellState extends State<HomeShell>
         mySentAdminMessages: _mySentAdminMessages,
       ),
       if (_isAdmin)
-        AdminTab(
+        () => AdminTab(
           currentUid: widget.user.uid,
           currentEmail: widget.user.email,
           currentRole: _userRole,
@@ -3210,7 +3274,7 @@ class _HomeShellState extends State<HomeShell>
             );
           },
         ),
-      StatsTab(
+      () => StatsTab(
         activities: _activities,
         allActivityLogs: _activityLogs,
         allTodos: _todos,
@@ -3460,8 +3524,12 @@ class _HomeShellState extends State<HomeShell>
                   child: IndexedStack(
                     index: safeTabIndex,
                     children: [
-                      for (final screen in screens)
-                        RepaintBoundary(child: screen),
+                      for (int i = 0; i < screenBuilders.length; i++)
+                        RepaintBoundary(
+                          child: _activatedTabIndices.contains(i)
+                              ? screenBuilders[i]()
+                              : const SizedBox.shrink(),
+                        ),
                     ],
                   ),
                 ),
