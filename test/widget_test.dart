@@ -520,6 +520,8 @@ void main() {
       expect(find.byIcon(Icons.edit_outlined), findsNothing);
 
       // Bấm vào Mục tiêu Cuộc đời -> hiện cột mốc dự kiến "2035" trong chi tiết
+      await tester.ensureVisible(find.text('Tự do tài chính trước 35 tuổi'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Tự do tài chính trước 35 tuổi'));
       await tester.pumpAndSettle();
       expect(find.text('2035'), findsOneWidget);
@@ -5548,6 +5550,10 @@ void main() {
                 required colorHex,
                 iconKey,
                 sectionId,
+                noteStyle,
+                checklistItems,
+                hasDoneCheckbox,
+                isDone,
                 mediaItems,
                 mediaBytesToSave = const {},
                 removedMediaIds = const [],
@@ -7013,6 +7019,351 @@ void main() {
       expect(find.text('Ghi âm trực tiếp (AAC 192kbps)'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'AppSystemRulesConfig syncs custom maxStreakFreezes (4) & streakDaysPerFreeze (5) across GamificationSummary, XpStreakCard, StreakCalendarSheet, DailyRitualCard, NotificationService & BackupService',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+
+      const customRules = AppSystemRulesConfig(
+        xpPerJournal: 25,
+        xpPerLifeGoal: 80,
+        streakDaysPerFreeze: 5,
+        maxStreakFreezes: 4,
+      );
+      // 11 ngày liên tiếp với chu kỳ 5 ngày / 1 khiên & trần 4 khiên -> có 2/4 khiên, còn 4 ngày nữa lên khiên 3
+      final now = DateTime(2026, 12, 28, 20, 0);
+      final activeDates = <String>{
+        for (int i = 0; i < 11; i++)
+          AppDateUtils.toIsoDate(now.subtract(Duration(days: i))),
+      };
+      final summary = GamificationSummary.compute(
+        totalXp: 420,
+        activeDateSet: activeDates,
+        nowOverride: now,
+        rules: customRules,
+      );
+      expect(summary.maxStreakFreezes, 4);
+      expect(summary.streakDaysPerFreeze, 5);
+      expect(summary.streakFreezesAvailable, 2);
+      expect(summary.daysUntilNextFreeze, 4);
+
+      // NotificationService dùng đúng mẫu số /4 (không gắn cứng /2)
+      final plans = NotificationService.buildScheduledPlans(
+        now: DateTime(2026, 12, 29, 21, 0),
+        todos: const [],
+        goals: const [],
+        counters: const [],
+        futureLetters: const [],
+        friendMessages: const [],
+        currentUid: 'u_rules_test',
+        gamification: GamificationSummary.compute(
+          totalXp: 420,
+          activeDateSet: activeDates,
+          nowOverride: DateTime(2026, 12, 29, 21, 0),
+          rules: customRules,
+        ),
+        streakReminderHour: 23,
+        streakReminderMinute: 0,
+      );
+      final streakPlan =
+          plans.firstWhere((p) => p.id == NotificationService.idStreak23hToday);
+      expect(streakPlan.body, contains('2/4'));
+
+      // BackupService giữ trọn cấu hình ẩn/hiện phần & kiểu Ghi chú chung
+      final encoded = BackupService.encodePayload(
+        exportedAtIso: '2026-12-28T16:00:00Z',
+        collections: const {},
+        hiddenPermanentNoteSectionIds: const {'sec_private'},
+        hiddenLifeGoalSectionIds: {
+          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm),
+        },
+        generalNoteDefaultStyle: PermanentNoteStyle.draft.firestoreValue,
+      );
+      final decoded = BackupService.decodePayload(encoded);
+      expect(decoded.hiddenPermanentNoteSectionIds, {'sec_private'});
+      expect(
+        decoded.hiddenLifeGoalSectionIds,
+        {LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm)},
+      );
+      expect(decoded.generalNoteDefaultStyle, 'DRAFT');
+
+      // XpStreakCard + DailyRitualCard hiện đúng 2/4 Khiên băng & (+25 XP)
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: ListView(
+              children: [
+                XpStreakCard(summary: summary),
+                DailyRitualCard(
+                  selectedDate: '2026-12-28',
+                  todosTotalToday: 0,
+                  todosDoneToday: 0,
+                  journalCountToday: 0,
+                  xpPerJournal: customRules.xpPerJournal,
+                  nowOverride: now,
+                  onAddPriorityTodo: (_) async {},
+                  onSaveQuickJournal: (_, _) async {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Khiên băng: 2/4'), findsOneWidget);
+      expect(find.textContaining('(+25 XP)'), findsOneWidget);
+
+      // Chạm vào khung Streak -> Lịch Streak hiện đúng 2/4 và còn 4 ngày nhận khiên tiếp theo
+      await tester.tap(find.text('Khiên băng: 2/4'));
+      await tester.pumpAndSettle();
+      expect(find.text('2/4'), findsOneWidget);
+      expect(
+        find.text('Còn 4 ngày liên tiếp nhận +1 Khiên băng'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'JournalTab hides/shows sections from Tất cả (1–3 năm) & Mọi phần, and supports versatile Permanent Note styles (Checklist/Draft/Reference) + optional Done tick',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+
+      Set<String> hiddenLife = const <String>{};
+      Set<String> hiddenNotes = const <String>{};
+      bool? lastDoneToggled;
+      List<NoteChecklistItem>? lastChecklistSaved;
+      PermanentNoteStyle? lastSectionStyleSaved;
+
+      const secChecklist = PermanentNoteSectionModel(
+        id: 'sec_travel',
+        title: 'Du lịch',
+        colorHex: '#0284C7',
+        defaultStyle: PermanentNoteStyle.checklist,
+      );
+      const noteChecklist = PermanentNoteModel(
+        id: 'n_chk',
+        title: 'Đồ mang đi Đà Lạt',
+        content: '',
+        colorHex: '#0284C7',
+        sectionId: 'sec_travel',
+        noteStyle: PermanentNoteStyle.checklist,
+        checklistItems: [
+          NoteChecklistItem(id: 'c1', title: 'Áo khoác ấm', isDone: false),
+          NoteChecklistItem(id: 'c2', title: 'Sạc dự phòng', isDone: true),
+        ],
+        hasDoneCheckbox: true,
+        isDone: false,
+      );
+      const noteDraftGeneral = PermanentNoteModel(
+        id: 'n_draft',
+        title: 'Ý tưởng kịch bản mới',
+        content: 'Nháp nhanh đoạn mở đầu',
+        colorHex: '#F59E0B',
+        noteStyle: PermanentNoteStyle.draft,
+        hasDoneCheckbox: true,
+        isDone: false,
+      );
+
+      final lifeGoals = [
+        const LifeGoalModel(
+          id: 'g_year',
+          title: 'Đọc 12 cuốn sách',
+          category: LifeGoalCategory.year,
+          isCompleted: false,
+        ),
+        const LifeGoalModel(
+          id: 'g_short',
+          title: 'Mua xe máy mới trong 1-3 năm',
+          category: LifeGoalCategory.shortTerm,
+          isCompleted: false,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: JournalTab(
+              selectedDate: '2026-12-28',
+              journalEntries: const [],
+              futureLetters: const [],
+              permanentNoteSections: const [secChecklist],
+              permanentNotes: const [noteDraftGeneral, noteChecklist],
+              lifeGoals: lifeGoals,
+              xpPerLifeGoal: 80,
+              onAddJournalEntry: ({
+                required content,
+                required entryDate,
+              }) async {},
+              onDeleteJournalEntry: (_) async {},
+              onCreateFutureLetter: ({
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems = const [],
+                mediaBytesToSave = const {},
+              }) async {},
+              onUpdateFutureLetter: ({
+                required existing,
+                required title,
+                required content,
+                required deliverDate,
+                mediaItems,
+                mediaBytesToSave = const {},
+                removedMediaIds = const [],
+              }) async {},
+              onMarkFutureLetterRead: (_) async {},
+              onArchiveFutureLetter: (_, _) async {},
+              onDeleteFutureLetter: (_) async {},
+              onOpenMailbox: () {},
+              onSaveHiddenLifeGoalSectionIds: (ids) async => hiddenLife = ids,
+              onSaveHiddenPermanentNoteSectionIds: (ids) async =>
+                  hiddenNotes = ids,
+              onSetPermanentNoteSectionStyle: (_, style) async =>
+                  lastSectionStyleSaved = style,
+              onTogglePermanentNoteDone: (_, done) async =>
+                  lastDoneToggled = done,
+              onUpdatePermanentNoteChecklist: (_, items) async =>
+                  lastChecklistSaved = items,
+              onCreateLifeGoal: ({
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps = const [],
+              }) async {},
+              onUpdateLifeGoal: ({
+                required goalId,
+                required title,
+                note,
+                targetMilestone,
+                category = LifeGoalCategory.lifetime,
+                sectionId,
+                steps,
+              }) async {},
+              onToggleLifeGoal: (_) async {},
+              onDeleteLifeGoal: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Ghi chú Vĩnh viễn: Ghi chú nháp có dấu tick Done hiện ở Ghi chú chung; bấm tick Done trực tiếp
+      await tester.scrollUntilVisible(
+        find.text('Ý tưởng kịch bản mới'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ý tưởng kịch bản mới'), findsOneWidget);
+      expect(find.text('Bản nháp'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đánh dấu Done').first);
+      await tester.pumpAndSettle();
+      expect(lastDoneToggled, isTrue);
+
+      // 2. Chuyển sang phần "Du lịch" (kiểu Danh sách) -> hiện checklist trực tiếp, tick 1 mục & ẩn khỏi Mọi phần
+      await tester.ensureVisible(find.text('Du lịch'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Du lịch'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kiểu: Danh sách'), findsOneWidget);
+      await tester.ensureVisible(find.text('Áo khoác ấm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Áo khoác ấm'), findsOneWidget);
+      await tester.tap(find.text('Áo khoác ấm'));
+      await tester.pumpAndSettle();
+      expect(lastChecklistSaved, isNotNull);
+      expect(lastChecklistSaved!.first.isDone, isTrue);
+
+      // Ẩn phần "Du lịch" khỏi "Mọi phần" -> bật "Mọi phần" chỉ hiện Ghi chú chung, KHÔNG hiện "Đồ mang đi Đà Lạt"
+      await tester.ensureVisible(find.text('Ẩn khỏi Mọi phần'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ẩn khỏi Mọi phần'));
+      await tester.pumpAndSettle();
+      expect(hiddenNotes.contains('sec_travel'), isTrue);
+      await tester.ensureVisible(find.text('Mọi phần'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mọi phần'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ý tưởng kịch bản mới'), findsOneWidget);
+      expect(find.text('Đồ mang đi Đà Lạt'), findsNothing);
+      expect(
+        find.textContaining('Đang ẩn 1 phần (1 ghi chú) khỏi "Mọi phần"'),
+        findsOneWidget,
+      );
+
+      // Đổi nhanh kiểu phần "Du lịch" sang "Bản nháp"
+      await tester.ensureVisible(find.text('Kiểu: Danh sách'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kiểu: Danh sách'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bản nháp').last);
+      await tester.pumpAndSettle();
+      expect(lastSectionStyleSaved, PermanentNoteStyle.draft);
+
+      // 3. Mục tiêu: Mặc định tab "Tất cả" hiện cả 2 mục tiêu; bấm vào "1–3 năm" -> bấm "Ẩn phần này khỏi \"Tất cả\""
+      await tester.scrollUntilVisible(
+        find.text('Mua xe máy mới trong 1-3 năm'),
+        350,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Đọc 12 cuốn sách'), findsOneWidget);
+      expect(find.text('Mua xe máy mới trong 1-3 năm'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('1–3 năm'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1–3 năm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mua xe máy mới trong 1-3 năm'), findsOneWidget);
+      await tester.ensureVisible(find.text('Ẩn phần này khỏi "Tất cả"'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ẩn phần này khỏi "Tất cả"'));
+      await tester.pumpAndSettle();
+      expect(
+        hiddenLife.contains(
+          LifeGoalSectionModel.categoryTabId(LifeGoalCategory.shortTerm),
+        ),
+        isTrue,
+      );
+      // Vẫn thấy mục tiêu khi đang ở trong "1–3 năm"
+      expect(find.text('Mua xe máy mới trong 1-3 năm'), findsOneWidget);
+
+      // Quay ra tab "Tất cả" của Mục tiêu -> mục tiêu 1-3 năm đã ẩn hoàn toàn, còn mục Trong năm
+      final lifeTabsScrollable = find
+          .ancestor(
+            of: find.text('1–3 năm'),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('life_tab___all__')),
+        -150,
+        scrollable: lifeTabsScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('life_tab___all__')));
+      await tester.pumpAndSettle();
+      expect(find.text('Đọc 12 cuốn sách'), findsOneWidget);
+      expect(find.text('Mua xe máy mới trong 1-3 năm'), findsNothing);
+      expect(
+        find.textContaining('Đang ẩn 1 phần (1 mục tiêu) khỏi "Tất cả"'),
+        findsOneWidget,
+      );
     },
   );
 }

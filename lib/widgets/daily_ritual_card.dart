@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/utils/date_utils.dart';
+import '../models/gamification_model.dart';
 import '../models/journal_entry_model.dart';
 import '../services/sound_feedback_service.dart';
 import 'premium_ui.dart';
@@ -18,6 +19,7 @@ class DailyRitualCard extends StatefulWidget {
     required this.todosTotalToday,
     required this.todosDoneToday,
     required this.journalCountToday,
+    this.xpPerJournal = GamificationSummary.kXpPerJournal,
     required this.onAddPriorityTodo,
     required this.onSaveQuickJournal,
     this.nowOverride,
@@ -27,6 +29,7 @@ class DailyRitualCard extends StatefulWidget {
   final int todosTotalToday;
   final int todosDoneToday;
   final int journalCountToday;
+  final int xpPerJournal;
   final Future<void> Function(String title) onAddPriorityTodo;
   final Future<void> Function(String content, JournalMood? mood)
       onSaveQuickJournal;
@@ -197,7 +200,7 @@ class _DailyRitualCardState extends State<DailyRitualCard> {
                         evening
                             ? (widget.todosTotalToday > 0
                                 ? 'Hôm nay bạn đã xong ${widget.todosDoneToday}/${widget.todosTotalToday} việc · Ghi nhanh 1 dòng nhật ký nhé!'
-                                : 'Chọn tâm trạng & lưu lại 1 khoảnh khắc đáng nhớ hôm nay (+12 XP)')
+                                : 'Chọn tâm trạng & lưu lại 1 khoảnh khắc đáng nhớ hôm nay (+${widget.xpPerJournal} XP)')
                             : 'Ưu tiên số 1 hôm nay bạn muốn hoàn thành là gì?',
                         style: TextStyle(
                           fontSize: 11.5,

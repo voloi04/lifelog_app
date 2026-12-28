@@ -792,7 +792,7 @@ class _XpStreakCardState extends State<XpStreakCard>
                                     ),
                                     const SizedBox(width: 3.5),
                                     Text(
-                                      'Khiên băng: ${summary.streakFreezesAvailable}/2',
+                                      'Khiên băng: ${summary.streakFreezesAvailable}/${summary.maxStreakFreezes}',
                                       style: AppTheme.monoStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,

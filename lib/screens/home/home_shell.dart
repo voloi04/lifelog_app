@@ -116,9 +116,12 @@ class _HomeShellState extends State<HomeShell>
   List<FutureLetterModel> _futureLetters = const [];
   List<PermanentNoteSectionModel> _permanentNoteSections = const [];
   List<String> _permanentNoteTabOrder = const [];
+  Set<String> _hiddenPermanentNoteSectionIds = const {};
+  PermanentNoteStyle _generalNoteDefaultStyle = PermanentNoteStyle.normal;
   List<PermanentNoteModel> _permanentNotes = const [];
   List<LifeGoalSectionModel> _lifeGoalSections = const [];
   List<String> _lifeGoalTabOrder = const [];
+  Set<String> _hiddenLifeGoalSectionIds = const {};
   List<LifeGoalModel> _lifeGoals = const [];
   AppSystemRulesConfig _appSystemRules = AppSystemRulesConfig.defaults;
   List<MomentModel> _moments = const [];
@@ -321,8 +324,28 @@ class _HomeShellState extends State<HomeShell>
       }, onError: (_) {}),
     );
     _subs.add(
+      _repo.watchHiddenPermanentNoteSectionIds().listen((ids) {
+        if (mounted) setState(() => _hiddenPermanentNoteSectionIds = ids);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchHiddenLifeGoalSectionIds().listen((ids) {
+        if (mounted) setState(() => _hiddenLifeGoalSectionIds = ids);
+      }, onError: (_) {}),
+    );
+    _subs.add(
+      _repo.watchGeneralNoteDefaultStyle().listen((style) {
+        if (mounted) setState(() => _generalNoteDefaultStyle = style);
+      }, onError: (_) {}),
+    );
+    _subs.add(
       _repo.watchAppSystemRules().listen((rules) {
         if (mounted) {
+          final curTs = _appSystemRules.updatedAt;
+          final nextTs = rules.updatedAt;
+          if (curTs != null && nextTs != null && nextTs.isBefore(curTs)) {
+            return;
+          }
           final daysChanged =
               rules.backupReminderDays != _appSystemRules.backupReminderDays;
           setState(() => _appSystemRules = rules);
@@ -333,6 +356,11 @@ class _HomeShellState extends State<HomeShell>
     _subs.add(
       _repo.watchSystemAppSystemRules().listen((rules) {
         if (mounted && rules != null) {
+          final curTs = _appSystemRules.updatedAt;
+          final nextTs = rules.updatedAt;
+          if (curTs != null && nextTs != null && nextTs.isBefore(curTs)) {
+            return;
+          }
           final daysChanged =
               rules.backupReminderDays != _appSystemRules.backupReminderDays;
           setState(() => _appSystemRules = rules);
@@ -1449,6 +1477,7 @@ class _HomeShellState extends State<HomeShell>
       DashboardTab(
         selectedDate: _selectedDate,
         gamification: gamification,
+        xpPerJournal: _appSystemRules.xpPerJournal,
         backupReminder: _backupReminder,
         onOpenBackupSettings: () => _openAccountSheet(gamification),
         onSnoozeBackupReminder: _snoozeBackupReminder,
@@ -1995,10 +2024,14 @@ class _HomeShellState extends State<HomeShell>
         futureLetters: _futureLetters,
         permanentNoteSections: _permanentNoteSections,
         permanentNoteTabOrder: _permanentNoteTabOrder,
+        hiddenPermanentNoteSectionIds: _hiddenPermanentNoteSectionIds,
+        generalNoteDefaultStyle: _generalNoteDefaultStyle,
         permanentNotes: _permanentNotes,
         lifeGoalSections: _lifeGoalSections,
         lifeGoalTabOrder: _lifeGoalTabOrder,
+        hiddenLifeGoalSectionIds: _hiddenLifeGoalSectionIds,
         lifeGoals: _lifeGoals,
+        xpPerLifeGoal: _appSystemRules.xpPerLifeGoal,
         onAddJournalEntry: ({
           required content,
           required entryDate,
@@ -2057,11 +2090,13 @@ class _HomeShellState extends State<HomeShell>
           required title,
           required colorHex,
           iconKey,
+          defaultStyle = PermanentNoteStyle.normal,
         }) async {
           final id = await _repo.createPermanentNoteSection(
             title: title,
             colorHex: colorHex,
             iconKey: iconKey,
+            defaultStyle: defaultStyle,
             sortOrder: _nextTopSectionOrder(
               _permanentNoteSections.map((s) => s.sortOrder),
             ),
@@ -2079,10 +2114,53 @@ class _HomeShellState extends State<HomeShell>
           }
           await _repo.savePermanentNoteTabOrder(nextOrder);
           _showNotice(
-            'Đã tạo phần ghi chú "$title"!',
+            'Đã tạo phần ghi chú "$title" (${defaultStyle.label})!',
             color: AppTheme.accentTeal,
           );
           return id;
+        },
+        onSaveHiddenPermanentNoteSectionIds: (hiddenIds) async {
+          if (mounted) {
+            setState(() => _hiddenPermanentNoteSectionIds = hiddenIds);
+          }
+          await _repo.saveHiddenPermanentNoteSectionIds(hiddenIds);
+        },
+        onSaveHiddenLifeGoalSectionIds: (hiddenIds) async {
+          if (mounted) {
+            setState(() => _hiddenLifeGoalSectionIds = hiddenIds);
+          }
+          await _repo.saveHiddenLifeGoalSectionIds(hiddenIds);
+        },
+        onChangeGeneralNoteDefaultStyle: (style) async {
+          if (mounted) {
+            setState(() => _generalNoteDefaultStyle = style);
+          }
+          await _repo.saveGeneralNoteDefaultStyle(style);
+          _showNotice(
+            'Đã chuyển Ghi chú chung sang kiểu "${style.label}"',
+            color: style.color,
+          );
+        },
+        onSetPermanentNoteSectionStyle: (sectionId, style) async {
+          if (mounted) {
+            setState(() {
+              _permanentNoteSections = _permanentNoteSections
+                  .map(
+                    (s) => s.id == sectionId
+                        ? s.copyWith(defaultStyle: style)
+                        : s,
+                  )
+                  .toList();
+            });
+          }
+          await _repo.setPermanentNoteSectionStyle(
+            sectionId: sectionId,
+            defaultStyle: style,
+          );
+          _showNotice(
+            'Đã chuyển kiểu mặc định phần sang "${style.label}"',
+            color: style.color,
+          );
         },
         onReorderPermanentNoteSections: (orderedTabIds) async {
           final customIds = orderedTabIds
@@ -2118,12 +2196,14 @@ class _HomeShellState extends State<HomeShell>
           required title,
           required colorHex,
           iconKey,
+          defaultStyle,
         }) async {
           await _repo.updatePermanentNoteSection(
             sectionId: sectionId,
             title: title,
             colorHex: colorHex,
             iconKey: iconKey,
+            defaultStyle: defaultStyle,
           );
           _showNotice(
             'Đã cập nhật phần "$title"',
@@ -2145,6 +2225,10 @@ class _HomeShellState extends State<HomeShell>
           required colorHex,
           iconKey,
           sectionId,
+          noteStyle = PermanentNoteStyle.normal,
+          checklistItems = const <NoteChecklistItem>[],
+          hasDoneCheckbox = false,
+          isDone = false,
           mediaItems = const <NoteMediaAttachment>[],
           mediaBytesToSave = const <String, Uint8List>{},
         }) async {
@@ -2155,6 +2239,10 @@ class _HomeShellState extends State<HomeShell>
             colorHex: colorHex,
             iconKey: iconKey,
             sectionId: sectionId,
+            noteStyle: noteStyle,
+            checklistItems: checklistItems,
+            hasDoneCheckbox: hasDoneCheckbox,
+            isDone: isDone,
             mediaItems: mediaItems,
             mediaBytesToSave: mediaBytesToSave,
           );
@@ -2171,6 +2259,10 @@ class _HomeShellState extends State<HomeShell>
           required colorHex,
           iconKey,
           sectionId,
+          noteStyle,
+          checklistItems,
+          hasDoneCheckbox,
+          isDone,
           mediaItems,
           mediaBytesToSave = const <String, Uint8List>{},
           removedMediaIds = const <String>[],
@@ -2183,6 +2275,10 @@ class _HomeShellState extends State<HomeShell>
             colorHex: colorHex,
             iconKey: iconKey,
             sectionId: sectionId,
+            noteStyle: noteStyle,
+            checklistItems: checklistItems,
+            hasDoneCheckbox: hasDoneCheckbox,
+            isDone: isDone,
             mediaItems: mediaItems,
             mediaBytesToSave: mediaBytesToSave,
             removedMediaIds: removedMediaIds,
@@ -2190,6 +2286,27 @@ class _HomeShellState extends State<HomeShell>
           _showNotice(
             'Đã cập nhật ghi chú vĩnh viễn',
             color: AppTheme.accentTeal,
+          );
+        },
+        onTogglePermanentNoteDone: (noteId, isDone) async {
+          setState(() {
+            _permanentNotes = _permanentNotes
+                .map((n) => n.id == noteId ? n.copyWith(isDone: isDone) : n)
+                .toList();
+          });
+          await _repo.togglePermanentNoteDone(noteId: noteId, isDone: isDone);
+        },
+        onUpdatePermanentNoteChecklist: (noteId, items) async {
+          setState(() {
+            _permanentNotes = _permanentNotes
+                .map(
+                  (n) => n.id == noteId ? n.copyWith(checklistItems: items) : n,
+                )
+                .toList();
+          });
+          await _repo.updatePermanentNoteChecklist(
+            noteId: noteId,
+            checklistItems: items,
           );
         },
         onTogglePermanentNoteStarred: (noteId, starred) async {
@@ -2883,7 +3000,22 @@ class _HomeShellState extends State<HomeShell>
           appSystemRules: _appSystemRules,
           onSaveAppSystemRules: (rules) async {
             await _repo.saveAppSystemRules(rules);
-            if (mounted) setState(() => _appSystemRules = rules);
+            final stamped = AppSystemRulesConfig(
+              xpPerTodo: rules.xpPerTodo,
+              xpPerActivity: rules.xpPerActivity,
+              xpPerGoal: rules.xpPerGoal,
+              xpPerMetricLog: rules.xpPerMetricLog,
+              xpPerJournal: rules.xpPerJournal,
+              xpPerMoment: rules.xpPerMoment,
+              xpPerLifeGoal: rules.xpPerLifeGoal,
+              streakDaysPerFreeze: rules.streakDaysPerFreeze,
+              maxStreakFreezes: rules.maxStreakFreezes,
+              backupReminderDays: rules.backupReminderDays,
+              adminContactEmail: rules.adminContactEmail,
+              appTagline: rules.appTagline,
+              updatedAt: DateTime.now(),
+            );
+            if (mounted) setState(() => _appSystemRules = stamped);
             _loadBackupReminder();
           },
           onPublishSystemAnnouncement: ({

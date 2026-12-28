@@ -530,7 +530,7 @@ class NotificationService {
         !todayActive &&
         todayStreakRemindAt.isAfter(now)) {
       final shieldNote = gamification.streakFreezesAvailable > 0
-          ? '\n❄️ Khiên băng hiện có: ${gamification.streakFreezesAvailable}/2'
+          ? '\n❄️ Khiên băng hiện có: ${gamification.streakFreezesAvailable}/${gamification.maxStreakFreezes}'
           : '';
       plans.add(
         ScheduledReminderPlan(

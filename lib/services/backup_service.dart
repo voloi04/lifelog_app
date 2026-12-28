@@ -90,6 +90,9 @@ class DecodedBackupPayload {
     this.notePhotosBase64 = const <String, String>{},
     this.futureLetterPhotosBase64 = const <String, String>{},
     this.bankedXp = 0,
+    this.hiddenPermanentNoteSectionIds = const <String>{},
+    this.hiddenLifeGoalSectionIds = const <String>{},
+    this.generalNoteDefaultStyle,
   });
 
   final String exportedAtIso;
@@ -98,6 +101,9 @@ class DecodedBackupPayload {
   final Map<String, String> notePhotosBase64;
   final Map<String, String> futureLetterPhotosBase64;
   final int bankedXp;
+  final Set<String> hiddenPermanentNoteSectionIds;
+  final Set<String> hiddenLifeGoalSectionIds;
+  final String? generalNoteDefaultStyle;
 }
 
 /// Dịch vụ Xuất & Nhập sao lưu toàn bộ dữ liệu LifeLog
@@ -215,12 +221,22 @@ class BackupService {
     Map<String, String> notePhotosBase64 = const <String, String>{},
     Map<String, String> futureLetterPhotosBase64 = const <String, String>{},
     int bankedXp = 0,
+    Set<String> hiddenPermanentNoteSectionIds = const <String>{},
+    Set<String> hiddenLifeGoalSectionIds = const <String>{},
+    String? generalNoteDefaultStyle,
   }) {
     final payload = <String, dynamic>{
       'format': kBackupFormat,
       'exportedAt': exportedAtIso,
       'collections': collections,
       if (bankedXp > 0) 'bankedXp': bankedXp,
+      if (hiddenPermanentNoteSectionIds.isNotEmpty)
+        'hiddenPermanentNoteSectionIds': hiddenPermanentNoteSectionIds.toList(),
+      if (hiddenLifeGoalSectionIds.isNotEmpty)
+        'hiddenLifeGoalSectionIds': hiddenLifeGoalSectionIds.toList(),
+      if (generalNoteDefaultStyle != null &&
+          generalNoteDefaultStyle.trim().isNotEmpty)
+        'generalNoteDefaultStyle': generalNoteDefaultStyle.trim(),
       if (photosBase64.isNotEmpty) 'localPhotos': photosBase64,
       if (notePhotosBase64.isNotEmpty) 'notePhotos': notePhotosBase64,
       if (futureLetterPhotosBase64.isNotEmpty)
@@ -257,6 +273,15 @@ class BackupService {
     }
 
     final rawBankedXp = (raw['bankedXp'] as num?)?.toInt() ?? 0;
+    Set<String> decodeStrSet(dynamic v) {
+      if (v is! List) return const <String>{};
+      return v
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    }
+
+    final rawGeneralStyle = (raw['generalNoteDefaultStyle'] as String?)?.trim();
     return DecodedBackupPayload(
       exportedAtIso: raw['exportedAt']?.toString() ?? '',
       collections: collections,
@@ -264,6 +289,13 @@ class BackupService {
       notePhotosBase64: _decodeStringMap(raw['notePhotos']),
       futureLetterPhotosBase64: _decodeStringMap(raw['futureLetterPhotos']),
       bankedXp: rawBankedXp < 0 ? 0 : rawBankedXp,
+      hiddenPermanentNoteSectionIds:
+          decodeStrSet(raw['hiddenPermanentNoteSectionIds']),
+      hiddenLifeGoalSectionIds: decodeStrSet(raw['hiddenLifeGoalSectionIds']),
+      generalNoteDefaultStyle:
+          (rawGeneralStyle == null || rawGeneralStyle.isEmpty)
+              ? null
+              : rawGeneralStyle,
     );
   }
 
@@ -274,6 +306,7 @@ class BackupService {
   }) async {
     final collections = await repo.exportAllCollectionsRaw();
     final bankedXp = await repo.getBankedXp();
+    final secPrefs = await repo.getSectionPreferencesForBackup();
     final photos = includePhotos
         ? await repo.exportMomentPhotosBase64()
         : const <String, String>{};
@@ -298,6 +331,9 @@ class BackupService {
       notePhotosBase64: notePhotos,
       futureLetterPhotosBase64: letterPhotos,
       bankedXp: bankedXp,
+      hiddenPermanentNoteSectionIds: secPrefs.hiddenNoteSections,
+      hiddenLifeGoalSectionIds: secPrefs.hiddenLifeSections,
+      generalNoteDefaultStyle: secPrefs.generalNoteStyle,
     );
     final bytes = Uint8List.fromList(utf8.encode(jsonText));
 
@@ -388,6 +424,11 @@ class BackupService {
     if (decoded.bankedXp > 0) {
       await repo.restoreBankedXpAtLeast(decoded.bankedXp);
     }
+    await repo.restoreSectionPreferencesFromBackup(
+      hiddenNoteSections: decoded.hiddenPermanentNoteSectionIds,
+      hiddenLifeSections: decoded.hiddenLifeGoalSectionIds,
+      generalNoteStyle: decoded.generalNoteDefaultStyle,
+    );
     final importedMoments = decoded.photosBase64.isNotEmpty
         ? await repo.importMomentPhotosBase64(decoded.photosBase64)
         : 0;

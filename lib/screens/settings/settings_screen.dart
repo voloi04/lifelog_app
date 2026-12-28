@@ -110,6 +110,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _silentRefreshVerification();
   }
 
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.appSystemRules.backupReminderDays !=
+        widget.appSystemRules.backupReminderDays) {
+      _loadLocalPhotoStats();
+    }
+  }
+
   Future<void> _loadPersonalBio() async {
     try {
       final bio = await widget.repo.loadPersonalBio();

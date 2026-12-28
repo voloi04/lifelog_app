@@ -2104,6 +2104,7 @@ class LifeLogRepository {
     required String title,
     required String colorHex,
     String? iconKey,
+    PermanentNoteStyle defaultStyle = PermanentNoteStyle.normal,
     int? sortOrder,
   }) async {
     final now = FieldValue.serverTimestamp();
@@ -2114,6 +2115,7 @@ class LifeLogRepository {
       'title': title.trim(),
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      'defaultStyle': defaultStyle.firestoreValue,
       'sortOrder': effectiveOrder,
       'createdAt': now,
       'updatedAt': now,
@@ -2143,11 +2145,24 @@ class LifeLogRepository {
     required String title,
     required String colorHex,
     String? iconKey,
+    PermanentNoteStyle? defaultStyle,
   }) async {
     await _permanentNoteSectionsCol.doc(sectionId).update({
       'title': title.trim(),
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
+      if (defaultStyle != null) 'defaultStyle': defaultStyle.firestoreValue,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Đổi nhanh kiểu ghi chú mặc định cho 1 Phần Ghi chú tùy chỉnh.
+  Future<void> setPermanentNoteSectionStyle({
+    required String sectionId,
+    required PermanentNoteStyle defaultStyle,
+  }) async {
+    await _permanentNoteSectionsCol.doc(sectionId).update({
+      'defaultStyle': defaultStyle.firestoreValue,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -2205,6 +2220,10 @@ class LifeLogRepository {
     required String colorHex,
     String? iconKey,
     String? sectionId,
+    PermanentNoteStyle noteStyle = PermanentNoteStyle.normal,
+    List<NoteChecklistItem> checklistItems = const <NoteChecklistItem>[],
+    bool hasDoneCheckbox = false,
+    bool isDone = false,
     List<NoteMediaAttachment> mediaItems = const <NoteMediaAttachment>[],
     Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
   }) async {
@@ -2219,6 +2238,8 @@ class LifeLogRepository {
 
     final cleanSection = (sectionId ?? '').trim();
     final cleanExtra = (extraContent ?? '').trim();
+    final cleanChecklist =
+        checklistItems.where((c) => c.title.trim().isNotEmpty).toList();
     final now = FieldValue.serverTimestamp();
     await _permanentNotesCol.add({
       'title': (title ?? '').trim(),
@@ -2227,6 +2248,10 @@ class LifeLogRepository {
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
       'sectionId': cleanSection.isEmpty ? null : cleanSection,
+      'noteStyle': noteStyle.firestoreValue,
+      'checklistItems': cleanChecklist.map((c) => c.toMap()).toList(),
+      'hasDoneCheckbox': hasDoneCheckbox,
+      'isDone': hasDoneCheckbox ? isDone : false,
       'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
       'createdAt': now,
       'updatedAt': now,
@@ -2241,6 +2266,10 @@ class LifeLogRepository {
     required String colorHex,
     String? iconKey,
     String? sectionId,
+    PermanentNoteStyle? noteStyle,
+    List<NoteChecklistItem>? checklistItems,
+    bool? hasDoneCheckbox,
+    bool? isDone,
     List<NoteMediaAttachment>? mediaItems,
     Map<String, Uint8List> mediaBytesToSave = const <String, Uint8List>{},
     List<String> removedMediaIds = const <String>[],
@@ -2264,6 +2293,10 @@ class LifeLogRepository {
 
     final cleanSection = (sectionId ?? '').trim();
     final cleanExtra = extraContent?.trim();
+    final cleanChecklist = checklistItems
+        ?.where((c) => c.title.trim().isNotEmpty)
+        .map((c) => c.toMap())
+        .toList();
     await _permanentNotesCol.doc(noteId).update({
       'title': (title ?? '').trim(),
       'content': content.trim(),
@@ -2273,8 +2306,38 @@ class LifeLogRepository {
       'color': colorHex,
       if (iconKey != null && iconKey.trim().isNotEmpty) 'icon': iconKey.trim(),
       'sectionId': cleanSection.isEmpty ? null : cleanSection,
+      if (noteStyle != null) 'noteStyle': noteStyle.firestoreValue,
+      'checklistItems': ?cleanChecklist,
+      'hasDoneCheckbox': ?hasDoneCheckbox,
+      'isDone': ?isDone,
       if (mediaItems != null)
         'mediaItems': mediaItems.map((m) => m.toMap()).toList(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Đánh dấu hoặc bỏ dấu tick hoàn thành (Done) cho 1 Ghi chú Vĩnh viễn.
+  Future<void> togglePermanentNoteDone({
+    required String noteId,
+    required bool isDone,
+  }) async {
+    await _permanentNotesCol.doc(noteId).update({
+      'isDone': isDone,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Cập nhật danh sách mục checklist bên trong 1 Ghi chú Vĩnh viễn (tick/bỏ tick, thêm hoặc xóa dòng).
+  Future<void> updatePermanentNoteChecklist({
+    required String noteId,
+    required List<NoteChecklistItem> checklistItems,
+  }) async {
+    final clean = checklistItems
+        .where((c) => c.title.trim().isNotEmpty)
+        .map((c) => c.toMap())
+        .toList();
+    await _permanentNotesCol.doc(noteId).update({
+      'checklistItems': clean,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -2870,18 +2933,151 @@ class LifeLogRepository {
     );
   }
 
+  /// Danh sách ID các Phần Ghi chú Vĩnh viễn đang ẩn khỏi chế độ xem "Mọi phần"
+  /// (chỉ hiển thị khi người dùng chạm trực tiếp vào phần đó).
+  Stream<Set<String>> watchHiddenPermanentNoteSectionIds() {
+    return _userDoc.snapshots().map((snap) {
+      final raw = snap.data()?['hiddenPermanentNoteSectionIds'];
+      if (raw is List) {
+        return raw
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+      return const <String>{};
+    });
+  }
+
+  Future<void> saveHiddenPermanentNoteSectionIds(Set<String> hiddenIds) async {
+    await _userDoc.set(
+      {
+        'hiddenPermanentNoteSectionIds': hiddenIds.toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Danh sách ID các Phần Mục tiêu đang ẩn khỏi tab "Tất cả"
+  /// (VD: ẩn `1–3 năm` khỏi "Tất cả", chỉ hiện khi bấm thẳng vào tab `1–3 năm`).
+  Stream<Set<String>> watchHiddenLifeGoalSectionIds() {
+    return _userDoc.snapshots().map((snap) {
+      final raw = snap.data()?['hiddenLifeGoalSectionIds'];
+      if (raw is List) {
+        return raw
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+      return const <String>{};
+    });
+  }
+
+  Future<void> saveHiddenLifeGoalSectionIds(Set<String> hiddenIds) async {
+    await _userDoc.set(
+      {
+        'hiddenLifeGoalSectionIds': hiddenIds.toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Kiểu ghi chú mặc định của phần mặc định "Ghi chú chung".
+  Stream<PermanentNoteStyle> watchGeneralNoteDefaultStyle() {
+    return _userDoc.snapshots().map((snap) {
+      return PermanentNoteStyle.fromFirestore(
+        snap.data()?['generalNoteDefaultStyle'] as String?,
+      );
+    });
+  }
+
+  Future<void> saveGeneralNoteDefaultStyle(PermanentNoteStyle style) async {
+    await _userDoc.set(
+      {
+        'generalNoteDefaultStyle': style.firestoreValue,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  Future<({Set<String> hiddenNoteSections, Set<String> hiddenLifeSections, String generalNoteStyle})>
+      getSectionPreferencesForBackup() async {
+    try {
+      final snap = await _userDoc.get();
+      final data = snap.data() ?? const <String, dynamic>{};
+      final rawNotes = data['hiddenPermanentNoteSectionIds'];
+      final rawLife = data['hiddenLifeGoalSectionIds'];
+      return (
+        hiddenNoteSections: rawNotes is List
+            ? rawNotes
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toSet()
+            : const <String>{},
+        hiddenLifeSections: rawLife is List
+            ? rawLife
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toSet()
+            : const <String>{},
+        generalNoteStyle:
+            PermanentNoteStyle.fromFirestore(
+              data['generalNoteDefaultStyle'] as String?,
+            ).firestoreValue,
+      );
+    } catch (_) {
+      return (
+        hiddenNoteSections: const <String>{},
+        hiddenLifeSections: const <String>{},
+        generalNoteStyle: PermanentNoteStyle.normal.firestoreValue,
+      );
+    }
+  }
+
+  Future<void> restoreSectionPreferencesFromBackup({
+    required Set<String> hiddenNoteSections,
+    required Set<String> hiddenLifeSections,
+    required String? generalNoteStyle,
+  }) async {
+    final payload = <String, dynamic>{};
+    if (hiddenNoteSections.isNotEmpty) {
+      payload['hiddenPermanentNoteSectionIds'] = hiddenNoteSections.toList();
+    }
+    if (hiddenLifeSections.isNotEmpty) {
+      payload['hiddenLifeGoalSectionIds'] = hiddenLifeSections.toList();
+    }
+    if (generalNoteStyle != null && generalNoteStyle.trim().isNotEmpty) {
+      payload['generalNoteDefaultStyle'] =
+          PermanentNoteStyle.fromFirestore(generalNoteStyle).firestoreValue;
+    }
+    if (payload.isEmpty) return;
+    payload['updatedAt'] = FieldValue.serverTimestamp();
+    await _userDoc.set(payload, SetOptions(merge: true));
+  }
+
   /// Theo dõi Quy tắc Hệ thống toàn app (XP 7 nguồn, Khiên băng, Nhắc sao lưu, Liên hệ Admin).
+  /// So sánh `updatedAt` giữa bản toàn hệ thống và bản dự phòng của tài khoản để luôn ưu tiên bản mới nhất.
   Stream<AppSystemRulesConfig> watchAppSystemRules() {
     return _userAppRulesDoc.snapshots().asyncMap((userSnap) async {
+      final userData = userSnap.data();
+      Map<String, dynamic>? sysData;
       try {
         final sysSnap = await _systemAppRulesDoc.get();
-        if (sysSnap.exists && sysSnap.data() != null) {
-          return AppSystemRulesConfig.fromMap(sysSnap.data());
-        }
+        if (sysSnap.exists) sysData = sysSnap.data();
       } catch (_) {}
-      if (userSnap.exists && userSnap.data() != null) {
-        return AppSystemRulesConfig.fromMap(userSnap.data());
+
+      if (sysData != null && userData != null) {
+        final sysTs = (sysData['updatedAt'] as Timestamp?)?.toDate();
+        final userTs = (userData['updatedAt'] as Timestamp?)?.toDate();
+        if (userTs != null && (sysTs == null || userTs.isAfter(sysTs))) {
+          return AppSystemRulesConfig.fromMap(userData);
+        }
+        return AppSystemRulesConfig.fromMap(sysData);
       }
+      if (sysData != null) return AppSystemRulesConfig.fromMap(sysData);
+      if (userData != null) return AppSystemRulesConfig.fromMap(userData);
       return AppSystemRulesConfig.defaults;
     });
   }

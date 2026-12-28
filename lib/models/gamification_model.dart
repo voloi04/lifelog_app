@@ -21,6 +21,7 @@ class AppSystemRulesConfig {
     this.backupReminderDays = 30,
     this.adminContactEmail = '17vovanloi@gmail.com',
     this.appTagline = 'Sống kỷ luật · Ghi dấu hành trình mỗi ngày',
+    this.updatedAt,
   });
 
   static const AppSystemRulesConfig defaults = AppSystemRulesConfig();
@@ -37,6 +38,7 @@ class AppSystemRulesConfig {
   final int backupReminderDays;
   final String adminContactEmail;
   final String appTagline;
+  final DateTime? updatedAt;
 
   AppSystemRulesConfig copyWith({
     int? xpPerTodo,
@@ -116,6 +118,7 @@ class AppSystemRulesConfig {
       appTagline: ((data['appTagline'] as String?) ??
               'Sống kỷ luật · Ghi dấu hành trình mỗi ngày')
           .trim(),
+      updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
     );
   }
 }
@@ -171,6 +174,8 @@ class GamificationSummary {
     required this.last7Days,
     this.streakFreezesAvailable = 0,
     this.streakFreezesUsed = 0,
+    this.maxStreakFreezes = kMaxStreakFreezes,
+    this.streakDaysPerFreeze = kStreakDaysPerFreeze,
     this.activeDates = const <String>{},
     this.frozenDates = const <String>{},
   });
@@ -200,11 +205,17 @@ class GamificationSummary {
   final int bestStreak;
   final List<StreakDayPoint> last7Days;
 
-  /// Số Khiên Bảo Vệ Chuỗi hiện có (tối đa 2 khiên, tự động cứu 1 ngày quên).
+  /// Số Khiên Bảo Vệ Chuỗi hiện có (tối đa theo quy tắc Admin `maxStreakFreezes`, tự động cứu 1 ngày quên).
   final int streakFreezesAvailable;
 
   /// Tổng số Khiên đã tự động kích hoạt để cứu chuỗi.
   final int streakFreezesUsed;
+
+  /// Trần Khiên băng tối đa đang áp dụng từ bảng Quy tắc Hệ thống (mặc định 2, Admin chỉnh 1–5).
+  final int maxStreakFreezes;
+
+  /// Số ngày streak liên tiếp để tích 1 Khiên băng mới từ bảng Quy tắc Hệ thống (mặc định 7, Admin chỉnh 3–30).
+  final int streakDaysPerFreeze;
 
   /// Tập toàn bộ ngày ISO (`YYYY-MM-DD`) có hoạt động kỷ luật.
   final Set<String> activeDates;
@@ -216,11 +227,13 @@ class GamificationSummary {
   int get remainingXp =>
       isMaxLevel ? 0 : math.max(0, xpNeededForNext - xpIntoLevel);
 
-  /// Số ngày liên tiếp còn cần để nhận thêm 1 Khiên băng miễn phí (0 nếu đã đầy 2/2).
+  /// Số ngày liên tiếp còn cần để nhận thêm 1 Khiên băng miễn phí (0 nếu đã đầy `maxStreakFreezes`).
   int get daysUntilNextFreeze {
-    if (streakFreezesAvailable >= kMaxStreakFreezes) return 0;
-    final rem = currentStreak % kStreakDaysPerFreeze;
-    return rem == 0 ? kStreakDaysPerFreeze : kStreakDaysPerFreeze - rem;
+    if (streakFreezesAvailable >= maxStreakFreezes) return 0;
+    final perFreeze =
+        streakDaysPerFreeze < 1 ? kStreakDaysPerFreeze : streakDaysPerFreeze;
+    final rem = currentStreak % perFreeze;
+    return rem == 0 ? perFreeze : perFreeze - rem;
   }
 
   /// Ngày bắt đầu sớm nhất trong lịch sử Streak (để xác định ngày bỏ lỡ hợp lệ).
@@ -401,6 +414,8 @@ class GamificationSummary {
       last7Days: last7Days,
       streakFreezesAvailable: freezesAvailable,
       streakFreezesUsed: freezesUsed,
+      maxStreakFreezes: maxFreezes,
+      streakDaysPerFreeze: daysPerFreeze,
       activeDates: Set<String>.unmodifiable(sorted),
       frozenDates: Set<String>.unmodifiable(frozenDates),
     );

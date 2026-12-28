@@ -70,6 +70,7 @@ class DashboardTab extends StatefulWidget {
     this.onDeleteRecurringRule,
     this.onEquipAchievement,
     this.onSaveQuickJournal,
+    this.xpPerJournal = GamificationSummary.kXpPerJournal,
     this.onOpenTab,
     this.backupReminder,
     this.onOpenBackupSettings,
@@ -154,6 +155,7 @@ class DashboardTab extends StatefulWidget {
   final Future<void> Function(String? achievementId)? onEquipAchievement;
   final Future<void> Function(String content, JournalMood? mood)?
       onSaveQuickJournal;
+  final int xpPerJournal;
   final void Function(int tabIndex, {String? isoDate})? onOpenTab;
 
   final Future<void> Function({
@@ -250,6 +252,7 @@ class _DashboardTabState extends State<DashboardTab> {
                     todosTotalToday: widget.todosForDay.length,
                     todosDoneToday: todosDoneToday,
                     journalCountToday: journalCountForDay,
+                    xpPerJournal: widget.xpPerJournal,
                     onAddPriorityTodo: widget.onAddTodo,
                     onSaveQuickJournal: widget.onSaveQuickJournal!,
                   ),

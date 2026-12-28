@@ -237,7 +237,7 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                               const SizedBox(height: 2),
                               Text(
                                 nextFreezeDays == 0
-                                    ? 'Đã đủ tối đa 2/2 Khiên băng bảo vệ!'
+                                    ? 'Đã đủ tối đa ${summary.maxStreakFreezes}/${summary.maxStreakFreezes} Khiên băng bảo vệ!'
                                     : 'Còn $nextFreezeDays ngày liên tiếp nhận +1 Khiên băng',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -284,7 +284,7 @@ class _StreakCalendarSheetBodyState extends State<_StreakCalendarSheetBody> {
                             icon: Icons.ac_unit_rounded,
                             label: 'Khiên băng',
                             value:
-                                '${summary.streakFreezesAvailable}/${GamificationSummary.kMaxStreakFreezes}',
+                                '${summary.streakFreezesAvailable}/${summary.maxStreakFreezes}',
                           ),
                         ),
                       ],

@@ -183,9 +183,21 @@ List<GlobalSearchHit> runGlobalAppSearch({
     final plainTitle = RichTextFormatter.stripFormatting(n.title);
     final plainContent = RichTextFormatter.stripFormatting(n.content);
     final plainExtra = RichTextFormatter.stripFormatting(n.trimmedExtraContent);
-    if (matchesPhrase([plainTitle, plainContent, plainExtra, secName])) {
+    final checklistTitles = n.checklistItems.map((c) => c.title).toList();
+    if (matchesPhrase([
+      plainTitle,
+      plainContent,
+      plainExtra,
+      secName,
+      n.noteStyle.label,
+      ...checklistTitles,
+    ])) {
       final combinedFull = [
         if (n.content.trim().isNotEmpty) n.content.trim(),
+        if (n.hasChecklist)
+          n.checklistItems
+              .map((c) => '${c.isDone ? "[x]" : "[ ]"} ${c.title}')
+              .join('\n'),
         if (n.hasExtraContent) '## Nội dung bổ sung\n${n.trimmedExtraContent}',
       ].join('\n\n');
       hits.add(
@@ -194,10 +206,10 @@ List<GlobalSearchHit> runGlobalAppSearch({
           category: SearchResultCategory.notes,
           title:
               plainTitle.isNotEmpty ? plainTitle : 'Ghi chú không tiêu đề',
-          subtitle: 'Ghi chú Vĩnh viễn · $secName',
+          subtitle: 'Ghi chú Vĩnh viễn · $secName · ${n.noteStyle.label}',
           fullText: combinedFull.isNotEmpty ? combinedFull : n.title,
           dateLabel: secName,
-          icon: Icons.push_pin_rounded,
+          icon: n.noteStyle.icon,
           accent: AppTheme.accentAmber,
           targetTabIndex: 2,
         ),

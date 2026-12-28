@@ -765,7 +765,10 @@ class AchievementCatalog {
       'matrix_20': completedMatrixCount,
       'matrix_100': completedMatrixCount,
       'recurring_architect': recurringRules.length,
-      'ice_guardian': gamification.streakFreezesAvailable,
+      'ice_guardian': (gamification.maxStreakFreezes <= 1 &&
+              gamification.streakFreezesAvailable >= 1)
+          ? 2
+          : gamification.streakFreezesAvailable,
       'journal_10': journalEntries.length,
       'journal_100': journalEntries.length,
       'mood_explorer': distinctMoods.length,
