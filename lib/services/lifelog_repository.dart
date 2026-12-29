@@ -3014,6 +3014,85 @@ class LifeLogRepository {
     await _studyCardsCol.doc(cardId).delete();
   }
 
+  /// Di chuyển hàng loạt thẻ sang một Album khác trên Firestore (chia lô 400 doc).
+  Future<int> moveStudyCardsBatch({
+    required List<String> cardIds,
+    required String targetDeckId,
+  }) async {
+    final cleanDeckId = targetDeckId.trim();
+    final uniqueIds = cardIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
+    if (cleanDeckId.isEmpty || uniqueIds.isEmpty) return 0;
+
+    for (int start = 0; start < uniqueIds.length; start += 400) {
+      final end =
+          (start + 400 > uniqueIds.length) ? uniqueIds.length : start + 400;
+      final batch = _db.batch();
+      final now = FieldValue.serverTimestamp();
+      for (int i = start; i < end; i++) {
+        batch.update(_studyCardsCol.doc(uniqueIds[i]), {
+          'deckId': cleanDeckId,
+          'updatedAt': now,
+        });
+      }
+      await batch.commit();
+    }
+    return uniqueIds.length;
+  }
+
+  /// Đổi trạng thái ghi nhớ (`Đã thuộc` / `Hơi quên` / `Chưa nhớ`) hàng loạt trên Firestore (chia lô 400 doc).
+  Future<int> recordStudyCardsReviewBatch({
+    required List<StudyCardModel> cards,
+    required StudyReviewRating rating,
+  }) async {
+    if (cards.isEmpty) return 0;
+    final refNow = DateTime.now();
+    for (int start = 0; start < cards.length; start += 400) {
+      final end = (start + 400 > cards.length) ? cards.length : start + 400;
+      final batch = _db.batch();
+      final serverNow = FieldValue.serverTimestamp();
+      for (int i = start; i < end; i++) {
+        final updated = cards[i].applyReviewOutcome(rating, now: refNow);
+        batch.update(_studyCardsCol.doc(cards[i].id), {
+          'masteryLevel': updated.masteryLevel,
+          'correctStreak': updated.correctStreak,
+          'wrongCount': updated.wrongCount,
+          'reviewCount': updated.reviewCount,
+          'lastRating': updated.lastRating != null
+              ? updated.lastRating!.firestoreValue
+              : FieldValue.delete(),
+          'nextReviewAt': updated.nextReviewAt != null
+              ? Timestamp.fromDate(updated.nextReviewAt!)
+              : FieldValue.delete(),
+          'lastReviewedAt': updated.lastReviewedAt != null
+              ? Timestamp.fromDate(updated.lastReviewedAt!)
+              : serverNow,
+          'updatedAt': serverNow,
+        });
+      }
+      await batch.commit();
+    }
+    return cards.length;
+  }
+
+  /// Xóa hàng loạt thẻ từ vựng trên Firestore (chia lô 400 doc an toàn).
+  Future<int> deleteStudyCardsBatch(List<String> cardIds) async {
+    final uniqueIds = cardIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
+    if (uniqueIds.isEmpty) return 0;
+    final refs = <DocumentReference<Map<String, dynamic>>>[
+      for (final id in uniqueIds) _studyCardsCol.doc(id),
+    ];
+    await _deleteRefsInBatches(refs);
+    return uniqueIds.length;
+  }
+
   // ===========================================================================
   // PHẦN 10: XUẤT / NHẬP SAO LƯU TOÀN BỘ DỮ LIỆU & ẢNH LOCAL
   // ===========================================================================

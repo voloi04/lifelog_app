@@ -489,6 +489,41 @@ class StudyCardModel {
     return !nextReviewAt!.isAfter(ref);
   }
 
+  /// Thẻ có đang thực sự "Cần ôn" tại thời điểm [now] hay không:
+  /// - Bấm "Chưa nhớ" (`isForgot`): luôn cần ôn ngay.
+  /// - Chưa từng ôn lần nào (`reviewCount == 0 && lastRating == null`): luôn cần ôn.
+  /// - Đã bấm "Đã thuộc" hoặc "Hơi quên": rời ngay khỏi "Cần ôn" cho đến khi tới hạn `nextReviewAt`
+  ///   (lịch SRS tự giãn 1 → 3 → 7 → 14 → 30 ngày sau mỗi lần làm đúng liên tiếp).
+  /// - Với dữ liệu cũ chưa có `nextReviewAt`: không còn cần ôn nếu đã `isKnown`.
+  bool needsReview([DateTime? now]) {
+    final ref = now ?? DateTime.now();
+    if (isForgot) return true;
+    if (reviewCount == 0 && lastRating == null) return true;
+    if (nextReviewAt == null) return !isKnown;
+    return !nextReviewAt!.isAfter(ref);
+  }
+
+  /// Nhóm "Mới thêm" — giúp tách riêng mẻ từ mới nhập khỏi kho từ cũ:
+  /// - Nếu chưa ôn lần nào (`reviewCount == 0 && lastRating == null`): LUÔN còn ở "Mới thêm".
+  /// - Nếu đã làm đúng nhiều lần (`correctStreak >= 3` hoặc `masteryLevel >= 3`): tự rời khỏi "Mới thêm" ngay.
+  /// - Nếu đã ôn 1–2 lần: có hiệu lực trong vòng 3 ngày kể từ `createdAt`.
+  bool isNewlyAdded([DateTime? now]) {
+    if (reviewCount == 0 && lastRating == null) return true;
+    if (correctStreak >= 3 || masteryLevel >= 3) return false;
+    final created = createdAt;
+    if (created == null) return false;
+    final ref = now ?? DateTime.now();
+    return ref.difference(created) < const Duration(days: 3);
+  }
+
+  /// Thẻ đã được thêm từ lâu (từ [days] ngày trở lên, VD: 30 ngày) — hỗ trợ lọc rà soát / chuyển Album lưu trữ.
+  bool isOlderThanDays(int days, [DateTime? now]) {
+    final created = createdAt;
+    if (created == null) return false;
+    final ref = now ?? DateTime.now();
+    return ref.difference(created) >= Duration(days: days);
+  }
+
   /// Thẻ còn yếu / hay nhầm cần ưu tiên ôn lại.
   bool get isWeak => masteryLevel < 2 || wrongCount > correctStreak;
 
@@ -1148,7 +1183,7 @@ class StudySessionSampler {
         forgot.add(c);
       } else if (c.isHard) {
         hard.add(c);
-      } else if (!c.isKnown || c.reviewCount == 0 || c.isDueForReview(ref)) {
+      } else if (c.isNewlyAdded(ref) || c.needsReview(ref)) {
         dueOrFresh.add(c);
       } else {
         known.add(c);

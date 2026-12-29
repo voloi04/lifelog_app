@@ -7933,6 +7933,225 @@ void main() {
       expect(decoded.cards.length, 4);
       expect(decoded.cards.first.exampleVi, 'Tôi ăn một quả táo.');
       expect(decoded.cards.first.lastRating, StudyReviewRating.good);
+
+      // 6. needsReview & isNewlyAdded (3 ngày / 3 lần đúng / chưa ôn lần nào luôn giữ)
+      final refNow = DateTime(2026, 12, 29, 10, 0);
+      final neverReviewedOld = StudyCardModel(
+        id: 'nr_old',
+        deckId: 'd1',
+        front: 'Tisch',
+        meaningVi: 'Cái bàn',
+        createdAt: refNow.subtract(const Duration(days: 10)),
+      );
+      expect(neverReviewedOld.needsReview(refNow), isTrue);
+      expect(neverReviewedOld.isNewlyAdded(refNow), isTrue);
+
+      // Vừa bấm "Đã thuộc" lần 1 -> rời ngay khỏi "Cần ôn" cho tới ngày mai, vẫn ở "Mới thêm" vì mới thêm < 3 ngày
+      final firstGoodToday = StudyCardModel(
+        id: 'fg1',
+        deckId: 'd1',
+        front: 'Stuhl',
+        meaningVi: 'Cái ghế',
+        createdAt: refNow.subtract(const Duration(days: 1)),
+      ).applyReviewOutcome(StudyReviewRating.good, now: refNow);
+      expect(firstGoodToday.isKnown, isTrue);
+      expect(firstGoodToday.needsReview(refNow), isFalse);
+      expect(
+        firstGoodToday.needsReview(refNow.add(const Duration(days: 1))),
+        isTrue,
+      );
+      expect(firstGoodToday.isNewlyAdded(refNow), isTrue);
+
+      // Làm đúng 3 lần liên tiếp -> rời khỏi "Mới thêm" ngay cả khi chưa hết 3 ngày
+      final masteredFast = firstGoodToday
+          .applyReviewOutcome(StudyReviewRating.good, now: refNow)
+          .applyReviewOutcome(StudyReviewRating.good, now: refNow);
+      expect(masteredFast.correctStreak, 3);
+      expect(masteredFast.isNewlyAdded(refNow), isFalse);
+
+      // Đã ôn 1 lần và quá 3 ngày kể từ lúc thêm -> tự rời "Mới thêm"
+      final reviewedFourDaysAgo = StudyCardModel(
+        id: 'r4d',
+        deckId: 'd1',
+        front: 'Lampe',
+        meaningVi: 'Cái đèn',
+        createdAt: refNow.subtract(const Duration(days: 4)),
+        reviewCount: 1,
+        correctStreak: 1,
+        masteryLevel: 1,
+        lastRating: StudyReviewRating.good,
+        nextReviewAt: refNow.add(const Duration(days: 2)),
+      );
+      expect(reviewedFourDaysAgo.isNewlyAdded(refNow), isFalse);
+      expect(reviewedFourDaysAgo.needsReview(refNow), isFalse);
+
+      // Lọc Cũ >30 ngày
+      final veryOld = StudyCardModel(
+        id: 'old45',
+        deckId: 'd1',
+        front: 'Fenster',
+        meaningVi: 'Cửa sổ',
+        createdAt: refNow.subtract(const Duration(days: 45)),
+      );
+      expect(veryOld.isOlderThanDays(30, refNow), isTrue);
+      expect(firstGoodToday.isOlderThanDays(30, refNow), isFalse);
+    },
+  );
+
+  testWidgets(
+    'StudyTab Mới thêm scope, status guide & multi-select batch Move to another Album work cleanly',
+    (tester) async {
+      final now = DateTime.now();
+      final decks = <StudyDeckModel>[
+        const StudyDeckModel(
+          id: 'd_main',
+          title: 'Từ vựng đã học',
+          deckType: StudyDeckType.german,
+          ttsLanguageTag: 'de-DE',
+        ),
+        const StudyDeckModel(
+          id: 'd_archive',
+          title: 'Kho đã thuộc',
+          deckType: StudyDeckType.german,
+          ttsLanguageTag: 'de-DE',
+        ),
+      ];
+      final cards = <StudyCardModel>[
+        StudyCardModel(
+          id: 'c_new',
+          deckId: 'd_main',
+          front: 'Brot',
+          meaningVi: 'Bánh mì',
+          article: 'das',
+          createdAt: now.subtract(const Duration(hours: 2)),
+        ),
+        StudyCardModel(
+          id: 'c_old_known',
+          deckId: 'd_main',
+          front: 'Wasser',
+          meaningVi: 'Nước',
+          article: 'das',
+          masteryLevel: 3,
+          correctStreak: 3,
+          reviewCount: 3,
+          lastRating: StudyReviewRating.good,
+          nextReviewAt: now.add(const Duration(days: 7)),
+          createdAt: now.subtract(const Duration(days: 40)),
+        ),
+      ];
+
+      List<String> movedIds = const [];
+      String? movedTargetDeck;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: StudyTab(
+              decks: decks,
+              cards: cards,
+              onCreateDeck: ({
+                required title,
+                description,
+                required deckType,
+                groupName,
+                required colorHex,
+                iconKey,
+                ttsLanguageTag,
+              }) async =>
+                  'd_new',
+              onUpdateDeck: ({
+                required deckId,
+                required title,
+                description,
+                required deckType,
+                groupName,
+                required colorHex,
+                iconKey,
+                ttsLanguageTag,
+              }) async {},
+              onReorderDecks: (_) async {},
+              onDeleteDeck: (_) async {},
+              onCreateCard: ({
+                required deckId,
+                required front,
+                required meaningVi,
+                meaningEn,
+                article,
+                partOfSpeech,
+                extraForms,
+                example,
+                exampleVi,
+                note,
+                customDistractors = const [],
+              }) async {},
+              onCreateCardsBatch: ({
+                required deckId,
+                required drafts,
+              }) async =>
+                  drafts.length,
+              onUpdateCard: ({
+                required cardId,
+                required deckId,
+                required front,
+                required meaningVi,
+                meaningEn,
+                article,
+                partOfSpeech,
+                extraForms,
+                example,
+                exampleVi,
+                note,
+                customDistractors = const [],
+              }) async {},
+              onToggleCardStarred: (_, _) async {},
+              onRecordCardReview: (_, _) async {},
+              onMoveCardsBatch: ({
+                required cardIds,
+                required targetDeckId,
+              }) async {
+                movedIds = cardIds;
+                movedTargetDeck = targetDeckId;
+                return cardIds.length;
+              },
+              onResetDeckProgress: (_) async {},
+              onDeleteCard: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Kiểm tra: 2 thẻ -> chỉ 1 Cần ôn (c_new), 1 Mới thêm (c_new), 1 Đã thuộc (c_old_known) — KHÔNG còn đếm chồng!
+      expect(find.text('Cần ôn (1)'), findsOneWidget);
+      expect(find.text('Mới thêm (1)'), findsOneWidget);
+      expect(find.text('Đã thuộc (1)'), findsOneWidget);
+
+      // Mở hộp thoại giải thích trạng thái (?)
+      await tester.tap(find.byTooltip('Giải thích trạng thái & quản lý từ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cách phân loại & Quản lý từ'), findsOneWidget);
+      await tester.tap(find.text('Đã hiểu'));
+      await tester.pumpAndSettle();
+
+      // Cuộn tới nút Chọn -> chọn hết -> Chuyển Album -> chọn "Kho đã thuộc"
+      await tester.scrollUntilVisible(
+        find.text('Chọn'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chọn'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chọn hết (2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã chọn 2'), findsOneWidget);
+      await tester.tap(find.text('Chuyển Album'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kho đã thuộc').last);
+      await tester.pumpAndSettle();
+      expect(movedIds.length, 2);
+      expect(movedTargetDeck, 'd_archive');
     },
   );
 }

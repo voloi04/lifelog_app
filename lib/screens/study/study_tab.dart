@@ -25,11 +25,13 @@ const Color _kGermanGreen = Color(0xFF15803D);
 
 enum _StudyCardFilter {
   all,
-  dueOrWeak,
+  needReview,
+  newlyAdded,
   known,
   hard,
   forgot,
   starred,
+  olderThan30Days,
   hasEnglish,
   der,
   die,
@@ -38,7 +40,8 @@ enum _StudyCardFilter {
 
 enum _StudyCardSort {
   random('Ngẫu nhiên'),
-  newest('Mới thêm'),
+  newest('Mới nhất'),
+  oldest('Cũ nhất'),
   weakFirst('Chưa thuộc trước'),
   wrongFirst('Hay sai trước'),
   starredFirst('Sao ưu tiên'),
@@ -48,7 +51,15 @@ enum _StudyCardSort {
   final String label;
 }
 
-enum _StudySessionScope { all, needReview, known, hard, forgot, starred }
+enum _StudySessionScope {
+  all,
+  needReview,
+  newlyAdded,
+  known,
+  hard,
+  forgot,
+  starred,
+}
 
 /// Trang Học tập & Album Từ vựng (Tiếng Đức làm trung tâm + hỗ trợ Ngoại ngữ khác & Đa chủ đề):
 /// - Quản lý cuốn Album phân loại (Tiếng Đức / Ngoại ngữ / Đa chủ đề), kéo-thả sắp xếp, nhóm chủ đề.
@@ -71,8 +82,11 @@ class StudyTab extends StatefulWidget {
     required this.onUpdateCard,
     required this.onToggleCardStarred,
     required this.onRecordCardReview,
+    this.onBatchRecordCardReview,
+    this.onMoveCardsBatch,
     required this.onResetDeckProgress,
     required this.onDeleteCard,
+    this.onDeleteCardsBatch,
     this.onExportStudyJson,
     this.onImportStudyJson,
     this.onSpeak,
@@ -148,8 +162,17 @@ class StudyTab extends StatefulWidget {
   final Future<void> Function(String cardId, bool starred) onToggleCardStarred;
   final Future<void> Function(StudyCardModel card, StudyReviewRating rating)
       onRecordCardReview;
+  final Future<int> Function(
+    List<StudyCardModel> cards,
+    StudyReviewRating rating,
+  )? onBatchRecordCardReview;
+  final Future<int> Function({
+    required List<String> cardIds,
+    required String targetDeckId,
+  })? onMoveCardsBatch;
   final Future<void> Function(String deckId) onResetDeckProgress;
   final Future<void> Function(StudyCardModel card) onDeleteCard;
+  final Future<int> Function(List<String> cardIds)? onDeleteCardsBatch;
   final Future<void> Function({
     required List<StudyDeckModel> decks,
     required List<StudyCardModel> cards,
@@ -179,6 +202,8 @@ class _StudyTabState extends State<StudyTab> {
   _StudyCardSort _cardSort = _StudyCardSort.random;
   int _randomSeed = DateTime.now().millisecondsSinceEpoch;
   int _visibleCardLimit = _kInitialCardLimit;
+  bool _selectionMode = false;
+  final Set<String> _selectedCardIds = <String>{};
 
   final Map<String, bool> _localStarOverrides = <String, bool>{};
 
@@ -200,6 +225,13 @@ class _StudyTabState extends State<StudyTab> {
       _selectedDeckId = null;
     }
     _mergedDeckIds.removeWhere((id) => !widget.decks.any((d) => d.id == id));
+    if (_selectedCardIds.isNotEmpty) {
+      final existingCardIds = <String>{for (final c in widget.cards) c.id};
+      _selectedCardIds.removeWhere((id) => !existingCardIds.contains(id));
+      if (_selectedCardIds.isEmpty && _selectionMode) {
+        _selectionMode = false;
+      }
+    }
     if (_localStarOverrides.isNotEmpty) {
       final byId = <String, StudyCardModel>{
         for (final c in widget.cards) c.id: c,
@@ -386,6 +418,419 @@ class _StudyTabState extends State<StudyTab> {
       message: 'Đã sao chép ${cards.length} thẻ ($label) dạng "|"',
       accent: _kGermanGreen,
     );
+  }
+
+  void _openStatusGuideDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.info_outline_rounded, color: _kGermanGold, size: 22),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Cách phân loại & Quản lý từ',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        content: const SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '• Cần ôn: Gồm các từ chưa ôn lần nào, từ bấm "Chưa nhớ", và các từ đã đến hẹn nhắc lại theo lịch giãn dần (1 → 3 → 7 → 14 → 30 ngày). Khi bạn bấm "Đã thuộc", từ sẽ rời khỏi "Cần ôn" ngay lập tức cho tới ngày hẹn kế tiếp.',
+                style: TextStyle(fontSize: 12.5, height: 1.45),
+              ),
+              SizedBox(height: 8),
+              Text(
+                '• Mới thêm: Giữ lại mẻ từ vừa nhập trong 3 ngày để bạn cày kỹ (nếu làm đúng 3 lần liên tiếp sẽ tự tốt nghiệp sớm). Riêng từ chưa ôn lần nào sẽ luôn nằm ở "Mới thêm" để không bị trôi.',
+                style: TextStyle(fontSize: 12.5, height: 1.45),
+              ),
+              SizedBox(height: 8),
+              Text(
+                '• Đã thuộc / Hơi quên / Chưa nhớ: Phản ánh đúng đánh giá gần nhất của bạn trên từng thẻ.',
+                style: TextStyle(fontSize: 12.5, height: 1.45),
+              ),
+              SizedBox(height: 8),
+              Text(
+                '• Quản lý khi quá nhiều từ: Bấm "Chọn" ở đầu Danh sách (có thể lọc trước theo "Đã thuộc" hoặc "Cũ >30 ngày"), rồi bấm "Chuyển Album" để tách sang Album chủ đề hoặc Album Lưu trữ chỉ trong 1 chạm!',
+                style: TextStyle(fontSize: 12.5, height: 1.45),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _kGermanBlack),
+            onPressed: () => Navigator.pop(dCtx),
+            child: const Text(
+              'Đã hiểu',
+              style: TextStyle(color: _kGermanGoldBright),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openBatchMoveDeckSheet(List<String> cardIds) async {
+    if (cardIds.isEmpty) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final sortedDecks = StudyDeckModel.sortDecks(widget.decks);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        decoration: BoxDecoration(
+          color: Theme.of(ctx).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade400.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(
+                  Icons.drive_file_move_rounded,
+                  color: _kGermanGold,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Chuyển ${cardIds.length} thẻ sang Album',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _openQuickCreateDeckAndMove(cardIds);
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _kGermanRed,
+                side: BorderSide(color: _kGermanRed.withValues(alpha: 0.55)),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+              icon: const Icon(Icons.create_new_folder_rounded, size: 18),
+              label: const Text(
+                '+ Tạo Album mới & chuyển ngay vào đó',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: sortedDecks.length,
+                itemBuilder: (_, i) {
+                  final d = sortedDecks[i];
+                  final count =
+                      widget.cards.where((c) => c.deckId == d.id).length;
+                  final isCurrent = d.id == _selectedDeckId;
+                  return Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: VisualIconBadge(
+                        preset: VisualIcons.resolve(
+                          iconKey: d.iconKey,
+                          fallbackText: d.title,
+                          defaultKey: 'study',
+                        ),
+                        size: 36,
+                        overrideColor: colorFromHex(d.colorHex),
+                      ),
+                      title: Text(
+                        d.title,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${d.deckType.shortLabel}${d.normalizedGroupName.isNotEmpty ? ' · ${d.normalizedGroupName}' : ''} · $count thẻ${isCurrent ? ' (Đang mở)' : ''}',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      trailing: isCurrent
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              size: 18,
+                              color: _kGermanGold,
+                            )
+                          : const Icon(Icons.chevron_right_rounded),
+                      onTap: isCurrent
+                          ? null
+                          : () async {
+                              Navigator.pop(ctx);
+                              await _executeMoveCardsBatch(cardIds, d.id);
+                            },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openQuickCreateDeckAndMove(List<String> cardIds) async {
+    final titleCtrl = TextEditingController();
+    final groupCtrl = TextEditingController();
+    bool saving = false;
+    final activeDeck = _findDeckById(_selectedDeckId);
+    final baseType = activeDeck?.deckType ?? _typeFilter ?? StudyDeckType.german;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _SheetControllersOwner(
+        controllers: [titleCtrl, groupCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+            return Container(
+              padding: EdgeInsets.fromLTRB(18, 14, 18, 18 + bottomInset),
+              decoration: BoxDecoration(
+                color: Theme.of(ctx).colorScheme.surface,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(26)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Tạo Album mới & chuyển ${cardIds.length} thẻ',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: titleCtrl,
+                    maxLength: 60,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên Album mới *',
+                      hintText: 'VD: Từ đã thuộc (Lưu trữ) hoặc A1 · Đồ ăn',
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: groupCtrl,
+                    maxLength: 36,
+                    decoration: const InputDecoration(
+                      labelText: 'Nhóm chủ đề (tùy chọn)',
+                      hintText: 'VD: Tiếng Đức A1',
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _kGermanRed,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            final title = titleCtrl.text.trim();
+                            if (title.isEmpty) return;
+                            setModalState(() => saving = true);
+                            try {
+                              final newDeckId = await widget.onCreateDeck(
+                                title: title,
+                                deckType: baseType,
+                                groupName: groupCtrl.text.trim(),
+                                colorHex: colorToHex(baseType.color),
+                                iconKey: 'study',
+                                ttsLanguageTag: baseType.defaultTtsLocale,
+                              );
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (newDeckId != null && newDeckId.isNotEmpty) {
+                                await _executeMoveCardsBatch(
+                                  cardIds,
+                                  newDeckId,
+                                );
+                              }
+                            } finally {
+                              if (ctx.mounted) {
+                                setModalState(() => saving = false);
+                              }
+                            }
+                          },
+                    child: Text(
+                      saving
+                          ? 'Đang tạo & chuyển...'
+                          : 'Tạo & chuyển ${cardIds.length} thẻ',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _executeMoveCardsBatch(
+    List<String> cardIds,
+    String targetDeckId,
+  ) async {
+    if (widget.onMoveCardsBatch != null) {
+      await widget.onMoveCardsBatch!(
+        cardIds: cardIds,
+        targetDeckId: targetDeckId,
+      );
+    } else {
+      final byId = <String, StudyCardModel>{
+        for (final c in widget.cards) c.id: c,
+      };
+      for (final id in cardIds) {
+        final c = byId[id];
+        if (c == null) continue;
+        await widget.onUpdateCard(
+          cardId: c.id,
+          deckId: targetDeckId,
+          front: c.front,
+          meaningVi: c.meaningVi,
+          meaningEn: c.meaningEn,
+          article: c.article,
+          partOfSpeech: c.partOfSpeech,
+          extraForms: c.extraForms,
+          example: c.example,
+          exampleVi: c.exampleVi,
+          note: c.note,
+          customDistractors: c.customDistractors,
+        );
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _selectionMode = false;
+        _selectedCardIds.clear();
+      });
+    }
+  }
+
+  Future<void> _executeBatchRate(
+    List<StudyCardModel> cards,
+    StudyReviewRating rating,
+  ) async {
+    if (cards.isEmpty) return;
+    if (widget.onBatchRecordCardReview != null) {
+      await widget.onBatchRecordCardReview!(cards, rating);
+    } else {
+      for (final c in cards) {
+        await widget.onRecordCardReview(c, rating);
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _selectionMode = false;
+        _selectedCardIds.clear();
+      });
+    }
+  }
+
+  Future<void> _confirmBatchDeleteCards(List<String> cardIds) async {
+    if (cardIds.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text(
+          'Xóa các thẻ đã chọn?',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Sẽ xóa vĩnh viễn ${cardIds.length} thẻ từ vựng khỏi Album và trên Firestore. Thao tác này không thể hoàn tác.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _kGermanRed),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: Text(
+              'Xóa ${cardIds.length} thẻ',
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    if (widget.onDeleteCardsBatch != null) {
+      await widget.onDeleteCardsBatch!(cardIds);
+    } else {
+      final byId = <String, StudyCardModel>{
+        for (final c in widget.cards) c.id: c,
+      };
+      for (final id in cardIds) {
+        final c = byId[id];
+        if (c != null) await widget.onDeleteCard(c);
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _selectionMode = false;
+        _selectedCardIds.clear();
+      });
+    }
   }
 
   // ===========================================================================
@@ -2417,17 +2862,24 @@ class _StudyTabState extends State<StudyTab> {
                 .where((c) => filteredDeckIds.contains(c.deckId))
                 .toList());
 
-    final dueOrWeakInScope = scopedAllCards
-        .where((c) => c.isDueForReview(now) || c.isWeak)
+    final dueInScope = scopedAllCards
+        .where((c) => c.needsReview(now))
+        .toList();
+    final newlyAddedInScope = scopedAllCards
+        .where((c) => c.isNewlyAdded(now))
         .toList();
     final knownInScope = scopedAllCards.where((c) => c.isKnown).toList();
     final hardInScope = scopedAllCards.where((c) => c.isHard).toList();
     final forgotInScope = scopedAllCards.where((c) => c.isForgot).toList();
     final starredInScope = scopedAllCards.where(_isCardStarred).toList();
+    final olderThan30InScope = scopedAllCards
+        .where((c) => c.isOlderThanDays(30, now))
+        .toList();
 
     final sessionCards = switch (_sessionScope) {
       _StudySessionScope.all => scopedAllCards,
-      _StudySessionScope.needReview => dueOrWeakInScope,
+      _StudySessionScope.needReview => dueInScope,
+      _StudySessionScope.newlyAdded => newlyAddedInScope,
       _StudySessionScope.known => knownInScope,
       _StudySessionScope.hard => hardInScope,
       _StudySessionScope.forgot => forgotInScope,
@@ -2435,8 +2887,7 @@ class _StudyTabState extends State<StudyTab> {
     };
 
     // Tổng chỉ số toàn trang Học tập
-    final totalDueAll =
-        widget.cards.where((c) => c.isDueForReview(now) || c.isWeak).length;
+    final totalDueAll = widget.cards.where((c) => c.needsReview(now)).length;
     final totalKnownAll = widget.cards.where((c) => c.isKnown).length;
 
     // Lọc & sắp xếp danh sách hiển thị thẻ
@@ -2450,8 +2901,11 @@ class _StudyTabState extends State<StudyTab> {
       switch (_cardFilter) {
         case _StudyCardFilter.all:
           break;
-        case _StudyCardFilter.dueOrWeak:
-          if (!c.isDueForReview(now) && !c.isWeak) return false;
+        case _StudyCardFilter.needReview:
+          if (!c.needsReview(now)) return false;
+          break;
+        case _StudyCardFilter.newlyAdded:
+          if (!c.isNewlyAdded(now)) return false;
           break;
         case _StudyCardFilter.known:
           if (!c.isKnown) return false;
@@ -2464,6 +2918,9 @@ class _StudyTabState extends State<StudyTab> {
           break;
         case _StudyCardFilter.starred:
           if (!_isCardStarred(c)) return false;
+          break;
+        case _StudyCardFilter.olderThan30Days:
+          if (!c.isOlderThanDays(30, now)) return false;
           break;
         case _StudyCardFilter.hasEnglish:
           if (!c.hasMeaningEn) return false;
@@ -2514,6 +2971,9 @@ class _StudyTabState extends State<StudyTab> {
         break;
       case _StudyCardSort.newest:
         visibleCards.sort((a, b) => cardTs(b).compareTo(cardTs(a)));
+        break;
+      case _StudyCardSort.oldest:
+        visibleCards.sort((a, b) => cardTs(a).compareTo(cardTs(b)));
         break;
       case _StudyCardSort.weakFirst:
         visibleCards.sort((a, b) {
@@ -3268,7 +3728,7 @@ class _StudyTabState extends State<StudyTab> {
                               )
                             else
                               Text(
-                                '${scopedAllCards.length} thẻ · ${knownInScope.length} đã thuộc · ${dueOrWeakInScope.length} cần ôn',
+                                '${scopedAllCards.length} thẻ · ${knownInScope.length} đã thuộc · ${dueInScope.length} cần ôn',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
@@ -3276,6 +3736,20 @@ class _StudyTabState extends State<StudyTab> {
                                 ),
                               ),
                           ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Giải thích trạng thái & quản lý từ',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        onPressed: _openStatusGuideDialog,
+                        icon: Icon(
+                          Icons.help_outline_rounded,
+                          size: 18,
+                          color: Colors.grey.shade500,
                         ),
                       ),
                       if (sortedDecks.length >= 2)
@@ -3312,7 +3786,7 @@ class _StudyTabState extends State<StudyTab> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Phạm vi thẻ cho phiên ôn tập: Tất cả / Cần ôn / Đã thuộc / Hơi quên / Chưa nhớ / Đánh sao
+                  // Phạm vi thẻ cho phiên ôn tập: Tất cả / Cần ôn / Mới thêm / Đã thuộc / Hơi quên / Chưa nhớ / Đánh sao
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -3328,13 +3802,25 @@ class _StudyTabState extends State<StudyTab> {
                         ),
                         const SizedBox(width: 6),
                         _StudyMiniPill(
-                          label: 'Cần ôn (${dueOrWeakInScope.length})',
+                          label: 'Cần ôn (${dueInScope.length})',
                           active:
                               _sessionScope == _StudySessionScope.needReview,
                           color: _kGermanRed,
                           isDark: isDark,
                           onTap: () => setState(
                             () => _sessionScope = _StudySessionScope.needReview,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Mới thêm (${newlyAddedInScope.length})',
+                          icon: Icons.auto_awesome_rounded,
+                          active:
+                              _sessionScope == _StudySessionScope.newlyAdded,
+                          color: const Color(0xFF0F766E),
+                          isDark: isDark,
+                          onTap: () => setState(
+                            () => _sessionScope = _StudySessionScope.newlyAdded,
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -3557,86 +4043,301 @@ class _StudyTabState extends State<StudyTab> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Danh sách',
+                          _selectionMode
+                              ? 'Đã chọn ${_selectedCardIds.length}'
+                              : 'Danh sách',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            _openBulkImportSheet(defaultDeck: activeDeck),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _kGermanGold,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 7,
+                      if (_selectionMode) ...[
+                        TextButton(
+                          onPressed: visibleCards.isEmpty
+                              ? null
+                              : () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    final allVisibleIds = visibleCards
+                                        .map((c) => c.id)
+                                        .toSet();
+                                    final allPicked = allVisibleIds.every(
+                                      _selectedCardIds.contains,
+                                    );
+                                    if (allPicked) {
+                                      _selectedCardIds.removeAll(allVisibleIds);
+                                    } else {
+                                      _selectedCardIds.addAll(allVisibleIds);
+                                    }
+                                  });
+                                },
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
                           ),
-                          visualDensity: VisualDensity.compact,
-                          side: BorderSide(
-                            color: _kGermanGold.withValues(alpha: 0.55),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(11),
+                          child: Text(
+                            visibleCards.isNotEmpty &&
+                                    visibleCards.every(
+                                      (c) => _selectedCardIds.contains(c.id),
+                                    )
+                                ? 'Bỏ chọn'
+                                : 'Chọn hết (${visibleCards.length})',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
-                        icon: const Icon(
-                          Icons.playlist_add_rounded,
-                          size: 16,
-                          color: _kGermanGold,
+                        FilledButton(
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _selectionMode = false;
+                              _selectedCardIds.clear();
+                            });
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _kGermanBlack,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                          ),
+                          child: const Text(
+                            'Xong',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: _kGermanGoldBright,
+                            ),
+                          ),
                         ),
-                        label: const Text(
-                          'Dán loạt',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
+                      ] else ...[
+                        if (scopedAllCards.isNotEmpty) ...[
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _selectionMode = true;
+                                _selectedCardIds.clear();
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF27272A)
+                                    : const Color(0xFFF4F4F5),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: germanCardBorder),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.checklist_rounded,
+                                    size: 15,
+                                    color: primaryInk,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  const Text(
+                                    'Chọn',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              _openBulkImportSheet(defaultDeck: activeDeck),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _kGermanGold,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 7,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            side: BorderSide(
+                              color: _kGermanGold.withValues(alpha: 0.55),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.playlist_add_rounded,
+                            size: 15,
                             color: _kGermanGold,
                           ),
+                          label: const Text(
+                            'Dán loạt',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: _kGermanGold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        BouncyTap(
+                          onTap: () =>
+                              _openCardEditorSheet(defaultDeck: activeDeck),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.add_rounded,
+                                  size: 15,
+                                  color: Colors.white,
+                                ),
+                                SizedBox(width: 2),
+                                Text(
+                                  'Thêm từ',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (_selectionMode) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: _kGermanBlack,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _kGermanGoldBright.withValues(alpha: 0.55),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      BouncyTap(
-                        onTap: () =>
-                            _openCardEditorSheet(defaultDeck: activeDeck),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
+                      child: Builder(
+                        builder: (_) {
+                          final selectedIds = _selectedCardIds.toList();
+                          final selectedCards = widget.cards
+                              .where((c) => _selectedCardIds.contains(c.id))
+                              .toList();
+                          final hasSelected = selectedIds.isNotEmpty;
+                          return Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
                             children: [
-                              Icon(
-                                Icons.add_rounded,
-                                size: 15,
-                                color: Colors.white,
+                              OutlinedButton.icon(
+                                onPressed: hasSelected
+                                    ? () => _openBatchMoveDeckSheet(selectedIds)
+                                    : null,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _kGermanGoldBright,
+                                  visualDensity: VisualDensity.compact,
+                                  side: BorderSide(
+                                    color: _kGermanGoldBright.withValues(
+                                      alpha: hasSelected ? 0.75 : 0.25,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.drive_file_move_rounded,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Chuyển Album',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                              SizedBox(width: 3),
-                              Text(
-                                'Thêm từ',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
+                              for (final r in StudyReviewRating.values)
+                                OutlinedButton(
+                                  onPressed: hasSelected
+                                      ? () =>
+                                          _executeBatchRate(selectedCards, r)
+                                      : null,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: r.color,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 6,
+                                    ),
+                                    side: BorderSide(
+                                      color: r.color.withValues(
+                                        alpha: hasSelected ? 0.75 : 0.25,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    r.label,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              OutlinedButton.icon(
+                                onPressed: hasSelected
+                                    ? () =>
+                                        _confirmBatchDeleteCards(selectedIds)
+                                    : null,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _kGermanRed,
+                                  visualDensity: VisualDensity.compact,
+                                  side: BorderSide(
+                                    color: _kGermanRed.withValues(
+                                      alpha: hasSelected ? 0.85 : 0.25,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 15,
+                                ),
+                                label: Text(
+                                  'Xóa (${selectedIds.length})',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
-                        ),
+                          );
+                        },
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
 
                   // Tìm kiếm + Xáo trộn nhanh + Sắp xếp
@@ -3791,11 +4492,23 @@ class _StudyTabState extends State<StudyTab> {
                         const SizedBox(width: 6),
                         _StudyMiniPill(
                           label: 'Cần ôn',
-                          active: _cardFilter == _StudyCardFilter.dueOrWeak,
+                          active: _cardFilter == _StudyCardFilter.needReview,
                           color: _kGermanRed,
                           isDark: isDark,
                           onTap: () => setState(() {
-                            _cardFilter = _StudyCardFilter.dueOrWeak;
+                            _cardFilter = _StudyCardFilter.needReview;
+                            _visibleCardLimit = _kInitialCardLimit;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: 'Mới thêm',
+                          icon: Icons.auto_awesome_rounded,
+                          active: _cardFilter == _StudyCardFilter.newlyAdded,
+                          color: const Color(0xFF0F766E),
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.newlyAdded;
                             _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
@@ -3840,6 +4553,20 @@ class _StudyTabState extends State<StudyTab> {
                           isDark: isDark,
                           onTap: () => setState(() {
                             _cardFilter = _StudyCardFilter.starred;
+                            _visibleCardLimit = _kInitialCardLimit;
+                          }),
+                        ),
+                        const SizedBox(width: 6),
+                        _StudyMiniPill(
+                          label: olderThan30InScope.isNotEmpty
+                              ? 'Cũ >30 ngày (${olderThan30InScope.length})'
+                              : 'Cũ >30 ngày',
+                          active:
+                              _cardFilter == _StudyCardFilter.olderThan30Days,
+                          color: primaryInk,
+                          isDark: isDark,
+                          onTap: () => setState(() {
+                            _cardFilter = _StudyCardFilter.olderThan30Days;
                             _visibleCardLimit = _kInitialCardLimit;
                           }),
                         ),
@@ -3954,26 +4681,62 @@ class _StudyTabState extends State<StudyTab> {
                         final cardAccent = art?.color ?? primaryInk;
                         final badge = card.statusBadge;
                         final starred = _isCardStarred(card);
+                        final isSelected = _selectedCardIds.contains(card.id);
+                        final showNewPill = card.isNewlyAdded(now) &&
+                            badge.label != StudyMasteryLevel.fresh.label;
 
                         return InkWell(
                           borderRadius: BorderRadius.circular(16),
-                          onTap: () => _openCardDetailSheet(card),
+                          onTap: _selectionMode
+                              ? () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    if (isSelected) {
+                                      _selectedCardIds.remove(card.id);
+                                    } else {
+                                      _selectedCardIds.add(card.id);
+                                    }
+                                  });
+                                }
+                              : () => _openCardDetailSheet(card),
                           child: Container(
                             padding: const EdgeInsets.fromLTRB(12, 11, 6, 11),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(16),
-                              color: isDark
-                                  ? const Color(0xFF1D1E24)
-                                  : Colors.white,
+                              color: isSelected
+                                  ? _kGermanGold
+                                      .withValues(alpha: isDark ? 0.16 : 0.08)
+                                  : (isDark
+                                      ? const Color(0xFF1D1E24)
+                                      : Colors.white),
                               border: Border.all(
-                                color: isDark
-                                    ? const Color(0xFF3F3F46)
-                                    : const Color(0xFFE4E4E7),
+                                color: isSelected
+                                    ? _kGermanGold
+                                    : (isDark
+                                        ? const Color(0xFF3F3F46)
+                                        : const Color(0xFFE4E4E7)),
+                                width: isSelected ? 1.5 : 1,
                               ),
                             ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                if (_selectionMode)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      right: 8,
+                                      top: 2,
+                                    ),
+                                    child: Icon(
+                                      isSelected
+                                          ? Icons.check_circle_rounded
+                                          : Icons.radio_button_unchecked_rounded,
+                                      size: 22,
+                                      color: isSelected
+                                          ? _kGermanGold
+                                          : Colors.grey.shade400,
+                                    ),
+                                  ),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -4067,6 +4830,11 @@ class _StudyTabState extends State<StudyTab> {
                                             label: badge.label,
                                             color: badge.color,
                                           ),
+                                          if (showNewPill)
+                                            const _CardMetaChip(
+                                              label: 'Mới thêm',
+                                              color: Color(0xFF0F766E),
+                                            ),
                                           if (activeDeck == null &&
                                               cardDeck != null)
                                             _CardMetaChip(

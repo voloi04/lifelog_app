@@ -2697,6 +2697,51 @@ class _HomeShellState extends State<HomeShell>
           });
           await _repo.recordStudyCardReview(card: card, rating: rating);
         },
+        onBatchRecordCardReview: (cards, rating) async {
+          final updatedById = <String, StudyCardModel>{
+            for (final c in cards) c.id: c.applyReviewOutcome(rating),
+          };
+          setState(() {
+            _studyCards = _studyCards
+                .map((c) => updatedById[c.id] ?? c)
+                .toList();
+          });
+          final count = await _repo.recordStudyCardsReviewBatch(
+            cards: cards,
+            rating: rating,
+          );
+          _showNotice(
+            'Đã đánh dấu "$count thẻ" là ${rating.label}',
+            color: rating.color,
+          );
+          return count;
+        },
+        onMoveCardsBatch: ({
+          required cardIds,
+          required targetDeckId,
+        }) async {
+          final idSet = cardIds.toSet();
+          setState(() {
+            _studyCards = _studyCards
+                .map((c) => idSet.contains(c.id)
+                    ? c.copyWith(deckId: targetDeckId)
+                    : c)
+                .toList();
+          });
+          final count = await _repo.moveStudyCardsBatch(
+            cardIds: cardIds,
+            targetDeckId: targetDeckId,
+          );
+          final targetTitle = _studyDecks
+              .where((d) => d.id == targetDeckId)
+              .map((d) => d.title)
+              .firstOrNull;
+          _showNotice(
+            'Đã chuyển $count thẻ sang "${targetTitle ?? 'Album mới'}"!',
+            color: const Color(0xFFCA8A04),
+          );
+          return count;
+        },
         onResetDeckProgress: (deckId) async {
           await _repo.resetStudyDeckProgress(deckId);
           _showNotice(
@@ -2707,6 +2752,19 @@ class _HomeShellState extends State<HomeShell>
         onDeleteCard: (card) async {
           await _repo.deleteStudyCard(card.id);
           _showNotice('Đã xóa thẻ khỏi Album', color: AppTheme.accentWarm);
+        },
+        onDeleteCardsBatch: (cardIds) async {
+          final idSet = cardIds.toSet();
+          setState(() {
+            _studyCards =
+                _studyCards.where((c) => !idSet.contains(c.id)).toList();
+          });
+          final count = await _repo.deleteStudyCardsBatch(cardIds);
+          _showNotice(
+            'Đã xóa $count thẻ khỏi Album & Firestore',
+            color: AppTheme.accentWarm,
+          );
+          return count;
         },
         onExportStudyJson: ({
           required decks,
