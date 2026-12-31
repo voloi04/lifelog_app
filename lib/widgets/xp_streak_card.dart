@@ -1321,6 +1321,9 @@ class _EquippedBadgeFxPainter extends CustomPainter {
       oldDelegate.sparkleColor != sparkleColor;
 }
 
+/// Bán kính mép ngoài của khung thẻ: bóng đổ, nền và viền đều tính từ số này.
+const double _kFrameRadius = 26;
+
 /// Khung thẻ danh hiệu đa lớp (nền chất liệu theo bậc + vầng sáng lõi + ánh kính quét chéo + viền kim loại 2 lớp + họa tiết góc).
 class _PrestigeRankContainer extends StatelessWidget {
   const _PrestigeRankContainer({
@@ -1366,7 +1369,7 @@ class _PrestigeRankContainer extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(_kFrameRadius),
         boxShadow: shadows,
       ),
       child: CustomPaint(
@@ -1375,64 +1378,42 @@ class _PrestigeRankContainer extends StatelessWidget {
           phase: phase,
           isDark: isDark,
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(25),
-          child: Stack(
-            children: [
-              // Nền chất liệu riêng cho từng bậc (nhung tím cho Huyền thoại, vàng ánh kim cho Bậc VI, pha lê cho Bậc II–V...)
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    // unslop-anything-ignore slop-gradient (bề mặt nhung tím huyền thoại / hồng thạch anh theo yêu cầu người dùng)
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: surfaceColors,
-                    ),
-                  ),
-                ),
-              ),
-              // Vầng sáng lõi mềm góc trên trái & góc dưới phải tăng chiều sâu 3D
-              Positioned(
-                left: -38,
-                top: -42,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 150,
-                    height: 150,
+        // Lùi nền 0.5px để mép nền nằm gọn dưới nét viền, không lộ viền tối.
+        child: Padding(
+          padding: const EdgeInsets.all(0.5),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(_kFrameRadius - 0.5),
+            child: Stack(
+              children: [
+                // Nền chất liệu riêng cho từng bậc (nhung tím cho Huyền thoại, vàng ánh kim cho Bậc VI, pha lê cho Bậc II–V...)
+                Positioned.fill(
+                  child: DecoratedBox(
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          tier.auraColors.first.withValues(
-                            alpha: tier.usesDarkLuxurySurface
-                                ? 0.34
-                                : (isDark ? 0.18 : 0.20) * tier.auraIntensity,
-                          ),
-                          Colors.transparent,
-                        ],
+                      // unslop-anything-ignore slop-gradient (bề mặt nhung tím huyền thoại / hồng thạch anh theo yêu cầu người dùng)
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: surfaceColors,
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (tier.tierNumber >= 4)
+                // Vầng sáng lõi mềm góc trên trái & góc dưới phải tăng chiều sâu 3D
                 Positioned(
-                  right: -36,
-                  bottom: -44,
+                  left: -38,
+                  top: -42,
                   child: IgnorePointer(
                     child: Container(
-                      width: 148,
-                      height: 148,
+                      width: 150,
+                      height: 150,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
                           colors: [
-                            tier.auraColors[1 % tier.auraColors.length]
-                                .withValues(
+                            tier.auraColors.first.withValues(
                               alpha: tier.usesDarkLuxurySurface
-                                  ? 0.28
-                                  : (isDark ? 0.14 : 0.16),
+                                  ? 0.34
+                                  : (isDark ? 0.18 : 0.20) * tier.auraIntensity,
                             ),
                             Colors.transparent,
                           ],
@@ -1441,23 +1422,49 @@ class _PrestigeRankContainer extends StatelessWidget {
                     ),
                   ),
                 ),
-              // Ánh kính quét chéo sang trọng cho Bậc III trở lên
-              if (tier.hasDiagonalSheen)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _DiagonalSheenPainter(
-                        phase: phase,
-                        color: tier.usesDarkLuxurySurface
-                            ? tier.accentLightText
-                            : Colors.white,
-                        intensity: tier.isLegendary ? 0.18 : 0.13,
+                if (tier.tierNumber >= 4)
+                  Positioned(
+                    right: -36,
+                    bottom: -44,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 148,
+                        height: 148,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              tier.auraColors[1 % tier.auraColors.length]
+                                  .withValues(
+                                alpha: tier.usesDarkLuxurySurface
+                                    ? 0.28
+                                    : (isDark ? 0.14 : 0.16),
+                              ),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              Padding(padding: padding, child: child),
-            ],
+                // Ánh kính quét chéo sang trọng cho Bậc III trở lên
+                if (tier.hasDiagonalSheen)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _DiagonalSheenPainter(
+                          phase: phase,
+                          color: tier.usesDarkLuxurySurface
+                              ? tier.accentLightText
+                              : Colors.white,
+                          intensity: tier.isLegendary ? 0.18 : 0.13,
+                        ),
+                      ),
+                    ),
+                  ),
+                Padding(padding: padding, child: child),
+              ],
+            ),
           ),
         ),
       ),
@@ -1728,14 +1735,13 @@ class _PrestigeFramePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final outerRRect = RRect.fromRectAndRadius(
-      rect.deflate(tier.borderWidth / 2),
-      const Radius.circular(25),
+    final frame = RRect.fromRectAndRadius(
+      rect,
+      const Radius.circular(_kFrameRadius),
     );
-    final innerRRect = RRect.fromRectAndRadius(
-      rect.deflate(tier.borderWidth + 2.6),
-      const Radius.circular(21.5),
-    );
+    // deflate giảm cả bán kính, nên các lớp luôn đồng tâm với mép thẻ.
+    final outerRRect = frame.deflate(tier.borderWidth / 2);
+    final innerRRect = frame.deflate(tier.borderWidth + 2.6);
 
     if (!tier.hasAnimatedAura) {
       final strokePaint = Paint()
@@ -1793,7 +1799,7 @@ class _PrestigeFramePainter extends CustomPainter {
     canvas.drawRRect(innerRRect, innerPaint);
 
     // 4. Họa tiết góc vát sắc sảo cho Bậc II trở lên (tăng độ cầu kỳ theo bậc)
-    _drawCornerOrnaments(canvas, size);
+    _drawCornerOrnaments(canvas, size, innerRRect);
 
     // 5. Tia sao 4 cánh lấp lánh cho Bậc III trở lên
     if (tier.sparkleCount > 0) {
@@ -1823,9 +1829,12 @@ class _PrestigeFramePainter extends CustomPainter {
     }
   }
 
-  void _drawCornerOrnaments(Canvas canvas, Size size) {
-    final len = tier.isLegendary ? 17.0 : (tier.tierNumber >= 5 ? 14.0 : 11.0);
-    const pad = 7.5;
+  void _drawCornerOrnaments(Canvas canvas, Size size, RRect inner) {
+    // Độ dài cung ở mỗi góc (độ), bậc càng cao cung càng dài.
+    final sweepDeg =
+        tier.isLegendary ? 80.0 : (tier.tierNumber >= 5 ? 66.0 : 52.0);
+    final sweep = sweepDeg * math.pi / 180;
+    final skip = (math.pi / 2 - sweep) / 2;
     final ornamentColor = tier.usesDarkLuxurySurface
         ? tier.accentLightText.withValues(alpha: 0.78)
         : tier.accentColor.withValues(alpha: 0.42);
@@ -1836,39 +1845,22 @@ class _PrestigeFramePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..color = ornamentColor;
 
-    // 4 góc bo cánh cung thanh lịch bám theo góc thẻ
-    final corners = <Path>[
-      Path()
-        ..moveTo(pad, pad + len)
-        ..quadraticBezierTo(pad, pad, pad + len, pad),
-      Path()
-        ..moveTo(size.width - pad - len, pad)
-        ..quadraticBezierTo(
-          size.width - pad,
-          pad,
-          size.width - pad,
-          pad + len,
-        ),
-      Path()
-        ..moveTo(pad, size.height - pad - len)
-        ..quadraticBezierTo(
-          pad,
-          size.height - pad,
-          pad + len,
-          size.height - pad,
-        ),
-      Path()
-        ..moveTo(size.width - pad - len, size.height - pad)
-        ..quadraticBezierTo(
-          size.width - pad,
-          size.height - pad,
-          size.width - pad,
-          size.height - pad - len,
-        ),
-    ];
-    for (final path in corners) {
-      canvas.drawPath(path, p);
+    // 4 cung góc nằm đúng trên đường chỉ phía trong
+    final d = inner.tlRadiusX * 2;
+    void hook(double left, double top, double quadrantStart) {
+      canvas.drawArc(
+        Rect.fromLTWH(left, top, d, d),
+        quadrantStart + skip,
+        sweep,
+        false,
+        p,
+      );
     }
+
+    hook(inner.left, inner.top, math.pi); // trên trái
+    hook(inner.right - d, inner.top, math.pi * 1.5); // trên phải
+    hook(inner.right - d, inner.bottom - d, 0); // dưới phải
+    hook(inner.left, inner.bottom - d, math.pi / 2); // dưới trái
 
     // Điểm nhấn kim cương nhỏ ở đỉnh trên-giữa cho bậc Huyền thoại & Tối Thượng
     if (tier.isLegendary) {
