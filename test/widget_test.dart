@@ -7677,9 +7677,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Tiêu đề "Danh sách từ vựng" cố định bên trái + 2 hàng nút bên phải (trên: Thu gọn* -> Chọn, dưới: Dán loạt -> Thêm từ); không nhảy layout khi hiện "Thu gọn"
+      // 1. Tiêu đề 2 dòng cân đối ("Danh sách" hàng trên, "từ vựng" hàng dưới) + 2 hàng nút bên phải (trên: Thu gọn* -> Chọn, dưới: Dán loạt -> Thêm từ); không nhảy layout khi hiện "Thu gọn"
       expect(find.text('Học tập & Từ vựng'), findsOneWidget);
-      expect(find.text('Danh sách từ vựng'), findsOneWidget);
+      expect(find.text('Danh sách'), findsOneWidget);
+      expect(find.text('từ vựng'), findsOneWidget);
       expect(find.text('Thu gọn'), findsNothing);
       expect(find.text('Tiếng Đức A1'), findsWidgets);
       expect(find.text('Đã thuộc (1)'), findsOneWidget);
@@ -7710,12 +7711,17 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Danh sách từ vựng'), findsOneWidget);
+      expect(find.text('Danh sách'), findsOneWidget);
+      expect(find.text('từ vựng'), findsOneWidget);
       expect(find.text('Thu gọn'), findsOneWidget);
+      final titleTopRect = tester.getRect(find.text('Danh sách'));
+      final titleBottomRect = tester.getRect(find.text('từ vựng'));
       final collapseRect = tester.getRect(find.text('Thu gọn'));
       final selectRect = tester.getRect(find.text('Chọn'));
       final bulkRect = tester.getRect(find.text('Dán loạt'));
       final addRect = tester.getRect(find.text('Thêm từ'));
+      expect(titleTopRect.center.dy, closeTo(collapseRect.center.dy, 2.0));
+      expect(titleBottomRect.center.dy, closeTo(bulkRect.center.dy, 2.0));
       expect(collapseRect.center.dy, closeTo(selectRect.center.dy, 2.0));
       expect(collapseRect.right, lessThan(selectRect.left));
       expect(bulkRect.center.dy, greaterThan(collapseRect.center.dy));
