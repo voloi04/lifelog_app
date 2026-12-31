@@ -3005,9 +3005,12 @@ class _StudyTabState extends State<StudyTab> {
         break;
     }
 
-    // Hiển thị từ từ theo từng đợt (6 thẻ đầu, mỗi lần bấm "Xem thêm" hiện thêm 10 thẻ; không có nút Thu gọn)
+    // Hiển thị từ từ theo từng đợt (6 thẻ đầu, mỗi lần bấm "Xem thêm" hiện thêm 10 thẻ; có nút "Thu gọn" ở đầu danh sách sau khi đã mở rộng)
     final hasPagination =
         rawQuery.isEmpty && visibleCards.length > _visibleCardLimit;
+    final canCollapseCards = rawQuery.isEmpty &&
+        _visibleCardLimit > _kInitialCardLimit &&
+        visibleCards.length > _kInitialCardLimit;
     final displayedCards = hasPagination
         ? visibleCards.take(_visibleCardLimit).toList()
         : visibleCards;
@@ -4030,7 +4033,7 @@ class _StudyTabState extends State<StudyTab> {
           const SizedBox(height: 14),
 
           // ===================================================================
-          // KHỐI 3: DANH SÁCH THẺ + XEM THÊM TỪ TỪ (KHÔNG THU GỌN)
+          // KHỐI 3: DANH SÁCH THẺ + XEM THÊM TỪ TỪ + THU GỌN KHI ĐÃ MỞ RỘNG
           // ===================================================================
           StaggeredFadeSlide(
             index: 2,
@@ -4041,22 +4044,20 @@ class _StudyTabState extends State<StudyTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _selectionMode
-                              ? 'Đã chọn ${_selectedCardIds.length}'
-                              : 'Danh sách',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
+                  if (_selectionMode)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Đã chọn ${_selectedCardIds.length}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
-                      ),
-                      if (_selectionMode) ...[
                         TextButton(
                           onPressed: visibleCards.isEmpty
                               ? null
@@ -4117,121 +4118,181 @@ class _StudyTabState extends State<StudyTab> {
                             ),
                           ),
                         ),
-                      ] else ...[
-                        if (scopedAllCards.isNotEmpty) ...[
+                      ],
+                    )
+                  else
+                    Wrap(
+                      alignment: canCollapseCards
+                          ? WrapAlignment.spaceBetween
+                          : WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (canCollapseCards)
                           InkWell(
                             borderRadius: BorderRadius.circular(10),
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              setState(() {
-                                _selectionMode = true;
-                                _selectedCardIds.clear();
-                              });
+                              setState(
+                                () => _visibleCardLimit = _kInitialCardLimit,
+                              );
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                                horizontal: 9,
                                 vertical: 7,
                               ),
                               decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF27272A)
-                                    : const Color(0xFFF4F4F5),
+                                color: _kGermanBlack,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: germanCardBorder),
+                                border: Border.all(
+                                  color: _kGermanGoldBright
+                                      .withValues(alpha: 0.55),
+                                ),
                               ),
-                              child: Row(
+                              child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    Icons.checklist_rounded,
+                                    Icons.keyboard_arrow_up_rounded,
                                     size: 15,
-                                    color: primaryInk,
+                                    color: _kGermanGoldBright,
                                   ),
-                                  const SizedBox(width: 3),
-                                  const Text(
-                                    'Chọn',
+                                  SizedBox(width: 2),
+                                  Text(
+                                    'Thu gọn',
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w800,
+                                      color: Colors.white,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              _openBulkImportSheet(defaultDeck: activeDeck),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _kGermanGold,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 7,
-                            ),
-                            visualDensity: VisualDensity.compact,
-                            side: BorderSide(
-                              color: _kGermanGold.withValues(alpha: 0.55),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(11),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.playlist_add_rounded,
-                            size: 15,
-                            color: _kGermanGold,
-                          ),
-                          label: const Text(
-                            'Dán loạt',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: _kGermanGold,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        BouncyTap(
-                          onTap: () =>
-                              _openCardEditorSheet(defaultDeck: activeDeck),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFFB91C1C), Color(0xFFDC2626)],
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.add_rounded,
-                                  size: 15,
-                                  color: Colors.white,
-                                ),
-                                SizedBox(width: 2),
-                                Text(
-                                  'Thêm từ',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (scopedAllCards.isNotEmpty) ...[
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    _selectionMode = true;
+                                    _selectedCardIds.clear();
+                                  });
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF27272A)
+                                        : const Color(0xFFF4F4F5),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: germanCardBorder),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.checklist_rounded,
+                                        size: 14,
+                                        color: primaryInk,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      const Text(
+                                        'Chọn',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  _openBulkImportSheet(defaultDeck: activeDeck),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _kGermanGold,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 7,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                side: BorderSide(
+                                  color: _kGermanGold.withValues(alpha: 0.55),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.playlist_add_rounded,
+                                size: 14,
+                                color: _kGermanGold,
+                              ),
+                              label: const Text(
+                                'Dán loạt',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: _kGermanGold,
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 5),
+                            BouncyTap(
+                              onTap: () =>
+                                  _openCardEditorSheet(defaultDeck: activeDeck),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFB91C1C),
+                                      Color(0xFFDC2626),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.add_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
+                                    SizedBox(width: 2),
+                                    Text(
+                                      'Thêm từ',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                    ],
-                  ),
+                    ),
                   if (_selectionMode) ...[
                     const SizedBox(height: 8),
                     Container(

@@ -170,6 +170,8 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   // --- Typing state ---
   final TextEditingController _typingCtrl = TextEditingController();
   final FocusNode _typingFocus = FocusNode();
+  final ScrollController _typingScrollCtrl = ScrollController();
+  final GlobalKey _typingInputKey = GlobalKey();
   List<StudyCardModel> _typingQueue = const [];
   int _typingIndex = 0;
   String? _typingPickedArticle;
@@ -182,11 +184,13 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   final Set<String> _typingRecordedIds = <String>{};
   final Set<String> _typingRetriedIds = <String>{};
   bool _typingFinished = false;
+  double _lastKeyboardInset = 0;
 
   @override
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _typingFocus.addListener(_onTypingFocusChanged);
     for (final c in widget.targetCards) {
       _liveCards[c.id] = c;
     }
@@ -197,10 +201,39 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   void dispose() {
     _matchTimer?.cancel();
     _mismatchClearTimer?.cancel();
+    _typingFocus.removeListener(_onTypingFocusChanged);
     _typingCtrl.dispose();
     _typingFocus.dispose();
+    _typingScrollCtrl.dispose();
     DeviceBridgeService.instance.stopSpeaking();
     super.dispose();
+  }
+
+  void _onTypingFocusChanged() {
+    if (_typingFocus.hasFocus) {
+      _scheduleScrollTypingInputIntoView(delayMs: 220);
+    }
+  }
+
+  void _scheduleScrollTypingInputIntoView({int delayMs = 80}) {
+    Future<void>.delayed(Duration(milliseconds: delayMs), () {
+      if (!mounted || _mode != StudySessionMode.typing) return;
+      final inputCtx = _typingInputKey.currentContext;
+      if (inputCtx != null && inputCtx.mounted) {
+        Scrollable.ensureVisible(
+          inputCtx,
+          alignment: 0.45,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      } else if (_typingScrollCtrl.hasClients) {
+        _typingScrollCtrl.animateTo(
+          _typingScrollCtrl.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   StudyCardModel _liveCard(StudyCardModel card) => _liveCards[card.id] ?? card;
@@ -707,108 +740,139 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final screenH = MediaQuery.of(context).size.height;
+    final mq = MediaQuery.of(context);
+    final screenH = mq.size.height;
+    final keyboardInset = mq.viewInsets.bottom;
+    final isKeyboardOpen = keyboardInset > 80;
+    final safeTop = mq.viewPadding.top;
+    final maxSheetHeight = math.min(
+      screenH * 0.94,
+      (screenH - safeTop - keyboardInset).clamp(220.0, screenH * 0.94),
+    );
 
-    return Container(
-      constraints: BoxConstraints(maxHeight: screenH * 0.94),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-      ),
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 42,
-            height: 4.5,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade400.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(99),
+    if (_mode == StudySessionMode.typing &&
+        _typingFocus.hasFocus &&
+        keyboardInset > _lastKeyboardInset + 40) {
+      _scheduleScrollTypingInputIntoView(delayMs: 60);
+    }
+    _lastKeyboardInset = keyboardInset;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboardInset),
+      child: Container(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        ),
+        child: Column(
+          children: [
+            SizedBox(height: isKeyboardOpen ? 6 : 10),
+            Container(
+              width: 42,
+              height: 4.5,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade400.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(99),
+              ),
             ),
-          ),
-          // Thanh tiêu đề + nút chuyển nhanh 3 chế độ
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(13),
-                    gradient: LinearGradient(
-                      colors: [
-                        _mode.color,
-                        Color.lerp(_mode.color, Colors.black, 0.18)!,
+            // Thanh tiêu đề + nút chuyển nhanh 4 chế độ
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                isKeyboardOpen ? 6 : 12,
+                10,
+                isKeyboardOpen ? 4 : 8,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: isKeyboardOpen ? 34 : 40,
+                    height: isKeyboardOpen ? 34 : 40,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(13),
+                      gradient: LinearGradient(
+                        colors: [
+                          _mode.color,
+                          Color.lerp(_mode.color, Colors.black, 0.18)!,
+                        ],
+                      ),
+                    ),
+                    child: Icon(
+                      _mode.icon,
+                      color: Colors.white,
+                      size: isKeyboardOpen ? 18 : 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.sessionTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: isKeyboardOpen ? 14.5 : 15.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          '${_mode.label} · ${widget.targetCards.length} thẻ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  child: Icon(_mode.icon, color: Colors.white, size: 20),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.sessionTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        '${_mode.label} · ${widget.targetCards.length} thẻ',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey.shade500,
+                  IconButton(
+                    tooltip: 'Đóng phiên ôn tập',
+                    visualDensity:
+                        isKeyboardOpen ? VisualDensity.compact : null,
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            // Thanh chuyển đổi tức thì giữa 4 chế độ: Flashcard / Trắc nghiệm / Nối từ / Gõ từ
+            if (!isKeyboardOpen)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: Row(
+                  children: [
+                    for (int i = 0; i < StudySessionMode.values.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 5),
+                      Expanded(
+                        child: _ModeSwitchPill(
+                          mode: StudySessionMode.values[i],
+                          active: _mode == StudySessionMode.values[i],
+                          isDark: isDark,
+                          onTap: () => _switchMode(StudySessionMode.values[i]),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Đóng phiên ôn tập',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
+              ),
+            const Divider(height: 1),
+            Expanded(
+              child: switch (_mode) {
+                StudySessionMode.flashcard => _buildFlashcardBody(isDark),
+                StudySessionMode.quiz => _buildQuizBody(isDark),
+                StudySessionMode.matching => _buildMatchingBody(isDark),
+                StudySessionMode.typing =>
+                  _buildTypingBody(isDark, isKeyboardOpen: isKeyboardOpen),
+              },
             ),
-          ),
-          // Thanh chuyển đổi tức thì giữa 4 chế độ: Flashcard / Trắc nghiệm / Nối từ / Gõ từ
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-            child: Row(
-              children: [
-                for (int i = 0; i < StudySessionMode.values.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 5),
-                  Expanded(
-                    child: _ModeSwitchPill(
-                      mode: StudySessionMode.values[i],
-                      active: _mode == StudySessionMode.values[i],
-                      isDark: isDark,
-                      onTap: () => _switchMode(StudySessionMode.values[i]),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: switch (_mode) {
-              StudySessionMode.flashcard => _buildFlashcardBody(isDark),
-              StudySessionMode.quiz => _buildQuizBody(isDark),
-              StudySessionMode.matching => _buildMatchingBody(isDark),
-              StudySessionMode.typing => _buildTypingBody(isDark),
-            },
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2438,7 +2502,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
   // BODY 4: GÕ TỪ (TYPING RECALL + CHỌN MẠO TỪ DER / DIE / DAS)
   // ---------------------------------------------------------------------------
 
-  Widget _buildTypingBody(bool isDark) {
+  Widget _buildTypingBody(bool isDark, {required bool isKeyboardOpen}) {
     if (_typingQueue.isEmpty) {
       return _buildEmptyModePlaceholder(
         icon: Icons.keyboard_rounded,
@@ -2482,10 +2546,16 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
     final progress = (_typingIndex + 1) / _typingQueue.length;
     final isRetry = _typingRetriedIds.contains(card.id) &&
         _typingQueue.take(_typingIndex).any((prev) => prev.id == card.id);
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + bottomInset),
+      controller: _typingScrollCtrl,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(
+        18,
+        isKeyboardOpen ? 8 : 12,
+        18,
+        isKeyboardOpen ? 14 : 20,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2552,7 +2622,7 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
 
           // Khung đề bài (Nghĩa Việt + gợi ý EN / Từ loại)
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(isKeyboardOpen ? 11 : 16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
               color: isDark
@@ -2762,128 +2832,143 @@ class _StudySessionSheetState extends State<_StudySessionSheet> {
             const SizedBox(height: 10),
           ],
 
-          // Ô gõ từ
-          TextField(
-            controller: _typingCtrl,
-            focusNode: _typingFocus,
-            enabled: !answered,
-            maxLength: 240,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submitTypingAnswer(),
-            decoration: InputDecoration(
-              labelText: needsArticle
-                  ? 'Gõ danh từ tiếng Đức (không cần gõ lại der/die/das)'
-                  : 'Gõ đáp án của bạn...',
-              hintText: isGermanMode ? 'VD: Apfel, verstehen...' : 'Nhập đáp án...',
-              counterText: '',
-              suffixIcon: !answered && _typingCtrl.text.isNotEmpty
-                  ? IconButton(
-                      tooltip: 'Xóa',
-                      onPressed: () {
-                        _typingCtrl.clear();
-                        setState(() {});
-                      },
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                    )
-                  : null,
+          // Ô gõ từ (gắn key để tự cuộn hiển thị rõ phía trên bàn phím cùng phím ä ö ü ß & nút Kiểm tra)
+          Container(
+            key: _typingInputKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _typingCtrl,
+                  focusNode: _typingFocus,
+                  enabled: !answered,
+                  maxLength: 240,
+                  textInputAction: TextInputAction.done,
+                  scrollPadding: const EdgeInsets.only(bottom: 120),
+                  onSubmitted: (_) => _submitTypingAnswer(),
+                  decoration: InputDecoration(
+                    isDense: isKeyboardOpen,
+                    labelText: needsArticle
+                        ? 'Gõ danh từ tiếng Đức (không cần gõ lại der/die/das)'
+                        : 'Gõ đáp án của bạn...',
+                    hintText: isGermanMode
+                        ? 'VD: Apfel, verstehen...'
+                        : 'Nhập đáp án...',
+                    counterText: '',
+                    suffixIcon: !answered && _typingCtrl.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Xóa',
+                            onPressed: () {
+                              _typingCtrl.clear();
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          )
+                        : null,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+
+                // Phím nhanh ä ö ü ß Ä Ö Ü cho tiếng Đức
+                if (isGermanMode && !answered) ...[
+                  const SizedBox(height: 7),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final ch in const ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'])
+                        InkWell(
+                          borderRadius: BorderRadius.circular(9),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            _insertTypingUmlaut(ch);
+                          },
+                          child: Container(
+                            width: 34,
+                            height: 32,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: StudySessionMode.typing.color
+                                  .withValues(alpha: isDark ? 0.22 : 0.11),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color: StudySessionMode.typing.color
+                                    .withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Text(
+                              ch,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: isDark
+                                    ? Colors.white
+                                    : StudySessionMode.typing.color,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                SizedBox(height: isKeyboardOpen ? 9 : 12),
+
+                if (!answered)
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => _submitTypingAnswer(giveUp: true),
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: isKeyboardOpen ? 11 : 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text(
+                          'Xem đáp án',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _typingCtrl.text.trim().isEmpty
+                              ? null
+                              : () => _submitTypingAnswer(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: StudySessionMode.typing.color,
+                            padding: EdgeInsets.symmetric(
+                              vertical: isKeyboardOpen ? 11 : 14,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                          label: const Text(
+                            'Kiểm tra',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
             ),
-            onChanged: (_) => setState(() {}),
           ),
 
-          // Phím nhanh ä ö ü ß Ä Ö Ü cho tiếng Đức
-          if (isGermanMode && !answered) ...[
-            const SizedBox(height: 7),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final ch in const ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'])
-                  InkWell(
-                    borderRadius: BorderRadius.circular(9),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      _insertTypingUmlaut(ch);
-                    },
-                    child: Container(
-                      width: 34,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: StudySessionMode.typing.color
-                            .withValues(alpha: isDark ? 0.22 : 0.11),
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(
-                          color: StudySessionMode.typing.color
-                              .withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Text(
-                        ch,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: isDark
-                              ? Colors.white
-                              : StudySessionMode.typing.color,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 12),
-
-          if (!answered)
-            Row(
-              children: [
-                OutlinedButton(
-                  onPressed: () => _submitTypingAnswer(giveUp: true),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const Text(
-                    'Xem đáp án',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _typingCtrl.text.trim().isEmpty
-                        ? null
-                        : () => _submitTypingAnswer(),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: StudySessionMode.typing.color,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.check_rounded,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                    label: const Text(
-                      'Kiểm tra',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            )
-          else ...[
+          if (answered) ...[
             // Hộp phản hồi sau khi chấm điểm
             Container(
               padding: const EdgeInsets.all(14),

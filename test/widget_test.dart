@@ -42,6 +42,7 @@ import 'package:lifelog_app/screens/settings/app_guide_sheet.dart';
 import 'package:lifelog_app/screens/settings/local_media_vault_sheet.dart';
 import 'package:lifelog_app/screens/settings/personal_bio_sheet.dart';
 import 'package:lifelog_app/screens/stats/stats_tab.dart';
+import 'package:lifelog_app/screens/study/study_session_sheet.dart';
 import 'package:lifelog_app/screens/study/study_tab.dart';
 import 'package:lifelog_app/screens/vault/vault_tab.dart';
 import 'package:lifelog_app/services/app_lock_service.dart';
@@ -7676,10 +7677,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Hiện tiêu đề gọn "Danh sách", phạm vi Đã thuộc / Hơi quên / Chưa nhớ & nút "Xem thêm" tăng dần từng đợt (6 -> 16 -> 18), không có nút Thu gọn
+      // 1. Đã bỏ chữ "Danh sách", nút "Thu gọn" chỉ hiện sau khi đã ấn "Xem thêm" (6 -> 16 -> 18) và thu gọn lại về 6 mượt mà
       expect(find.text('Học tập & Từ vựng'), findsOneWidget);
-      expect(find.text('Danh sách'), findsOneWidget);
+      expect(find.text('Danh sách'), findsNothing);
       expect(find.textContaining('Danh sách thẻ'), findsNothing);
+      expect(find.text('Thu gọn'), findsNothing);
       expect(find.text('Tiếng Đức A1'), findsWidgets);
       expect(find.text('Đã thuộc (1)'), findsOneWidget);
       expect(find.text('Hơi quên (1)'), findsOneWidget);
@@ -7702,7 +7704,24 @@ void main() {
       expect(find.text('Xem thêm 2 thẻ (16/18)'), findsOneWidget);
       await tester.tap(find.text('Xem thêm 2 thẻ (16/18)'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Thu gọn'), findsNothing);
+      // Cuộn lên đầu danh sách -> thấy nút "Thu gọn" thế chỗ chữ "Danh sách", bấm vào quay về 6 thẻ ban đầu
+      await tester.scrollUntilVisible(
+        find.text('Thu gọn'),
+        -500,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Thu gọn'), findsOneWidget);
+      await tester.tap(find.text('Thu gọn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Thu gọn'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Xem thêm 10 thẻ (6/18)'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Xem thêm 10 thẻ (6/18)'), findsOneWidget);
 
       // 2. Cuộn lên bấm Flashcard -> nút "Lật thẻ" -> mặt sau hiện đầy đủ từ loại ("Danh từ" / "Số từ") không bị cắt & bấm "Đã thuộc"
       await tester.scrollUntilVisible(
@@ -8152,6 +8171,74 @@ void main() {
       await tester.pumpAndSettle();
       expect(movedIds.length, 2);
       expect(movedTargetDeck, 'd_archive');
+    },
+  );
+
+  testWidgets(
+    'StudySessionSheet Typing mode lifts input box cleanly above software keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const cards = <StudyCardModel>[
+        StudyCardModel(
+          id: 't1',
+          deckId: 'd1',
+          front: 'Apfel',
+          meaningVi: 'Quả táo',
+          meaningEn: 'Apple',
+          article: 'der',
+          partOfSpeech: 'Danh từ',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showStudySessionSheet(
+                    context: ctx,
+                    mode: StudySessionMode.typing,
+                    sessionTitle: 'Tiếng Đức A1',
+                    accent: const Color(0xFF15803D),
+                    primaryDeckType: StudyDeckType.german,
+                    ttsLanguageTag: 'de-DE',
+                    targetCards: cards,
+                    deckPoolCards: cards,
+                    onRecordReview: (_, _) async {},
+                  ),
+                  child: const Text('OPEN_TYPING'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('OPEN_TYPING'));
+      await tester.pumpAndSettle();
+
+      // Giả lập bàn phím Android cao 340px bật lên -> ô gõ & nút Kiểm tra phải nằm hoàn toàn phía trên vùng 800 - 340 = 460px
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      final textFieldBottom = tester.getRect(find.byType(TextField)).bottom;
+      final checkBtnBottom = tester.getRect(find.text('Kiểm tra')).bottom;
+      expect(textFieldBottom, lessThanOrEqualTo(460.0));
+      expect(checkBtnBottom, lessThanOrEqualTo(460.0));
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Đóng phiên ôn tập'));
+      await tester.pumpAndSettle();
     },
   );
 }
